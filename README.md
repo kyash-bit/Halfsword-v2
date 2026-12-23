@@ -1,0 +1,28 @@
+# Ironbound
+
+[![Release APK](https://github.com/kyash-bit/Halfsword-v2/actions/workflows/release.yml/badge.svg)](https://github.com/kyash-bit/Halfsword-v2/actions/workflows/release.yml)
+
+A 15th-century physics-driven medieval sword-dueling game for Android built with Kotlin and Jetpack Compose.
+
+## Download
+
+Grab the latest APK from [GitHub Releases](https://github.com/kyash-bit/Halfsword-v2/releases), or download the build artifact from any run of the [Release APK workflow](https://github.com/kyash-bit/Halfsword-v2/actions/workflows/release.yml).
+
+## Features
+
+- **Physics-driven combat:** Spring-damper blade control, directional slashes, thrusts, kicks, guard stances, and one-handed / half-sword grip switching.
+- **14 weapons:** Longsword, Arming Sword & Shield, Falchion & Buckler, Kriegsmesser, Estoc, War Mace, War Hammer, Battle Axe, Billhook, Boar Spear, Halberd, Poleaxe, Greatsword, and Rondel Dagger.
+- **5 armor tiers:** From Peasant to Knight with tiered AI duelists, ragdoll physics, blood decals, and impact sparks.
+- **Procedural audio:** Real-time synthesized PCM foley for steel clashes, swings, hits, and impacts.
+- **Persistent progress:** Saves progress locally via Jetpack DataStore.
+
+## Build & Test
+
+Requires JDK 21 and Android SDK API 37 (`platforms;android-37.0`, `build-tools;37.0.0`).
+
+```bash
+./gradlew :app:testDebugUnitTest
+./gradlew :app:assembleDebug
+```
+
+The debug APK is written to `app/build/outputs/apk/debug/app-debug.apk`.

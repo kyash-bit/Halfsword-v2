@@ -1,0 +1,112 @@
+package com.example
+
+import com.example.game.ArmorTier
+import com.example.game.FighterControlInput
+import com.example.game.GripMode
+import com.example.game.PhysicsEngine
+import com.example.game.WeaponType
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import kotlin.math.sqrt
+
+class PhysicsEngineTest {
+
+    @Test
+    fun longswordUsesOneArmInStandardAndTwoArmsInHalfSword() {
+        val engine = PhysicsEngine()
+        engine.startBout(
+            playerTier = ArmorTier.COMMONER,
+            playerWeapon = WeaponType.LONGSWORD,
+            enemyTier = ArmorTier.PEASANT,
+            enemyWeapon = WeaponType.BILLHOOK,
+        )
+
+        val stdInput = FighterControlInput(
+            handTargetX = 0.44f,
+            handTargetY = 1.24f,
+            bladeLocalAngle = 0.55f,
+            wantsHalfSword = false,
+        )
+        repeat(20) { engine.stepFrame(1f / 60f, stdInput) }
+
+        assertEquals(GripMode.STANDARD, engine.player.gripMode)
+        // Rear hand acts as counterbalance behind torso (to the left of player X while facing right)
+        assertTrue(
+            "Standard Longsword off-hand should trail behind torso, was ${engine.player.offHandPos.x} vs ${engine.player.chestPos.x}",
+            engine.player.offHandPos.x < engine.player.chestPos.x,
+        )
+
+        // Switch to Half-Sword: rear hand moves onto pommel in front of/near body
+        val hsInput = stdInput.copy(wantsHalfSword = true)
+        repeat(20) { engine.stepFrame(1f / 60f, hsInput) }
+        assertEquals(GripMode.HALF_SWORD, engine.player.gripMode)
+        val distToPommel = sqrt(
+            (engine.player.offHandPos.x - engine.player.pommelX).let { it * it } +
+                (engine.player.offHandPos.y - engine.player.pommelY).let { it * it },
+        )
+        assertTrue("Half-sword off-hand should grip near pommel, dist=$distToPommel", distToPommel < 0.25f)
+    }
+
+    @Test
+    fun overheadSwingReachesHighVelocityAndRegistersHit() {
+        val engine = PhysicsEngine()
+        engine.startBout(
+            playerTier = ArmorTier.KNIGHT,
+            playerWeapon = WeaponType.LONGSWORD,
+            enemyTier = ArmorTier.PEASANT,
+            enemyWeapon = WeaponType.RONDEL_DAGGER,
+        )
+
+        // Place opponent squarely in sword reach
+        engine.player.x = -0.60f
+        engine.enemy.x = 0.65f
+
+        val windup = FighterControlInput(
+            handTargetX = 0.24f,
+            handTargetY = 1.72f,
+            bladeLocalAngle = 2.15f,
+            isDraggingBlade = true,
+        )
+        repeat(20) { engine.stepFrame(1f / 60f, windup) }
+
+        val chop = FighterControlInput(
+            handTargetX = 0.66f,
+            handTargetY = 0.92f,
+            bladeLocalAngle = -0.65f,
+            isDraggingBlade = true,
+        )
+        var maxTipSpeed = 0f
+        repeat(30) {
+            engine.stepFrame(1f / 60f, chop)
+            val spd = sqrt(engine.player.tipVx * engine.player.tipVx + engine.player.tipVy * engine.player.tipVy)
+            if (spd > maxTipSpeed) maxTipSpeed = spd
+        }
+
+        assertTrue("Expected crisp overhead swing speed > 5.0 m/s, got $maxTipSpeed", maxTipSpeed > 5.0f)
+        assertTrue("Expected landed hit or enemy damage during chop", engine.landedHits > 0 || engine.enemy.hp < 1f || engine.parries > 0)
+    }
+
+    @Test
+    fun allFourteenWeaponsSimulateStablyWithoutNaN() {
+        assertEquals(14, WeaponType.entries.size)
+        for (weapon in WeaponType.entries) {
+            val engine = PhysicsEngine()
+            engine.startBout(ArmorTier.SOLDIER, weapon, ArmorTier.SOLDIER, WeaponType.LONGSWORD)
+            val input = FighterControlInput(
+                moveX = 0.5f,
+                handTargetX = 0.55f,
+                handTargetY = 1.35f,
+                bladeLocalAngle = 0.2f,
+                wantsHalfSword = weapon.canHalfSword,
+                isDraggingBlade = true,
+            )
+            repeat(30) { engine.stepFrame(1f / 60f, input) }
+            assertFalse("tipX NaN for $weapon", engine.player.tipX.isNaN())
+            assertFalse("tipY NaN for $weapon", engine.player.tipY.isNaN())
+            assertFalse("offHandX NaN for $weapon", engine.player.offHandPos.x.isNaN())
+            assertFalse("offHandY NaN for $weapon", engine.player.offHandPos.y.isNaN())
+        }
+    }
+}

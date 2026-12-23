@@ -1,0 +1,853 @@
+package com.example.ui
+
+import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.SportsMartialArts
+import androidx.compose.material.icons.filled.VolumeOff
+import androidx.compose.material.icons.filled.VolumeUp
+import androidx.compose.material.icons.filled.WaterDrop
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.example.R
+import com.example.game.ArenaRenderer
+import com.example.game.BoutOutcome
+import com.example.game.CombatHudState
+import com.example.game.GameViewModel
+import com.example.game.GripMode
+import com.example.ui.theme.ArterialCrimson
+import com.example.ui.theme.BalanceAmber
+import com.example.ui.theme.ForgedGold
+import com.example.ui.theme.IronBorder
+import com.example.ui.theme.IronCharcoal
+import com.example.ui.theme.IronObsidian
+import com.example.ui.theme.Oxblood
+import com.example.ui.theme.ParchmentBright
+import com.example.ui.theme.ParchmentDim
+import com.example.ui.theme.ParchmentMuted
+import com.example.ui.theme.StaminaOlive
+import com.example.ui.theme.VictoryEmerald
+import kotlin.math.roundToInt
+
+@Composable
+fun ArenaScreen(
+    viewModel: GameViewModel,
+    onExitToTitle: () -> Unit,
+    onOpenArmory: () -> Unit,
+) {
+    val hud by viewModel.hudState.collectAsStateWithLifecycle()
+    val progress by viewModel.progress.collectAsStateWithLifecycle()
+    val frameCount by viewModel.frameCounter.collectAsStateWithLifecycle()
+    val hapticEvent by viewModel.hapticEvent.collectAsStateWithLifecycle()
+
+    val renderer = remember { ArenaRenderer() }
+    val density = LocalDensity.current.density
+    val haptics = LocalHapticFeedback.current
+    var frameTimeSec by remember { mutableFloatStateOf(0f) }
+
+    BackHandler {
+        if (hud.boutOutcome != BoutOutcome.NONE) {
+            onExitToTitle()
+        } else {
+            viewModel.togglePause()
+        }
+    }
+
+    // Trigger Android haptic impulse on steel clashes, kicks, and heavy hits
+    LaunchedEffect(hapticEvent) {
+        if (hapticEvent > 0.05f) {
+            val type = if (hapticEvent >= 0.55f) HapticFeedbackType.LongPress else HapticFeedbackType.TextHandleMove
+            haptics.performHapticFeedback(type)
+            viewModel.clearHapticEvent()
+        }
+    }
+
+    // Real-time 60fps simulation pump
+    LaunchedEffect(Unit) {
+        var lastNanos = 0L
+        while (true) {
+            withFrameNanos { nanos ->
+                if (lastNanos != 0L) {
+                    val dt = ((nanos - lastNanos) / 1_000_000_000.0).toFloat()
+                    frameTimeSec += dt.coerceIn(0f, 0.05f)
+                    viewModel.tickFrame(dt)
+                }
+                lastNanos = nanos
+            }
+        }
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(IronObsidian),
+    ) {
+        // Distant medieval tournament arena backdrop
+        Image(
+            painter = painterResource(id = R.drawable.img_arena_backdrop_1798002479878),
+            contentDescription = stringResource(R.string.cd_arena_backdrop),
+            contentScale = ContentScale.Crop,
+            modifier = Modifier
+                .fillMaxSize()
+                .alpha(0.72f),
+        )
+
+        // Live physics combat canvas + direct blade drag surface
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(Unit) {
+                    detectTapGestures(
+                        onDoubleTap = { viewModel.onBladeQuickThrust() },
+                    )
+                }
+                .pointerInput(Unit) {
+                    detectDragGestures(
+                        onDragStart = { /* blade immediately tracks delta */ },
+                        onDragEnd = { viewModel.onBladeRelease() },
+                        onDragCancel = { viewModel.onBladeRelease() },
+                        onDrag = { change, dragAmount ->
+                            change.consume()
+                            viewModel.onBladeDragDelta(dragAmount.x, dragAmount.y, density)
+                        },
+                    )
+                },
+        ) {
+            // Observe frameCount so Canvas redraws every physics tick
+            val _tick = frameCount
+            with(renderer) {
+                renderScene(viewModel.physics, frameTimeSec + (_tick * 0f))
+            }
+        }
+
+        // Top HUD: Vitality / Stamina / Balance bars & utility icons
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(horizontal = 12.dp, vertical = 6.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                FighterVitalityPanel(
+                    name = "YOU",
+                    subtitle = "${hud.playerTierTitle} • ${hud.playerWeaponName}",
+                    hp = hud.playerHp,
+                    stamina = hud.playerStamina,
+                    balance = hud.playerBalance,
+                    bleeding = hud.playerBleeding,
+                    isPlayer = true,
+                    modifier = Modifier.weight(1f),
+                )
+
+                // Center pause/audio controls
+                Row(
+                    modifier = Modifier.padding(horizontal = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    IconButton(
+                        onClick = { viewModel.toggleMute() },
+                        modifier = Modifier.testTag("arena_audio_toggle"),
+                    ) {
+                        Icon(
+                            imageVector = if (progress.muted) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
+                            contentDescription = stringResource(R.string.cd_audio_toggle),
+                            tint = ParchmentMuted,
+                            modifier = Modifier.size(20.dp),
+                        )
+                    }
+                    IconButton(
+                        onClick = { viewModel.togglePause() },
+                        modifier = Modifier.testTag("arena_pause_button"),
+                    ) {
+                        Icon(
+                            imageVector = if (hud.isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
+                            contentDescription = stringResource(R.string.cd_pause),
+                            tint = ForgedGold,
+                            modifier = Modifier.size(22.dp),
+                        )
+                    }
+                }
+
+                FighterVitalityPanel(
+                    name = hud.enemyName.uppercase(),
+                    subtitle = "${hud.enemyTierTitle} • ${hud.enemyWeaponName}",
+                    hp = hud.enemyHp,
+                    stamina = hud.enemyStamina,
+                    balance = hud.enemyBalance,
+                    bleeding = hud.enemyBleeding,
+                    isPlayer = false,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
+            // Bout status hint ("FIGHT", "HALF-SWORD", etc.)
+            if (hud.statusBanner.isNotEmpty() && hud.boutOutcome == BoutOutcome.NONE) {
+                Text(
+                    text = hud.statusBanner,
+                    style = MaterialTheme.typography.displayMedium,
+                    color = ForgedGold,
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 12.dp),
+                )
+            }
+        }
+
+        // Bottom Controls Overlay (Footwork pad + Half-Sword / Guard / Kick)
+        if (hud.boutOutcome == BoutOutcome.NONE && !hud.isPaused) {
+            Row(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                // Left thumb: Analog Footwork Slider
+                FootworkSlider(
+                    onMoveChange = { viewModel.setMoveInput(it) },
+                )
+
+                // Right thumb: Tactical Combat Buttons
+                Column(
+                    horizontalAlignment = Alignment.End,
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    // Top action row: Slash + Thrust
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        CombatActionButton(
+                            label = "SLASH",
+                            enabled = true,
+                            accent = ForgedGold,
+                            onClick = { viewModel.onBladeQuickSlash() },
+                            tag = "slash_button",
+                        )
+                        CombatActionButton(
+                            label = "THRUST",
+                            enabled = true,
+                            accent = ArterialCrimson,
+                            onClick = { viewModel.onBladeQuickThrust() },
+                            tag = "thrust_button",
+                        )
+                    }
+
+                    // Bottom row: Half-Sword + Kick + Guard hold
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        CombatToggleChip(
+                            label = if (hud.playerGrip == GripMode.HALF_SWORD) {
+                                stringResource(R.string.action_half_sword)
+                            } else {
+                                "1H GRIP"
+                            },
+                            active = hud.playerGrip == GripMode.HALF_SWORD,
+                            enabled = hud.playerCanHalfSword,
+                            onClick = { viewModel.toggleHalfSword() },
+                            tag = "grip_toggle_button",
+                        )
+
+                        CombatActionButton(
+                            label = stringResource(R.string.action_kick),
+                            enabled = hud.kickReady,
+                            accent = BalanceAmber,
+                            icon = {
+                                Icon(
+                                    imageVector = Icons.Default.SportsMartialArts,
+                                    contentDescription = null,
+                                    tint = if (hud.kickReady) ParchmentBright else ParchmentDim,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            },
+                            onClick = { viewModel.triggerKick() },
+                            tag = "kick_button",
+                        )
+                    }
+
+                    // Guard hold bar
+                    GuardHoldButton(
+                        active = hud.playerGuard,
+                        onGuardChange = { viewModel.setGuardHold(it) },
+                    )
+                }
+            }
+        }
+
+        // Subtle blade drag instruction ribbon near bottom-center during first 6 seconds
+        if (hud.boutDurationSec < 6f && hud.boutOutcome == BoutOutcome.NONE && !hud.isPaused) {
+            Surface(
+                color = IronCharcoal.copy(alpha = 0.62f),
+                shape = RoundedCornerShape(4.dp),
+                border = BorderStroke(0.75.dp, ForgedGold.copy(alpha = 0.35f)),
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .padding(bottom = 200.dp),
+            ) {
+                Text(
+                    text = "DRAG TO SWING  •  TAP SLASH / THRUST",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ParchmentMuted,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                )
+            }
+        }
+
+        // Pause Overlay
+        AnimatedVisibility(
+            visible = hud.isPaused && hud.boutOutcome == BoutOutcome.NONE,
+            enter = fadeIn(),
+            exit = fadeOut(),
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(IronObsidian.copy(alpha = 0.78f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = IronCharcoal,
+                    border = BorderStroke(1.5.dp, ForgedGold.copy(alpha = 0.6f)),
+                    modifier = Modifier
+                        .padding(24.dp)
+                        .widthIn(max = 360.dp)
+                        .fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(22.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Text("PAUSED", style = MaterialTheme.typography.headlineLarge, color = ForgedGold)
+                        Button(
+                            onClick = { viewModel.togglePause() },
+                            colors = ButtonDefaults.buttonColors(containerColor = Oxblood, contentColor = ParchmentBright),
+                            shape = RoundedCornerShape(4.dp),
+                            modifier = Modifier.fillMaxWidth().height(48.dp),
+                        ) {
+                            Text("RESUME", style = MaterialTheme.typography.labelLarge)
+                        }
+                        OutlinedButton(
+                            onClick = { viewModel.rematch() },
+                            border = BorderStroke(1.dp, ForgedGold.copy(alpha = 0.5f)),
+                            shape = RoundedCornerShape(4.dp),
+                            modifier = Modifier.fillMaxWidth().height(48.dp),
+                        ) {
+                            Text("RESTART BOUT", style = MaterialTheme.typography.labelLarge, color = ParchmentBright)
+                        }
+                        OutlinedButton(
+                            onClick = { viewModel.yieldBout() },
+                            border = BorderStroke(1.dp, IronBorder),
+                            shape = RoundedCornerShape(4.dp),
+                            modifier = Modifier.fillMaxWidth().height(48.dp),
+                        ) {
+                            Text("YIELD", style = MaterialTheme.typography.labelLarge, color = ParchmentMuted)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Victory / Defeat / Yield Overlay
+        AnimatedVisibility(
+            visible = hud.boutOutcome != BoutOutcome.NONE,
+            enter = fadeIn(),
+            exit = fadeOut(),
+        ) {
+            OutcomeOverlay(
+                hud = hud,
+                onNextChallenger = { viewModel.nextChallenger() },
+                onRematch = { viewModel.rematch() },
+                onArmory = onOpenArmory,
+                onExit = onExitToTitle,
+            )
+        }
+    }
+}
+
+@Composable
+private fun FighterVitalityPanel(
+    name: String,
+    subtitle: String,
+    hp: Float,
+    stamina: Float,
+    balance: Float,
+    bleeding: Boolean,
+    isPlayer: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier,
+        horizontalAlignment = if (isPlayer) Alignment.Start else Alignment.End,
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = if (isPlayer) Arrangement.Start else Arrangement.End,
+        ) {
+            if (!isPlayer && bleeding) {
+                Icon(
+                    imageVector = Icons.Default.WaterDrop,
+                    contentDescription = "Bleeding",
+                    tint = ArterialCrimson,
+                    modifier = Modifier.size(13.dp),
+                )
+                Spacer(modifier = Modifier.width(3.dp))
+            }
+            Text(
+                text = name,
+                style = MaterialTheme.typography.labelMedium,
+                color = if (isPlayer) ForgedGold else ParchmentBright,
+                maxLines = 1,
+            )
+            if (isPlayer && bleeding) {
+                Spacer(modifier = Modifier.width(3.dp))
+                Icon(
+                    imageVector = Icons.Default.WaterDrop,
+                    contentDescription = "Bleeding",
+                    tint = ArterialCrimson,
+                    modifier = Modifier.size(13.dp),
+                )
+            }
+        }
+        Text(
+            text = subtitle,
+            style = MaterialTheme.typography.labelSmall,
+            color = ParchmentDim,
+            maxLines = 1,
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        MeterBar(value = hp, color = ArterialCrimson, heightDp = 8, invert = !isPlayer)
+        Spacer(modifier = Modifier.height(3.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            MeterBar(
+                value = stamina,
+                color = StaminaOlive,
+                heightDp = 4,
+                invert = !isPlayer,
+                modifier = Modifier.weight(1f),
+            )
+            MeterBar(
+                value = balance,
+                color = BalanceAmber,
+                heightDp = 4,
+                invert = !isPlayer,
+                modifier = Modifier.weight(1f),
+            )
+        }
+    }
+}
+
+@Composable
+private fun MeterBar(
+    value: Float,
+    color: androidx.compose.ui.graphics.Color,
+    heightDp: Int,
+    invert: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(heightDp.dp)
+            .background(IronCharcoal.copy(alpha = 0.85f), RoundedCornerShape(2.dp)),
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth(value.coerceIn(0f, 1f))
+                .height(heightDp.dp)
+                .align(if (invert) Alignment.CenterEnd else Alignment.CenterStart)
+                .background(color, RoundedCornerShape(2.dp)),
+        )
+    }
+}
+
+@Composable
+private fun FootworkSlider(onMoveChange: (Float) -> Unit) {
+    var knobOffsetX by remember { mutableFloatStateOf(0f) }
+    val maxDragPx = with(LocalDensity.current) { 46.dp.toPx() }
+
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(
+            text = "FOOTWORK",
+            style = MaterialTheme.typography.labelSmall,
+            color = ParchmentMuted.copy(alpha = 0.85f),
+            modifier = Modifier.padding(bottom = 6.dp),
+        )
+        Surface(
+            shape = RoundedCornerShape(30.dp),
+            color = IronCharcoal.copy(alpha = 0.72f),
+            border = BorderStroke(1.dp, ForgedGold.copy(alpha = 0.45f)),
+            modifier = Modifier
+                .width(136.dp)
+                .height(58.dp)
+                .pointerInput(Unit) {
+                    detectDragGestures(
+                        onDragEnd = {
+                            knobOffsetX = 0f
+                            onMoveChange(0f)
+                        },
+                        onDragCancel = {
+                            knobOffsetX = 0f
+                            onMoveChange(0f)
+                        },
+                        onDrag = { change, dragAmount ->
+                            change.consume()
+                            knobOffsetX = (knobOffsetX + dragAmount.x).coerceIn(-maxDragPx, maxDragPx)
+                            onMoveChange((knobOffsetX / maxDragPx).coerceIn(-1f, 1f))
+                        },
+                    )
+                }
+                .testTag("footwork_slider"),
+        ) {
+            Box(contentAlignment = Alignment.Center) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text("◄", color = ParchmentDim, style = MaterialTheme.typography.labelLarge)
+                    Text("►", color = ParchmentDim, style = MaterialTheme.typography.labelLarge)
+                }
+                Surface(
+                    shape = CircleShape,
+                    color = ForgedGold.copy(alpha = 0.88f),
+                    border = BorderStroke(1.5.dp, IronObsidian),
+                    modifier = Modifier
+                        .offset { IntOffset(knobOffsetX.roundToInt(), 0) }
+                        .size(44.dp),
+                ) {}
+            }
+        }
+    }
+}
+
+@Composable
+private fun CombatToggleChip(
+    label: String,
+    active: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    tag: String,
+) {
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(6.dp),
+        color = when {
+            !enabled -> IronCharcoal.copy(alpha = 0.40f)
+            active -> ForgedGold.copy(alpha = 0.90f)
+            else -> IronCharcoal.copy(alpha = 0.78f)
+        },
+        border = BorderStroke(
+            width = if (active) 1.5.dp else 1.dp,
+            color = when {
+                !enabled -> IronBorder.copy(alpha = 0.5f)
+                active -> ParchmentBright
+                else -> ForgedGold.copy(alpha = 0.55f)
+            },
+        ),
+        modifier = Modifier
+            .height(48.dp)
+            .testTag(tag),
+    ) {
+        Box(
+            modifier = Modifier.padding(horizontal = 12.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = when {
+                    !enabled -> ParchmentDim.copy(alpha = 0.5f)
+                    active -> IronObsidian
+                    else -> ParchmentBright
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun CombatActionButton(
+    label: String,
+    enabled: Boolean,
+    accent: androidx.compose.ui.graphics.Color,
+    icon: (@Composable () -> Unit)? = null,
+    onClick: () -> Unit,
+    tag: String,
+) {
+    Surface(
+        onClick = onClick,
+        enabled = enabled,
+        shape = RoundedCornerShape(6.dp),
+        color = if (enabled) Oxblood.copy(alpha = 0.85f) else IronCharcoal.copy(alpha = 0.55f),
+        border = BorderStroke(1.dp, if (enabled) accent else IronBorder),
+        modifier = Modifier
+            .height(48.dp)
+            .testTag(tag),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(if (icon != null) 5.dp else 0.dp),
+        ) {
+            icon?.invoke()
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = if (enabled) ParchmentBright else ParchmentDim,
+            )
+        }
+    }
+}
+
+@Composable
+private fun GuardHoldButton(
+    active: Boolean,
+    onGuardChange: (Boolean) -> Unit,
+) {
+    var pressed by remember { mutableStateOf(false) }
+    val engaged = active || pressed
+    Surface(
+        shape = RoundedCornerShape(6.dp),
+        color = if (engaged) ForgedGold.copy(alpha = 0.30f) else IronCharcoal.copy(alpha = 0.82f),
+        border = BorderStroke(1.5.dp, if (engaged) ForgedGold else IronBorder),
+        modifier = Modifier
+            .width(128.dp)
+            .height(50.dp)
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onPress = {
+                        pressed = true
+                        onGuardChange(true)
+                        tryAwaitRelease()
+                        pressed = false
+                        onGuardChange(false)
+                    },
+                )
+            }
+            .testTag("guard_hold_button"),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+        ) {
+            Icon(
+                imageVector = Icons.Default.Shield,
+                contentDescription = null,
+                tint = if (engaged) ForgedGold else ParchmentMuted,
+                modifier = Modifier.size(18.dp),
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Text(
+                text = stringResource(R.string.action_guard),
+                style = MaterialTheme.typography.labelLarge,
+                color = if (engaged) ForgedGold else ParchmentBright,
+            )
+        }
+    }
+}
+
+@Composable
+private fun OutcomeOverlay(
+    hud: CombatHudState,
+    onNextChallenger: () -> Unit,
+    onRematch: () -> Unit,
+    onArmory: () -> Unit,
+    onExit: () -> Unit,
+) {
+    val isVictory = hud.boutOutcome == BoutOutcome.VICTORY
+    val titleColor = if (isVictory) VictoryEmerald else ArterialCrimson
+    val titleText = when (hud.boutOutcome) {
+        BoutOutcome.VICTORY -> stringResource(R.string.label_victory)
+        BoutOutcome.DEFEAT -> stringResource(R.string.label_defeat)
+        BoutOutcome.YIELD -> stringResource(R.string.label_yield)
+        BoutOutcome.NONE -> ""
+    }
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(IronObsidian.copy(alpha = 0.78f)),
+        contentAlignment = Alignment.Center,
+    ) {
+        Surface(
+            shape = RoundedCornerShape(8.dp),
+            color = IronCharcoal,
+            border = BorderStroke(1.5.dp, if (isVictory) ForgedGold else ArterialCrimson),
+            modifier = Modifier
+                .padding(24.dp)
+                .widthIn(max = 380.dp)
+                .fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.padding(24.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = titleText,
+                    style = MaterialTheme.typography.displayMedium,
+                    color = titleColor,
+                )
+                Text(
+                    text = "vs ${hud.enemyName} (${hud.enemyTierTitle})",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = ParchmentMuted,
+                )
+                Spacer(modifier = Modifier.height(16.dp))
+
+                // Bout statistics breakdown
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = IronObsidian.copy(alpha = 0.65f),
+                    border = BorderStroke(1.dp, IronBorder),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 12.dp, horizontal = 10.dp),
+                        horizontalArrangement = Arrangement.SpaceEvenly,
+                    ) {
+                        BoutStat("TIME", "${hud.boutDurationSec.toInt()}s")
+                        BoutStat("HITS", hud.landedHits.toString())
+                        BoutStat("PARRIES", hud.parries.toString())
+                        BoutStat("GAP CRITS", hud.gapCrits.toString())
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(18.dp))
+
+                if (isVictory && hud.isTournamentMode) {
+                    Button(
+                        onClick = onNextChallenger,
+                        shape = RoundedCornerShape(4.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = Oxblood, contentColor = ParchmentBright),
+                        border = BorderStroke(1.5.dp, ForgedGold),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(50.dp)
+                            .testTag("next_challenger_button"),
+                    ) {
+                        Text(stringResource(R.string.action_next_bout), style = MaterialTheme.typography.labelLarge)
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                }
+
+                Button(
+                    onClick = onRematch,
+                    shape = RoundedCornerShape(4.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (isVictory) IronObsidian else Oxblood,
+                        contentColor = ParchmentBright,
+                    ),
+                    border = BorderStroke(1.dp, ForgedGold.copy(alpha = 0.65f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("rematch_button"),
+                ) {
+                    Text(stringResource(R.string.action_rematch), style = MaterialTheme.typography.labelLarge)
+                }
+
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    OutlinedButton(
+                        onClick = onArmory,
+                        shape = RoundedCornerShape(4.dp),
+                        border = BorderStroke(1.dp, IronBorder),
+                        modifier = Modifier.weight(1f).height(48.dp),
+                    ) {
+                        Text(stringResource(R.string.action_armory), style = MaterialTheme.typography.labelMedium, color = ForgedGold)
+                    }
+                    OutlinedButton(
+                        onClick = onExit,
+                        shape = RoundedCornerShape(4.dp),
+                        border = BorderStroke(1.dp, IronBorder),
+                        modifier = Modifier.weight(1f).height(48.dp),
+                    ) {
+                        Text(stringResource(R.string.action_retreat), style = MaterialTheme.typography.labelMedium, color = ParchmentMuted)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun BoutStat(label: String, value: String) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(text = value, style = MaterialTheme.typography.titleMedium, color = ParchmentBright)
+        Text(text = label, style = MaterialTheme.typography.labelSmall, color = ParchmentDim)
+    }
+}

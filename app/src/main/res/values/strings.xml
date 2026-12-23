@@ -1,0 +1,25 @@
+<resources>
+    <string name="app_name">Ironbound</string>
+    <string name="title_subtitle">15TH CENTURY PHYSICS DUEL</string>
+    <string name="action_enter_lists">ENTER THE LISTS</string>
+    <string name="action_armory">ARMORY</string>
+    <string name="action_free_bout">FREE BOUT</string>
+    <string name="action_next_bout">NEXT CHALLENGER</string>
+    <string name="action_rematch">REMATCH</string>
+    <string name="action_retreat">RETURN</string>
+    <string name="action_half_sword">HALF-SWORD</string>
+    <string name="action_standard_grip">STANDARD</string>
+    <string name="action_kick">KICK</string>
+    <string name="action_guard">GUARD</string>
+    <string name="label_victory">VICTORY</string>
+    <string name="label_defeat">FALLEN</string>
+    <string name="label_yield">YIELDED</string>
+    <string name="label_tier_progression">TOURNAMENT LADDER</string>
+    <string name="label_weapon_select">SELECT WEAPON</string>
+    <string name="label_armor_tier">SELECT TIER</string>
+    <string name="cd_audio_toggle">Toggle combat audio</string>
+    <string name="cd_back">Go back</string>
+    <string name="cd_pause">Pause bout</string>
+    <string name="cd_title_hero">Two medieval knights locked in half-sword combat inside a muddy torchlit pit</string>
+    <string name="cd_arena_backdrop">Medieval tournament list pit with timber fences and distant castle battlements</string>
+</resources>

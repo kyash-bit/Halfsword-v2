@@ -1,0 +1,6 @@
+{
+  "name": "Ironbound",
+  "description": "A physics-driven 15th-century medieval sword-dueling game with direct blade control, half-swording, armor gaps, and articulated ragdoll combat.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -142,6 +142,8 @@ class ArenaRenderer {
         drawFighter(fighter, wx, wy, ppu, frameTimeSec)
     }
 
+    private val inkColor = Color(0xFF141110)
+
     private val calloutPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
         typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
@@ -152,7 +154,7 @@ class ArenaRenderer {
         typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
         style = Paint.Style.STROKE
         strokeWidth = 6f
-        color = android.graphics.Color.argb(215, 14, 12, 10)
+        color = android.graphics.Color.argb(225, 14, 12, 10)
     }
 
     fun DrawScope.renderScene(engine: PhysicsEngine, frameTimeSec: Float) {
@@ -172,90 +174,78 @@ class ArenaRenderer {
         fun wx(x: Float): Float = w * 0.5f + (x - camWorldX) * ppu
         fun wy(y: Float): Float = groundScreenY - (y - camWorldY) * ppu
 
-        // 1. Subtle torch flicker ambient lighting & drifting vignette over backdrop photo
+        // 1. Subtle atmospheric vignette preserving crisp Bloody Bastards courtyard pixel art
         val flicker = 0.92f + sin(frameTimeSec * 7.3f) * 0.05f + cos(frameTimeSec * 13.1f) * 0.03f
         drawRect(
             brush = Brush.verticalGradient(
                 colors = listOf(
-                    Color(0xB80E0C0A),
-                    Color(0x52171310),
-                    Color(0x451D1610),
-                    Color(0xCC120E0B),
+                    Color(0x520C0A09),
+                    Color(0x00000000),
+                    Color(0x1814100C),
+                    Color(0x580C0908),
                 ),
                 startY = 0f,
                 endY = h,
             ),
         )
 
-        // Warm torch pools at left/right arena posts
+        // Warm flickering brazier halos matching courtyard fire pots
+        val brazierGlowR = w * 0.22f
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(Color(0x55FF9430).copy(alpha = 0.24f * flicker), Color.Transparent),
+                center = Offset(w * 0.305f, h * 0.72f),
+                radius = brazierGlowR,
+            ),
+            radius = brazierGlowR,
+            center = Offset(w * 0.305f, h * 0.72f),
+        )
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(Color(0x55FF8C2A).copy(alpha = 0.24f * flicker), Color.Transparent),
+                center = Offset(w * 0.695f, h * 0.72f),
+                radius = brazierGlowR,
+            ),
+            radius = brazierGlowR,
+            center = Offset(w * 0.695f, h * 0.72f),
+        )
+
+        // 2. Translucent contact tint & cobblestone horizon line so backdrop stones stay visible
+        val floorTopY = wy(0.02f)
         val leftPostX = wx(-PhysicsEngine.ARENA_HALF_WIDTH + 0.1f)
         val rightPostX = wx(PhysicsEngine.ARENA_HALF_WIDTH - 0.1f)
         val torchY = wy(2.05f)
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(Color(0x66FF9D3B).copy(alpha = 0.30f * flicker), Color.Transparent),
-                center = Offset(w * 0.12f, h * 0.34f),
-                radius = w * 0.42f,
-            ),
-            radius = w * 0.42f,
-            center = Offset(w * 0.12f, h * 0.34f),
-        )
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(Color(0x66FF8C2A).copy(alpha = 0.28f * flicker), Color.Transparent),
-                center = Offset(w * 0.88f, h * 0.34f),
-                radius = w * 0.42f,
-            ),
-            radius = w * 0.42f,
-            center = Offset(w * 0.88f, h * 0.34f),
-        )
-
-        // 2. Muddy arena ground plane & ruts
-        val floorTopY = wy(0.02f)
         drawRect(
             brush = Brush.verticalGradient(
-                colors = listOf(Color(0xFF2B2118), Color(0xFF1A140F), Color(0xFF0E0B09)),
-                startY = floorTopY - 0.08f * ppu,
+                colors = listOf(Color(0x38120E0B), Color(0x550C0907), Color(0x88080605)),
+                startY = floorTopY - 0.04f * ppu,
                 endY = h,
             ),
-            topLeft = Offset(0f, floorTopY - 0.08f * ppu),
-            size = Size(w, h - floorTopY + 0.08f * ppu),
+            topLeft = Offset(0f, floorTopY - 0.04f * ppu),
+            size = Size(w, h - floorTopY + 0.04f * ppu),
+        )
+        drawLine(
+            color = inkColor.copy(alpha = 0.55f),
+            start = Offset(0f, floorTopY),
+            end = Offset(w, floorTopY),
+            strokeWidth = 3f,
         )
 
-        // Distant mist band hovering right over the timber rail
-        drawRect(
-            brush = Brush.verticalGradient(
-                colors = listOf(Color.Transparent, Color(0x28D4C5AA), Color.Transparent),
-                startY = wy(1.3f),
-                endY = floorTopY,
-            ),
-            topLeft = Offset(0f, wy(1.3f)),
-            size = Size(w, floorTopY - wy(1.3f)),
-        )
-
-        // Arena timber fence boundary rails
+        // Boundary iron bollards kept minimal so castle gate & battlements remain clear
         drawArenaFence(leftPostX, rightPostX, floorTopY, torchY, ppu, flicker)
 
-        // Ground ruts & texture lines
-        for (i in -9..9) {
-            val rx = wx(i * 0.55f)
-            if (rx < -40f || rx > w + 40f) continue
-            drawLine(
-                color = Color(0x33120D0A),
-                start = Offset(rx, floorTopY + 0.02f * ppu),
-                end = Offset(rx + 0.36f * ppu, floorTopY + 0.14f * ppu),
-                strokeWidth = 3f,
-                cap = StrokeCap.Round,
-            )
-        }
-
-        // Permanent blood decals soaked into the mud
+        // Permanent crisp crimson blood puddles soaked across cobblestones
         for (d in engine.bloodDecals) {
             val dx = wx(d.x)
             val radX = d.radiusX * ppu
             val radY = d.radiusY * ppu
             drawOval(
-                color = Color(0xFF4F0B08).copy(alpha = d.alpha),
+                color = Color(0xFF280504).copy(alpha = d.alpha * 0.9f),
+                topLeft = Offset(dx - radX - 2f, floorTopY - radY * 0.25f - 1.5f),
+                size = Size(radX * 2f + 4f, radY * 1.45f + 3f),
+            )
+            drawOval(
+                color = Color(0xFF8C140F).copy(alpha = (d.alpha * 1.15f).coerceAtMost(0.95f)),
                 topLeft = Offset(dx - radX, floorTopY - radY * 0.25f),
                 size = Size(radX * 2f, radY * 1.4f),
             )
@@ -389,30 +379,32 @@ class ArenaRenderer {
         ppu: Float,
         flicker: Float,
     ) {
-        val fenceTop = floorY - 0.92f * ppu
-        val fenceMid = floorY - 0.50f * ppu
-        val postW = 0.14f * ppu
-        val woodDark = Color(0xFF2C2017)
-        val woodEdge = Color(0xFF473425)
+        val postW = 0.11f * ppu
+        val postH = 1.05f * ppu
+        val iron = Color(0xFF2B2827)
+        val rim = Color(0xFF565250)
 
-        // Left boundary fence & lit torch brazier
-        if (leftX > -120f) {
-            drawRect(woodDark, Offset(leftX - postW * 0.5f, fenceTop - 0.3f * ppu), Size(postW, floorY - fenceTop + 0.32f * ppu))
-            drawRect(woodEdge, Offset(leftX - postW * 0.5f, fenceTop), Size(postW * 0.28f, floorY - fenceTop))
-            drawRect(woodDark, Offset(-60f, fenceTop + 0.1f * ppu), Size(leftX + 60f, 0.11f * ppu))
-            drawRect(woodDark, Offset(-60f, fenceMid), Size(leftX + 60f, 0.11f * ppu))
-            drawCircle(Color(0xFFFFAE42).copy(alpha = 0.85f * flicker), 0.08f * ppu, Offset(leftX, torchY))
-            drawCircle(Color(0xFFFFE59E).copy(alpha = 0.9f), 0.035f * ppu, Offset(leftX, torchY + 0.01f * ppu))
+        fun drawBollard(bx: Float) {
+            val top = floorY - postH
+            drawRect(inkColor, Offset(bx - postW * 0.5f - 3f, top - 3f), Size(postW + 6f, postH + 6f))
+            drawRect(iron, Offset(bx - postW * 0.5f, top), Size(postW, postH))
+            drawRect(rim, Offset(bx - postW * 0.32f, top), Size(postW * 0.22f, postH))
+            val cap = Path().apply {
+                moveTo(bx - postW * 0.7f, top)
+                lineTo(bx, top - 0.14f * ppu)
+                lineTo(bx + postW * 0.7f, top)
+                close()
+            }
+            drawPath(cap, iron)
+            drawPath(cap, inkColor, style = Stroke(width = 3f, join = StrokeJoin.Round))
+            // Small brazier flame tip
+            val fy = top - 0.22f * ppu
+            drawCircle(Color(0xFFFF8F26).copy(alpha = 0.78f * flicker), 0.065f * ppu, Offset(bx, fy))
+            drawCircle(Color(0xFFFFE59E).copy(alpha = 0.9f), 0.028f * ppu, Offset(bx, fy + 0.01f * ppu))
         }
-        // Right boundary fence & lit torch brazier
-        if (rightX < size.width + 120f) {
-            drawRect(woodDark, Offset(rightX - postW * 0.5f, fenceTop - 0.3f * ppu), Size(postW, floorY - fenceTop + 0.32f * ppu))
-            drawRect(woodEdge, Offset(rightX + postW * 0.22f, fenceTop), Size(postW * 0.28f, floorY - fenceTop))
-            drawRect(woodDark, Offset(rightX, fenceTop + 0.1f * ppu), Size(size.width - rightX + 60f, 0.11f * ppu))
-            drawRect(woodDark, Offset(rightX, fenceMid), Size(size.width - rightX + 60f, 0.11f * ppu))
-            drawCircle(Color(0xFFFFAE42).copy(alpha = 0.85f * flicker), 0.08f * ppu, Offset(rightX, torchY))
-            drawCircle(Color(0xFFFFE59E).copy(alpha = 0.9f), 0.035f * ppu, Offset(rightX, torchY + 0.01f * ppu))
-        }
+
+        if (leftX > -120f) drawBollard(leftX)
+        if (rightX < size.width + 120f) drawBollard(rightX)
     }
 
     private fun DrawScope.drawShadow(f: Fighter, wx: (Float) -> Float, floorY: Float, ppu: Float) {
@@ -460,85 +452,111 @@ class ArenaRenderer {
         val bKnee = Offset(wx(f.backKneePos.x), wy(f.backKneePos.y))
         val bFoot = Offset(wx(f.backFootPos.x), wy(f.backFootPos.y))
 
+        val inkW = (0.022f * ppu).coerceIn(2.6f, 5.5f)
         val legArmorColor = if (f.tier.armorLegs > 0.5f) metalDark else tunicDark
         val frontLegColor = if (f.tier.armorLegs > 0.5f) metal else tunic
         val armArmorColor = if (f.tier.armorArms > 0.4f) metal else tunic
 
-        // Cape / surcoat tail cloth behind body for Soldier+ tiers
+        // Cape / tattered surcoat tail behind body for Soldier+ tiers
         if (f.tier.tierNumber >= 3 && !f.isFallen) {
             val capePath = Path().apply {
                 moveTo(wx(f.capePoints[0].x), wy(f.capePoints[0].y))
                 lineTo(wx(f.capePoints[1].x), wy(f.capePoints[1].y))
                 lineTo(wx(f.capePoints[2].x), wy(f.capePoints[2].y))
-                lineTo(wx(f.capePoints[3].x) - f.facing * 0.14f * ppu, wy(f.capePoints[3].y))
-                lineTo(wx(f.capePoints[2].x) - f.facing * 0.09f * ppu, wy(f.capePoints[2].y) - 0.04f * ppu)
+                lineTo(wx(f.capePoints[3].x) - f.facing * 0.16f * ppu, wy(f.capePoints[3].y))
+                lineTo(wx(f.capePoints[3].x) - f.facing * 0.05f * ppu, wy(f.capePoints[3].y) - 0.06f * ppu)
+                lineTo(wx(f.capePoints[2].x) - f.facing * 0.10f * ppu, wy(f.capePoints[2].y) - 0.04f * ppu)
                 close()
             }
-            drawPath(capePath, color = tunicDark.copy(alpha = 0.88f))
+            drawPath(capePath, color = tunicDark.copy(alpha = 0.96f))
+            drawPath(capePath, color = inkColor, style = Stroke(width = inkW, join = StrokeJoin.Round))
         }
 
-        // Back leg
-        drawLimb(pelvis, bKnee, 0.14f * ppu, legArmorColor)
-        drawLimb(bKnee, bFoot, 0.115f * ppu, if (f.tier.armorLegs > 0.65f) metalDark else leather)
-        drawBoot(bFoot, f.facing, ppu, if (f.tier.armorLegs > 0.68f) metalDark else leather)
+        // Back leg (chunky inked Bloody Bastards silhouette)
+        drawLimb(pelvis, bKnee, 0.155f * ppu, legArmorColor, inkW)
+        drawLimb(bKnee, bFoot, 0.13f * ppu, if (f.tier.armorLegs > 0.65f) metalDark else leather, inkW)
+        drawBoot(bFoot, f.facing, ppu, if (f.tier.armorLegs > 0.68f) metalDark else leather, inkW)
 
         // Back arm
-        drawLimb(oShoulder, oElbow, 0.11f * ppu, if (f.tier.armorArms > 0.4f) metalDark else tunicDark)
-        drawLimb(oElbow, oHand, 0.095f * ppu, if (f.tier.armorArms > 0.4f) metalDark else leather)
+        drawLimb(oShoulder, oElbow, 0.125f * ppu, if (f.tier.armorArms > 0.4f) metalDark else tunicDark, inkW)
+        drawLimb(oElbow, oHand, 0.11f * ppu, if (f.tier.armorArms > 0.4f) metalDark else leather, inkW)
 
-        // Mail skirt / fauld behind torso
+        // Chainmail hauberk skirt behind hips
         if (f.tier.tierNumber >= 2) {
-            drawLimb(pelvis, Offset(pelvis.x, pelvis.y + 0.18f * ppu), 0.25f * ppu, Color(0xFF393B40))
+            drawLimb(pelvis, Offset(pelvis.x, pelvis.y + 0.18f * ppu), 0.28f * ppu, Color(0xFF474A52), inkW)
         }
 
         // Front leg
-        drawLimb(pelvis, fKnee, 0.15f * ppu, frontLegColor)
+        drawLimb(pelvis, fKnee, 0.165f * ppu, frontLegColor, inkW)
         if (f.tier.armorLegs > 0.5f) {
-            drawCircle(metalHighlight, 0.075f * ppu, fKnee) // Steel knee poleyn
+            drawCircle(inkColor, 0.088f * ppu + inkW * 0.6f, fKnee)
+            drawCircle(metalHighlight, 0.084f * ppu, fKnee)
+            drawCircle(metalDark, 0.032f * ppu, fKnee)
         }
-        drawLimb(fKnee, fFoot, 0.12f * ppu, if (f.tier.armorLegs > 0.65f) metal else leather)
-        drawBoot(fFoot, f.facing, ppu, if (f.tier.armorLegs > 0.68f) metal else leather)
+        drawLimb(fKnee, fFoot, 0.135f * ppu, if (f.tier.armorLegs > 0.65f) metal else leather, inkW)
+        drawBoot(fFoot, f.facing, ppu, if (f.tier.armorLegs > 0.68f) metal else leather, inkW)
 
-        // Torso (gambeson / brigandine / gothic cuirass)
+        // Torso (chunky inked gambeson / brigandine / gothic cuirass)
         val torsoColor = when {
-            flash > 0.2f && f.hitFlashZone == HitZone.TORSO -> Color(0xFFD96452)
+            flash > 0.2f && f.hitFlashZone == HitZone.TORSO -> Color(0xFFE05A47)
             f.tier.armorTorso >= 0.72f -> metal
-            f.tier.armorTorso >= 0.45f -> tunic
             else -> tunic
         }
-        drawTorsoArmor(pelvis, chest, f.tier, torsoColor, metalHighlight, metalDark, tunicDark, ppu)
+        drawTorsoArmor(pelvis, chest, f.tier, torsoColor, metalHighlight, metalDark, tunicDark, ppu, inkW)
 
-        // Blood stain marks on damaged torso
+        // Persistent gritty blood smears on damaged torso
         if (f.woundCount > 0) {
-            drawCircle(
-                color = Color(0xFF7D110D).copy(alpha = (0.35f + f.woundCount * 0.12f).coerceAtMost(0.85f)),
-                radius = (0.055f + f.woundCount * 0.015f).coerceAtMost(0.11f) * ppu,
-                center = Offset((pelvis.x + chest.x) * 0.5f + f.facing * 0.04f * ppu, (pelvis.y + chest.y) * 0.5f),
+            val smearAlpha = (0.50f + f.woundCount * 0.12f).coerceAtMost(0.95f)
+            val cx = (pelvis.x + chest.x) * 0.5f + f.facing * 0.04f * ppu
+            val cy = (pelvis.y + chest.y) * 0.5f
+            val rWound = (0.055f + f.woundCount * 0.015f).coerceAtMost(0.115f) * ppu
+            drawCircle(Color(0xFF8C140F).copy(alpha = smearAlpha), rWound, Offset(cx, cy))
+            drawLine(
+                Color(0xFF6A0D0A).copy(alpha = smearAlpha),
+                Offset(cx - f.facing * 0.03f * ppu, cy),
+                Offset(cx - f.facing * 0.05f * ppu, cy + 0.13f * ppu),
+                strokeWidth = 0.028f * ppu,
+                cap = StrokeCap.Round,
             )
         }
 
-        // Neck gorget / vulnerable gap
-        drawLimb(chest, neck, 0.115f * ppu, if (f.tier.armorNeck > 0.4f) metalDark else Color(0xFF9C7A63))
+        // Neck gorget / chainmail collar
+        drawLimb(chest, neck, 0.13f * ppu, if (f.tier.armorNeck > 0.4f) metalDark else Color(0xFF9C7A63), inkW)
         if (flash > 0.2f && f.hitFlashZone == HitZone.NECK) {
-            drawCircle(Color(0xFFFF4D40).copy(alpha = 0.7f), 0.08f * ppu, neck)
+            drawCircle(Color(0xFFFF4D40).copy(alpha = 0.75f), 0.085f * ppu, neck)
         }
 
-        // Head & Helmet per tier
-        drawHelmet(head, f.facing, f.tier, metal, metalHighlight, metalDark, tunic, ppu, flash > 0.2f && f.hitFlashZone == HitZone.HEAD, f.isPlayer)
+        // Expressive Bloody Bastards head & inked helmet
+        drawHelmet(
+            head = head,
+            facing = f.facing,
+            tier = f.tier,
+            metal = metal,
+            metalHighlight = metalHighlight,
+            metalDark = metalDark,
+            tunic = tunic,
+            ppu = ppu,
+            inkW = inkW,
+            isFlashing = flash > 0.2f && f.hitFlashZone == HitZone.HEAD,
+            isWounded = f.woundCount > 0 && f.zoneHp[HitZone.HEAD.ordinal] < 0.8f,
+            isPlayer = f.isPlayer,
+            isBoss = f.isBoss,
+        )
 
-        // Player subtle identity rim-glow crest above shoulder so you never lose track in a clinch
+        // Subtle player identity arrow overhead
         if (f.isPlayer && !f.isFallen) {
             val bob = sin(frameTimeSec * 4.5f) * 0.015f * ppu
             val markerPath = Path().apply {
-                moveTo(head.x, head.y - 0.26f * ppu + bob)
-                lineTo(head.x - 0.06f * ppu, head.y - 0.34f * ppu + bob)
-                lineTo(head.x + 0.06f * ppu, head.y - 0.34f * ppu + bob)
+                moveTo(head.x, head.y - 0.30f * ppu + bob)
+                lineTo(head.x - 0.065f * ppu, head.y - 0.39f * ppu + bob)
+                lineTo(head.x + 0.065f * ppu, head.y - 0.39f * ppu + bob)
                 close()
             }
-            drawPath(markerPath, Color(0xFFE5C57B).copy(alpha = 0.85f))
+            drawPath(markerPath, Color(0xFFE5C57B))
+            drawPath(markerPath, inkColor, style = Stroke(width = 2.5f, join = StrokeJoin.Round))
         }
 
-        // Sword motion ribbon trail
+        // Crisp swing ribbon trail
         if (!f.isFallen && f.trail.size >= 2) {
             val trailPath = Path()
             for (i in f.trail.indices) {
@@ -548,30 +566,35 @@ class ArenaRenderer {
             }
             drawPath(
                 path = trailPath,
-                color = if (f.isPlayer) Color(0x66FFE2A8) else Color(0x55C4CAD1),
+                color = if (f.isPlayer) Color(0x66FFE2A8) else Color(0x55D5DCE4),
                 style = Stroke(width = (f.weapon.bladeThickness * ppu * 1.45f).coerceIn(5f, 16f), cap = StrokeCap.Round),
             )
         }
 
-        // Draw active weapon (when upright)
+        // Active weapon
         if (!f.isFallen && !f.hasDroppedWeapon) {
             drawWeaponInHand(f, wx, wy, ppu)
         }
 
-        // Front sword arm & gauntlet (drawn OVER weapon handle so grip reads cleanly!)
-        drawLimb(fShoulder, fElbow, 0.125f * ppu, armArmorColor)
+        // Front sword arm & inked pauldron/couter/gauntlet drawn OVER weapon grip
+        drawLimb(fShoulder, fElbow, 0.14f * ppu, armArmorColor, inkW)
         if (f.tier.tierNumber >= 3) {
-            drawCircle(metalHighlight, 0.095f * ppu, fShoulder) // Pauldron
-            drawCircle(metalDark, 0.062f * ppu, fElbow) // Couter
+            drawCircle(inkColor, 0.112f * ppu + inkW * 0.6f, fShoulder)
+            drawCircle(metalHighlight, 0.108f * ppu, fShoulder)
+            drawCircle(metalDark, 0.068f * ppu, Offset(fShoulder.x - f.facing * 0.01f * ppu, fShoulder.y + 0.025f * ppu))
+            drawCircle(inkColor, 0.072f * ppu + inkW * 0.5f, fElbow)
+            drawCircle(metalDark, 0.068f * ppu, fElbow)
         }
-        drawLimb(fElbow, fHand, 0.105f * ppu, if (f.tier.armorArms > 0.4f) metal else leather)
-        drawCircle(if (f.tier.armorArms > 0.4f) metalHighlight else leather, 0.056f * ppu, fHand) // Gauntlet
+        drawLimb(fElbow, fHand, 0.118f * ppu, if (f.tier.armorArms > 0.4f) metal else leather, inkW)
+        drawCircle(inkColor, 0.068f * ppu + inkW * 0.5f, fHand)
+        drawCircle(if (f.tier.armorArms > 0.4f) metalHighlight else leather, 0.064f * ppu, fHand)
 
-        // Off-hand gripping blade during half-sword or shield boss
+        // Shield or off-hand half-swording grip
         if (f.weapon.hasShield && !f.isFallen) {
             drawShield(Offset(wx(f.shieldX), wy(f.shieldY)), f.weapon, f.tunicColorHex, metal, ppu)
         } else if (f.gripMode == GripMode.HALF_SWORD && !f.isFallen) {
-            drawCircle(if (f.tier.armorArms > 0.4f) metal else leather, 0.052f * ppu, oHand)
+            drawCircle(inkColor, 0.062f * ppu + inkW * 0.5f, oHand)
+            drawCircle(if (f.tier.armorArms > 0.4f) metal else leather, 0.058f * ppu, oHand)
         }
     }
 
@@ -584,60 +607,92 @@ class ArenaRenderer {
         metalDark: Color,
         tunicDark: Color,
         ppu: Float,
+        inkW: Float,
     ) {
         val mid = Offset((pelvis.x + chest.x) * 0.5f, (pelvis.y + chest.y) * 0.5f)
         val angleDeg = (atan2(chest.y - pelvis.y, chest.x - pelvis.x) * 180.0 / PI).toFloat() + 90f
-        val torsoH = (pelvis - chest).getDistance() * 1.18f
-        val torsoW = (if (tier.armorTorso > 0.6f) 0.34f else 0.30f) * ppu
+        val torsoH = (pelvis - chest).getDistance() * 1.24f
+        val torsoW = (if (tier.armorTorso > 0.6f) 0.39f else 0.35f) * ppu
 
         rotate(degrees = angleDeg, pivot = mid) {
+            val cr = CornerRadius(torsoW * 0.24f, torsoW * 0.24f)
+            // Bold black ink border around chunky torso
+            drawRoundRect(
+                color = inkColor,
+                topLeft = Offset(mid.x - torsoW * 0.5f - inkW, mid.y - torsoH * 0.5f - inkW),
+                size = Size(torsoW + inkW * 2f, torsoH + inkW * 2f),
+                cornerRadius = cr,
+            )
             drawRoundRect(
                 color = torsoColor,
                 topLeft = Offset(mid.x - torsoW * 0.5f, mid.y - torsoH * 0.5f),
                 size = Size(torsoW, torsoH),
-                cornerRadius = CornerRadius(torsoW * 0.34f, torsoW * 0.34f),
+                cornerRadius = cr,
             )
-            // Belt
+            // Flat-shaded cel shadow band down back edge
             drawRect(
-                color = Color(0xFF312116),
-                topLeft = Offset(mid.x - torsoW * 0.52f, mid.y + torsoH * 0.24f),
-                size = Size(torsoW * 1.04f, 0.055f * ppu),
+                color = inkColor.copy(alpha = 0.20f),
+                topLeft = Offset(mid.x - torsoW * 0.48f, mid.y - torsoH * 0.46f),
+                size = Size(torsoW * 0.30f, torsoH * 0.90f),
+            )
+            // Leather sword belt + bold brass buckle
+            drawRect(
+                color = inkColor,
+                topLeft = Offset(mid.x - torsoW * 0.52f - 2f, mid.y + torsoH * 0.22f - 2f),
+                size = Size(torsoW * 1.04f + 4f, 0.068f * ppu + 4f),
             )
             drawRect(
-                color = Color(0xFFC8A158),
-                topLeft = Offset(mid.x - 0.03f * ppu, mid.y + torsoH * 0.23f),
-                size = Size(0.06f * ppu, 0.075f * ppu),
+                color = Color(0xFF3E291B),
+                topLeft = Offset(mid.x - torsoW * 0.52f, mid.y + torsoH * 0.22f),
+                size = Size(torsoW * 1.04f, 0.068f * ppu),
             )
+            drawRect(
+                color = Color(0xFFD6AE5A),
+                topLeft = Offset(mid.x - 0.036f * ppu, mid.y + torsoH * 0.21f),
+                size = Size(0.072f * ppu, 0.088f * ppu),
+            )
+            drawRect(
+                color = inkColor,
+                topLeft = Offset(mid.x - 0.036f * ppu, mid.y + torsoH * 0.21f),
+                size = Size(0.072f * ppu, 0.088f * ppu),
+                style = Stroke(width = 2.2f),
+            )
+
             if (tier.armorTorso >= 0.72f) {
-                // Gothic fluted steel specular sheen & fauld ridges
+                // Chunky gothic plate specular bar + waist fauld lines
                 drawLine(
-                    color = metalHighlight.copy(alpha = 0.75f),
-                    start = Offset(mid.x - torsoW * 0.16f, mid.y - torsoH * 0.40f),
-                    end = Offset(mid.x - torsoW * 0.12f, mid.y + torsoH * 0.15f),
-                    strokeWidth = 0.035f * ppu,
-                    cap = StrokeCap.Round,
+                    color = metalHighlight.copy(alpha = 0.88f),
+                    start = Offset(mid.x + torsoW * 0.14f, mid.y - torsoH * 0.38f),
+                    end = Offset(mid.x + torsoW * 0.10f, mid.y + torsoH * 0.14f),
+                    strokeWidth = 0.045f * ppu,
+                    cap = StrokeCap.Square,
                 )
                 drawLine(
-                    color = metalDark,
-                    start = Offset(mid.x - torsoW * 0.46f, mid.y + torsoH * 0.06f),
-                    end = Offset(mid.x + torsoW * 0.46f, mid.y + torsoH * 0.06f),
-                    strokeWidth = 2.5f,
+                    color = inkColor,
+                    start = Offset(mid.x - torsoW * 0.48f, mid.y + torsoH * 0.06f),
+                    end = Offset(mid.x + torsoW * 0.48f, mid.y + torsoH * 0.06f),
+                    strokeWidth = inkW * 0.85f,
                 )
+                // Tasset rivets
+                for (rx in listOf(-0.28f, 0f, 0.28f)) {
+                    drawCircle(metalDark, 0.018f * ppu, Offset(mid.x + torsoW * rx, mid.y + torsoH * 0.38f))
+                }
             } else if (tier.armorTorso >= 0.45f) {
-                // Brigandine brass rivets
-                for (ry in listOf(-0.28f, -0.06f, 0.14f)) {
-                    for (rx in listOf(-0.24f, 0f, 0.24f)) {
-                        drawCircle(Color(0xFFC8A158), 0.015f * ppu, Offset(mid.x + torsoW * rx, mid.y + torsoH * ry))
+                // Riveted brigandine grid
+                for (ry in listOf(-0.30f, -0.10f, 0.10f)) {
+                    drawLine(inkColor.copy(alpha = 0.45f), Offset(mid.x - torsoW * 0.46f, mid.y + torsoH * ry), Offset(mid.x + torsoW * 0.46f, mid.y + torsoH * ry), strokeWidth = 2f)
+                    for (rx in listOf(-0.26f, 0f, 0.26f)) {
+                        drawCircle(Color(0xFFD6AE5A), 0.018f * ppu, Offset(mid.x + torsoW * rx, mid.y + torsoH * ry))
                     }
                 }
             } else {
-                // Quilted gambeson vertical stitching lines
-                for (rx in listOf(-0.25f, 0f, 0.25f)) {
+                // Padded gambeson ribs
+                for (rx in listOf(-0.26f, 0f, 0.26f)) {
                     drawLine(
-                        color = tunicDark,
+                        color = inkColor.copy(alpha = 0.55f),
                         start = Offset(mid.x + torsoW * rx, mid.y - torsoH * 0.45f),
                         end = Offset(mid.x + torsoW * rx, mid.y + torsoH * 0.22f),
-                        strokeWidth = 2f,
+                        strokeWidth = 2.6f,
                     )
                 }
             }
@@ -653,112 +708,144 @@ class ArenaRenderer {
         metalDark: Color,
         tunic: Color,
         ppu: Float,
+        inkW: Float,
         isFlashing: Boolean,
+        isWounded: Boolean,
         isPlayer: Boolean,
+        isBoss: Boolean,
     ) {
-        val r = 0.135f * ppu
+        val r = 0.155f * ppu // Slightly chunkier Bloody Bastards head/helm silhouette
         if (isFlashing) {
-            drawCircle(Color(0xFFFF4D40).copy(alpha = 0.55f), r * 1.45f, head)
+            drawCircle(Color(0xFFFF4D40).copy(alpha = 0.60f), r * 1.45f, head)
         }
         when (tier.helmStyle) {
             HelmStyle.NONE -> {
-                // Human face + cloth coif
-                drawCircle(Color(0xFFCBA689), r * 0.92f, head)
+                // Expressive bare head with cloth coif, stern brow & beard stubble
+                drawCircle(inkColor, r * 0.96f + inkW, head)
+                drawCircle(Color(0xFFCDA586), r * 0.94f, head)
+                // Stubble jaw shade
+                drawArc(
+                    color = Color(0xFF5C4332).copy(alpha = 0.55f),
+                    startAngle = 15f,
+                    sweepAngle = 150f,
+                    useCenter = true,
+                    topLeft = Offset(head.x - r * 0.90f, head.y - r * 0.42f),
+                    size = Size(r * 1.80f, r * 1.32f),
+                )
+                // Coif hood
                 drawArc(
                     color = tunic,
                     startAngle = if (facing > 0) 115f else -65f,
                     sweepAngle = 190f,
                     useCenter = true,
                     topLeft = Offset(head.x - r, head.y - r * 1.05f),
-                    size = Size(r * 2f, r * 2.1f),
+                    size = Size(r * 2f, r * 2.08f),
                 )
-                drawCircle(Color(0xFF281E17), r * 0.12f, Offset(head.x + facing * r * 0.45f, head.y - r * 0.12f))
+                drawArc(
+                    color = inkColor,
+                    startAngle = if (facing > 0) 115f else -65f,
+                    sweepAngle = 190f,
+                    useCenter = false,
+                    topLeft = Offset(head.x - r, head.y - r * 1.05f),
+                    size = Size(r * 2f, r * 2.08f),
+                    style = Stroke(width = inkW),
+                )
+                // Angry brow & dark eye
+                drawLine(
+                    inkColor,
+                    Offset(head.x + facing * r * 0.16f, head.y - r * 0.24f),
+                    Offset(head.x + facing * r * 0.68f, head.y - r * 0.14f),
+                    strokeWidth = inkW * 0.95f,
+                )
+                drawCircle(inkColor, r * 0.12f, Offset(head.x + facing * r * 0.44f, head.y - r * 0.04f))
             }
             HelmStyle.KETTLE -> {
-                drawCircle(Color(0xFFB89275), r * 0.88f, Offset(head.x, head.y + r * 0.12f))
-                drawArc(metal, 180f, 180f, true, Offset(head.x - r * 1.02f, head.y - r * 1.08f), Size(r * 2.04f, r * 1.9f))
-                // Wide brim
+                drawCircle(inkColor, r * 0.90f + inkW, Offset(head.x, head.y + r * 0.10f))
+                drawCircle(Color(0xFFC29A7C), r * 0.90f, Offset(head.x, head.y + r * 0.10f))
                 drawLine(
-                    color = metalHighlight,
-                    start = Offset(head.x - r * 1.48f, head.y - r * 0.08f),
-                    end = Offset(head.x + r * 1.48f, head.y - r * 0.08f),
-                    strokeWidth = 0.05f * ppu,
-                    cap = StrokeCap.Round,
+                    inkColor,
+                    Offset(head.x + facing * r * 0.16f, head.y + r * 0.02f),
+                    Offset(head.x + facing * r * 0.66f, head.y + r * 0.08f),
+                    strokeWidth = inkW * 0.85f,
                 )
+                drawCircle(inkColor, r * 0.11f, Offset(head.x + facing * r * 0.42f, head.y + r * 0.18f))
+                drawArc(metal, 180f, 180f, true, Offset(head.x - r * 1.04f, head.y - r * 1.12f), Size(r * 2.08f, r * 1.92f))
+                drawArc(inkColor, 180f, 180f, true, Offset(head.x - r * 1.04f, head.y - r * 1.12f), Size(r * 2.08f, r * 1.92f), style = Stroke(width = inkW))
+                // Bold brim
+                drawLine(inkColor, Offset(head.x - r * 1.54f, head.y - r * 0.08f), Offset(head.x + r * 1.54f, head.y - r * 0.08f), strokeWidth = 0.068f * ppu + inkW * 1.3f, cap = StrokeCap.Round)
+                drawLine(metalHighlight, Offset(head.x - r * 1.48f, head.y - r * 0.08f), Offset(head.x + r * 1.48f, head.y - r * 0.08f), strokeWidth = 0.052f * ppu, cap = StrokeCap.Round)
             }
             HelmStyle.SALLET -> {
                 val path = Path().apply {
-                    moveTo(head.x - facing * r * 1.55f, head.y + r * 0.42f) // Iconic swept tail
-                    lineTo(head.x - facing * r * 0.95f, head.y - r * 0.78f)
-                    quadraticTo(head.x, head.y - r * 1.25f, head.x + facing * r * 0.98f, head.y - r * 0.48f)
-                    lineTo(head.x + facing * r * 1.15f, head.y + r * 0.28f)
-                    lineTo(head.x + facing * r * 0.55f, head.y + r * 0.48f)
+                    moveTo(head.x - facing * r * 1.58f, head.y + r * 0.42f)
+                    lineTo(head.x - facing * r * 0.96f, head.y - r * 0.78f)
+                    quadraticTo(head.x, head.y - r * 1.26f, head.x + facing * r * 0.98f, head.y - r * 0.48f)
+                    lineTo(head.x + facing * r * 1.18f, head.y + r * 0.28f)
+                    lineTo(head.x + facing * r * 0.56f, head.y + r * 0.48f)
                     close()
                 }
                 drawPath(path, metal)
-                drawPath(path, metalDark, style = Stroke(width = 2.5f))
-                // Dark visor slit
-                drawLine(
-                    color = Color(0xFF0B0A09),
-                    start = Offset(head.x + facing * r * 0.22f, head.y - r * 0.05f),
-                    end = Offset(head.x + facing * r * 1.06f, head.y - r * 0.02f),
-                    strokeWidth = 0.036f * ppu,
-                    cap = StrokeCap.Square,
-                )
+                drawLine(metalHighlight, Offset(head.x - facing * r * 0.35f, head.y - r * 0.75f), Offset(head.x + facing * r * 0.65f, head.y - r * 0.42f), strokeWidth = 0.036f * ppu, cap = StrokeCap.Round)
+                drawPath(path, inkColor, style = Stroke(width = inkW, join = StrokeJoin.Round))
+                drawLine(inkColor, Offset(head.x + facing * r * 0.18f, head.y - r * 0.05f), Offset(head.x + facing * r * 1.08f, head.y - r * 0.02f), strokeWidth = 0.044f * ppu, cap = StrokeCap.Square)
             }
             HelmStyle.BASCINET -> {
                 val path = Path().apply {
-                    moveTo(head.x - facing * r * 0.95f, head.y + r * 0.75f)
-                    lineTo(head.x - facing * r * 0.85f, head.y - r * 0.82f)
-                    quadraticTo(head.x, head.y - r * 1.38f, head.x + facing * r * 0.92f, head.y - r * 0.45f)
-                    lineTo(head.x + facing * r * 1.48f, head.y + r * 0.14f) // Pointed visor snout
-                    lineTo(head.x + facing * r * 0.82f, head.y + r * 0.72f)
+                    moveTo(head.x - facing * r * 0.96f, head.y + r * 0.75f)
+                    lineTo(head.x - facing * r * 0.86f, head.y - r * 0.84f)
+                    quadraticTo(head.x, head.y - r * 1.40f, head.x + facing * r * 0.94f, head.y - r * 0.46f)
+                    lineTo(head.x + facing * r * 1.52f, head.y + r * 0.14f)
+                    lineTo(head.x + facing * r * 0.84f, head.y + r * 0.74f)
                     close()
                 }
                 drawPath(path, metal)
-                drawPath(path, metalHighlight, style = Stroke(width = 2.5f))
-                drawLine(
-                    color = Color(0xFF0B0A09),
-                    start = Offset(head.x + facing * r * 0.35f, head.y - r * 0.18f),
-                    end = Offset(head.x + facing * r * 1.15f, head.y - r * 0.04f),
-                    strokeWidth = 0.034f * ppu,
-                )
+                drawLine(metalHighlight, Offset(head.x - facing * r * 0.18f, head.y - r * 0.88f), Offset(head.x + facing * r * 0.72f, head.y - r * 0.36f), strokeWidth = 0.036f * ppu, cap = StrokeCap.Round)
+                drawPath(path, inkColor, style = Stroke(width = inkW, join = StrokeJoin.Round))
+                drawLine(inkColor, Offset(head.x + facing * r * 0.30f, head.y - r * 0.18f), Offset(head.x + facing * r * 1.18f, head.y - r * 0.04f), strokeWidth = 0.042f * ppu)
             }
             HelmStyle.ARMET -> {
-                // Knightly plume crest
-                val plumeColor = if (isPlayer) Color(0xFFC8A158) else Color(0xFF8C1D18)
+                val plumeColor = when {
+                    isBoss -> Color(0xFFD6AE5A)
+                    isPlayer -> Color(0xFFC8A158)
+                    else -> Color(0xFF9E1F1A)
+                }
                 val plume = Path().apply {
-                    moveTo(head.x - facing * r * 0.25f, head.y - r * 1.02f)
+                    moveTo(head.x - facing * r * 0.25f, head.y - r * 1.00f)
                     quadraticTo(
-                        head.x - facing * r * 1.55f, head.y - r * 1.55f,
-                        head.x - facing * r * 1.85f, head.y - r * 0.52f,
+                        head.x - facing * r * 1.60f, head.y - r * 1.62f,
+                        head.x - facing * r * 1.92f, head.y - r * 0.50f,
                     )
                     quadraticTo(
-                        head.x - facing * r * 1.0f, head.y - r * 0.78f,
-                        head.x - facing * r * 0.15f, head.y - r * 0.85f,
+                        head.x - facing * r * 1.02f, head.y - r * 0.78f,
+                        head.x - facing * r * 0.15f, head.y - r * 0.82f,
                     )
                     close()
                 }
                 drawPath(plume, plumeColor)
+                drawPath(plume, inkColor, style = Stroke(width = inkW * 0.85f, join = StrokeJoin.Round))
                 val dome = Path().apply {
-                    moveTo(head.x - facing * r * 0.92f, head.y + r * 0.82f)
-                    lineTo(head.x - facing * r * 0.92f, head.y - r * 0.65f)
-                    quadraticTo(head.x, head.y - r * 1.32f, head.x + facing * r * 0.92f, head.y - r * 0.52f)
-                    lineTo(head.x + facing * r * 1.28f, head.y + r * 0.16f)
+                    moveTo(head.x - facing * r * 0.94f, head.y + r * 0.82f)
+                    lineTo(head.x - facing * r * 0.94f, head.y - r * 0.66f)
+                    quadraticTo(head.x, head.y - r * 1.34f, head.x + facing * r * 0.94f, head.y - r * 0.52f)
+                    lineTo(head.x + facing * r * 1.30f, head.y + r * 0.16f)
                     lineTo(head.x + facing * r * 0.78f, head.y + r * 0.82f)
                     close()
                 }
                 drawPath(dome, metal)
-                drawPath(dome, metalHighlight, style = Stroke(width = 3f))
-                // Visor slit & brass pivot rivet
-                drawLine(
-                    color = Color(0xFF0A0908),
-                    start = Offset(head.x + facing * r * 0.28f, head.y - r * 0.10f),
-                    end = Offset(head.x + facing * r * 1.16f, head.y - r * 0.04f),
-                    strokeWidth = 0.036f * ppu,
-                )
-                drawCircle(Color(0xFFC8A158), r * 0.14f, Offset(head.x - facing * r * 0.1f, head.y + r * 0.06f))
+                drawLine(metalHighlight, Offset(head.x - facing * r * 0.28f, head.y - r * 0.85f), Offset(head.x + facing * r * 0.66f, head.y - r * 0.40f), strokeWidth = 0.036f * ppu, cap = StrokeCap.Round)
+                drawPath(dome, inkColor, style = Stroke(width = inkW, join = StrokeJoin.Round))
+                drawLine(inkColor, Offset(head.x + facing * r * 0.24f, head.y - r * 0.10f), Offset(head.x + facing * r * 1.18f, head.y - r * 0.04f), strokeWidth = 0.044f * ppu)
+                drawCircle(Color(0xFFD6AE5A), r * 0.15f, Offset(head.x - facing * r * 0.1f, head.y + r * 0.06f))
             }
+        }
+        if (isWounded) {
+            drawLine(
+                Color(0xFF9C1611),
+                Offset(head.x + facing * r * 0.25f, head.y - r * 0.18f),
+                Offset(head.x + facing * r * 0.12f, head.y + r * 0.58f),
+                strokeWidth = 0.026f * ppu,
+                cap = StrokeCap.Round,
+            )
         }
     }
 
@@ -802,18 +889,30 @@ class ArenaRenderer {
 
         val bladeStart = Offset(pommel.x + dx * weapon.bladeStartFrac, pommel.y + dy * weapon.bladeStartFrac)
         val thick = weapon.bladeThickness * ppu
+        val wInk = (0.015f * ppu).coerceIn(2.0f, 4.2f)
+        val inkStroke = Stroke(width = wInk, join = StrokeJoin.Round, cap = StrokeCap.Round)
+
+        fun DrawScope.drawInkedLine(color: Color, start: Offset, end: Offset, strokeWidth: Float, cap: StrokeCap = StrokeCap.Round) {
+            drawLine(inkColor, start, end, strokeWidth = strokeWidth + wInk * 1.85f, cap = cap)
+            drawLine(color, start, end, strokeWidth = strokeWidth, cap = cap)
+        }
+
+        fun DrawScope.drawInkedPath(path: Path, color: Color) {
+            drawPath(path, color)
+            drawPath(path, inkColor, style = inkStroke)
+        }
 
         when (weapon.visual) {
             WeaponVisual.POLEAXE -> {
-                drawLine(Color(0xFF5D422A), pommel, tip, strokeWidth = 0.046f * ppu, cap = StrokeCap.Round)
+                drawInkedLine(Color(0xFF5D422A), pommel, tip, 0.046f * ppu)
                 val headCenter = Offset(pommel.x + dx * 0.80f, pommel.y + dy * 0.80f)
                 val spikePath = Path().apply {
-                    moveTo(headCenter.x + nx * 0.03f * ppu, headCenter.y + ny * 0.03f * ppu)
+                    moveTo(headCenter.x + nx * 0.036f * ppu, headCenter.y + ny * 0.036f * ppu)
                     lineTo(tip.x, tip.y)
-                    lineTo(headCenter.x - nx * 0.03f * ppu, headCenter.y - ny * 0.03f * ppu)
+                    lineTo(headCenter.x - nx * 0.036f * ppu, headCenter.y - ny * 0.036f * ppu)
                     close()
                 }
-                drawPath(spikePath, Color(0xFFBEC5CE))
+                drawInkedPath(spikePath, Color(0xFFBEC5CE))
                 val axe = Path().apply {
                     moveTo(headCenter.x - ux * 0.08f * ppu, headCenter.y - uy * 0.08f * ppu)
                     lineTo(headCenter.x + nx * 0.19f * ppu + ux * 0.11f * ppu, headCenter.y + ny * 0.19f * ppu + uy * 0.11f * ppu)
@@ -823,26 +922,29 @@ class ArenaRenderer {
                     )
                     close()
                 }
-                drawPath(axe, Color(0xFFCED4DC))
-                drawRect(Color(0xFF8C929A), Offset(headCenter.x - nx * 0.14f * ppu - 4f, headCenter.y - ny * 0.14f * ppu - 4f), Size(0.08f * ppu, 0.08f * ppu))
+                drawInkedPath(axe, Color(0xFFCED4DC))
+                val hammerTopLeft = Offset(headCenter.x - nx * 0.14f * ppu - 0.04f * ppu, headCenter.y - ny * 0.14f * ppu - 0.04f * ppu)
+                val hammerSize = Size(0.08f * ppu, 0.08f * ppu)
+                drawRect(Color(0xFF8C929A), hammerTopLeft, hammerSize)
+                drawRect(inkColor, hammerTopLeft, hammerSize, style = inkStroke)
             }
             WeaponVisual.HALBERD -> {
-                drawLine(Color(0xFF563D27), pommel, tip, strokeWidth = 0.044f * ppu, cap = StrokeCap.Round)
+                drawInkedLine(Color(0xFF563D27), pommel, tip, 0.044f * ppu)
                 val headCenter = Offset(pommel.x + dx * 0.76f, pommel.y + dy * 0.76f)
                 val pike = Path().apply {
-                    moveTo(headCenter.x + nx * 0.04f * ppu, headCenter.y + ny * 0.04f * ppu)
+                    moveTo(headCenter.x + nx * 0.042f * ppu, headCenter.y + ny * 0.042f * ppu)
                     lineTo(tip.x, tip.y)
-                    lineTo(headCenter.x - nx * 0.04f * ppu, headCenter.y - ny * 0.04f * ppu)
+                    lineTo(headCenter.x - nx * 0.042f * ppu, headCenter.y - ny * 0.042f * ppu)
                     close()
                 }
-                drawPath(pike, Color(0xFFD0D6DE))
+                drawInkedPath(pike, Color(0xFFD0D6DE))
                 val axe = Path().apply {
                     moveTo(headCenter.x - ux * 0.06f * ppu, headCenter.y - uy * 0.06f * ppu)
                     lineTo(headCenter.x + nx * 0.22f * ppu + ux * 0.14f * ppu, headCenter.y + ny * 0.22f * ppu + uy * 0.14f * ppu)
                     lineTo(headCenter.x + nx * 0.20f * ppu - ux * 0.14f * ppu, headCenter.y + ny * 0.20f * ppu - uy * 0.14f * ppu)
                     close()
                 }
-                drawPath(axe, Color(0xFFC2C9D2))
+                drawInkedPath(axe, Color(0xFFC2C9D2))
                 // Rear curved beak/hook
                 val hook = Path().apply {
                     moveTo(headCenter.x - nx * 0.02f * ppu, headCenter.y - ny * 0.02f * ppu)
@@ -850,10 +952,10 @@ class ArenaRenderer {
                     lineTo(headCenter.x - nx * 0.06f * ppu + ux * 0.04f * ppu, headCenter.y - ny * 0.06f * ppu + uy * 0.04f * ppu)
                     close()
                 }
-                drawPath(hook, Color(0xFF9EA5AF))
+                drawInkedPath(hook, Color(0xFF9EA5AF))
             }
             WeaponVisual.BILLHOOK -> {
-                drawLine(Color(0xFF5D4630), pommel, bladeStart, strokeWidth = 0.044f * ppu, cap = StrokeCap.Round)
+                drawInkedLine(Color(0xFF5D4630), pommel, bladeStart, 0.044f * ppu)
                 val hookPath = Path().apply {
                     moveTo(bladeStart.x - nx * 0.04f * ppu, bladeStart.y - ny * 0.04f * ppu)
                     lineTo(bladeStart.x + ux * 0.28f * ppu + nx * 0.02f * ppu, bladeStart.y + uy * 0.28f * ppu + ny * 0.02f * ppu)
@@ -864,28 +966,27 @@ class ArenaRenderer {
                     lineTo(bladeStart.x + ux * 0.14f * ppu - nx * 0.07f * ppu, bladeStart.y + uy * 0.14f * ppu - ny * 0.07f * ppu)
                     close()
                 }
-                drawPath(hookPath, Color(0xFFB5BCC4))
+                drawInkedPath(hookPath, Color(0xFFB5BCC4))
             }
             WeaponVisual.SPEAR -> {
-                drawLine(Color(0xFF6B4E34), pommel, bladeStart, strokeWidth = 0.038f * ppu, cap = StrokeCap.Round)
+                drawInkedLine(Color(0xFF6B4E34), pommel, bladeStart, 0.038f * ppu)
                 val spearHead = Path().apply {
-                    moveTo(bladeStart.x + nx * 0.048f * ppu, bladeStart.y + ny * 0.048f * ppu)
+                    moveTo(bladeStart.x + nx * 0.052f * ppu, bladeStart.y + ny * 0.052f * ppu)
                     lineTo(tip.x, tip.y)
-                    lineTo(bladeStart.x - nx * 0.048f * ppu, bladeStart.y - ny * 0.048f * ppu)
+                    lineTo(bladeStart.x - nx * 0.052f * ppu, bladeStart.y - ny * 0.052f * ppu)
                     close()
                 }
-                drawPath(spearHead, Color(0xFFD5DCE4))
+                drawInkedPath(spearHead, Color(0xFFD5DCE4))
                 // Boar lugs cross-bar
-                drawLine(
-                    color = Color(0xFF8C929A),
-                    start = Offset(bladeStart.x + nx * 0.11f * ppu, bladeStart.y + ny * 0.11f * ppu),
-                    end = Offset(bladeStart.x - nx * 0.11f * ppu, bladeStart.y - ny * 0.11f * ppu),
-                    strokeWidth = max(3f, 0.026f * ppu),
-                    cap = StrokeCap.Round,
+                drawInkedLine(
+                    Color(0xFF8C929A),
+                    Offset(bladeStart.x + nx * 0.11f * ppu, bladeStart.y + ny * 0.11f * ppu),
+                    Offset(bladeStart.x - nx * 0.11f * ppu, bladeStart.y - ny * 0.11f * ppu),
+                    max(3f, 0.026f * ppu),
                 )
             }
             WeaponVisual.BATTLE_AXE -> {
-                drawLine(Color(0xFF523823), pommel, tip, strokeWidth = 0.046f * ppu, cap = StrokeCap.Round)
+                drawInkedLine(Color(0xFF523823), pommel, tip, 0.046f * ppu)
                 val headCenter = Offset(pommel.x + dx * 0.80f, pommel.y + dy * 0.80f)
                 val beard = Path().apply {
                     moveTo(headCenter.x - ux * 0.05f * ppu, headCenter.y - uy * 0.05f * ppu)
@@ -899,23 +1000,18 @@ class ArenaRenderer {
                 }
                 drawPath(beard, Color(0xFFC4CBD4))
                 drawLine(
-                    Color(0xFFF0F4F8).copy(alpha = 0.7f),
-                    Offset(headCenter.x + nx * 0.24f * ppu + ux * 0.10f * ppu, headCenter.y + ny * 0.24f * ppu + uy * 0.10f * ppu),
-                    Offset(headCenter.x + nx * 0.18f * ppu - ux * 0.18f * ppu, headCenter.y + ny * 0.18f * ppu - uy * 0.18f * ppu),
-                    strokeWidth = 2.5f,
+                    Color(0xFFF0F4F8).copy(alpha = 0.8f),
+                    Offset(headCenter.x + nx * 0.23f * ppu + ux * 0.09f * ppu, headCenter.y + ny * 0.23f * ppu + uy * 0.09f * ppu),
+                    Offset(headCenter.x + nx * 0.17f * ppu - ux * 0.17f * ppu, headCenter.y + ny * 0.17f * ppu - uy * 0.17f * ppu),
+                    strokeWidth = max(2.2f, 0.018f * ppu),
                 )
+                drawPath(beard, inkColor, style = inkStroke)
             }
             WeaponVisual.WAR_HAMMER -> {
-                drawLine(Color(0xFF4C3524), pommel, tip, strokeWidth = 0.044f * ppu, cap = StrokeCap.Round)
+                drawInkedLine(Color(0xFF4C3524), pommel, tip, 0.044f * ppu)
                 val headCenter = Offset(pommel.x + dx * 0.84f, pommel.y + dy * 0.84f)
-                // Flat crushing hammer head
-                drawLine(
-                    color = Color(0xFF9EA5AF),
-                    start = Offset(headCenter.x - nx * 0.02f * ppu, headCenter.y - ny * 0.02f * ppu),
-                    end = Offset(headCenter.x + nx * 0.16f * ppu, headCenter.y + ny * 0.16f * ppu),
-                    strokeWidth = 0.085f * ppu,
-                    cap = StrokeCap.Square,
-                )
+                // Top thrust spike
+                drawInkedLine(Color(0xFFD5DCE4), headCenter, tip, 0.034f * ppu)
                 // Piercing crow's beak rear spike
                 val beak = Path().apply {
                     moveTo(headCenter.x - nx * 0.02f * ppu + ux * 0.03f * ppu, headCenter.y - ny * 0.02f * ppu + uy * 0.03f * ppu)
@@ -923,93 +1019,98 @@ class ArenaRenderer {
                     lineTo(headCenter.x - nx * 0.02f * ppu - ux * 0.03f * ppu, headCenter.y - ny * 0.02f * ppu - uy * 0.03f * ppu)
                     close()
                 }
-                drawPath(beak, Color(0xFFD5DCE4))
-                // Top thrust spike
-                drawLine(Color(0xFFD5DCE4), headCenter, tip, strokeWidth = 0.034f * ppu, cap = StrokeCap.Round)
+                drawInkedPath(beak, Color(0xFFD5DCE4))
+                // Flat crushing hammer head
+                drawInkedLine(
+                    Color(0xFF9EA5AF),
+                    Offset(headCenter.x - nx * 0.02f * ppu, headCenter.y - ny * 0.02f * ppu),
+                    Offset(headCenter.x + nx * 0.16f * ppu, headCenter.y + ny * 0.16f * ppu),
+                    0.085f * ppu,
+                    StrokeCap.Square,
+                )
             }
             WeaponVisual.MACE -> {
-                drawLine(Color(0xFF4C3A2C), pommel, bladeStart, strokeWidth = 0.045f * ppu, cap = StrokeCap.Round)
-                drawLine(Color(0xFF8E959E), bladeStart, tip, strokeWidth = 0.068f * ppu, cap = StrokeCap.Round)
+                drawInkedLine(Color(0xFF4C3A2C), pommel, bladeStart, 0.045f * ppu)
+                drawInkedLine(Color(0xFF8E959E), bladeStart, tip, 0.068f * ppu)
                 val mCenter = Offset(pommel.x + dx * 0.84f, pommel.y + dy * 0.84f)
-                drawCircle(Color(0xFFAEB5BE), thick * 0.92f, mCenter)
-                drawCircle(Color(0xFF565B63), thick * 0.92f, mCenter, style = Stroke(width = 3f))
+                drawCircle(inkColor, thick * 0.96f + wInk * 0.9f, mCenter)
+                drawCircle(Color(0xFFAEB5BE), thick * 0.94f, mCenter)
                 for (a in 0 until 6) {
                     val ang = a * (PI * 2.0 / 6.0).toFloat()
-                    drawLine(
-                        color = Color(0xFFD6DCE4),
-                        start = mCenter,
-                        end = Offset(mCenter.x + cos(ang) * thick * 1.15f, mCenter.y + sin(ang) * thick * 1.15f),
-                        strokeWidth = 0.024f * ppu,
-                        cap = StrokeCap.Round,
+                    drawInkedLine(
+                        Color(0xFFD6DCE4),
+                        mCenter,
+                        Offset(mCenter.x + cos(ang) * thick * 1.15f, mCenter.y + sin(ang) * thick * 1.15f),
+                        0.024f * ppu,
                     )
                 }
             }
             WeaponVisual.CURVED_MESSER, WeaponVisual.FALCHION -> {
-                drawLine(Color(0xFF3D2719), pommel, bladeStart, strokeWidth = max(4f, thick * 0.80f), cap = StrokeCap.Round)
-                drawCircle(Color(0xFFC8A158), max(4.5f, thick * 0.75f), pommel)
+                drawInkedLine(Color(0xFF3D2719), pommel, bladeStart, max(4f, thick * 0.80f))
+                drawCircle(inkColor, max(4.5f, thick * 0.78f) + wInk * 0.9f, pommel)
+                drawCircle(Color(0xFFC8A158), max(4.5f, thick * 0.78f), pommel)
                 val curveAmt = if (weapon.visual == WeaponVisual.CURVED_MESSER) 0.14f else 0.09f
                 val bladePath = Path().apply {
-                    moveTo(bladeStart.x - nx * thick * 0.45f, bladeStart.y - ny * thick * 0.45f)
+                    moveTo(bladeStart.x - nx * thick * 0.48f, bladeStart.y - ny * thick * 0.48f)
                     quadraticTo(
                         (bladeStart.x + tip.x) * 0.5f + nx * ppu * curveAmt,
                         (bladeStart.y + tip.y) * 0.5f + ny * ppu * curveAmt,
                         tip.x, tip.y,
                     )
                     quadraticTo(
-                        (bladeStart.x + tip.x) * 0.5f - nx * thick * 0.95f,
-                        (bladeStart.y + tip.y) * 0.5f - ny * thick * 0.95f,
-                        bladeStart.x + nx * thick * 0.55f, bladeStart.y + ny * thick * 0.55f,
+                        (bladeStart.x + tip.x) * 0.5f - nx * thick * 0.98f,
+                        (bladeStart.y + tip.y) * 0.5f - ny * thick * 0.98f,
+                        bladeStart.x + nx * thick * 0.58f, bladeStart.y + ny * thick * 0.58f,
                     )
                     close()
                 }
-                drawPath(bladePath, Color(0xFFC8CFD8))
+                drawInkedPath(bladePath, Color(0xFFC8CFD8))
                 val guardHalf = 0.11f * ppu
-                drawLine(
-                    color = Color(0xFFC8A158),
-                    start = Offset(bladeStart.x + nx * guardHalf, bladeStart.y + ny * guardHalf),
-                    end = Offset(bladeStart.x - nx * guardHalf, bladeStart.y - ny * guardHalf),
-                    strokeWidth = max(4f, 0.032f * ppu),
-                    cap = StrokeCap.Round,
+                drawInkedLine(
+                    Color(0xFFC8A158),
+                    Offset(bladeStart.x + nx * guardHalf, bladeStart.y + ny * guardHalf),
+                    Offset(bladeStart.x - nx * guardHalf, bladeStart.y - ny * guardHalf),
+                    max(4f, 0.032f * ppu),
                 )
             }
             else -> {
                 // STRAIGHT_SWORD, ESTOC, GREATSWORD, DAGGER
-                drawLine(Color(0xFF3A271A), pommel, bladeStart, strokeWidth = max(4f, thick * 0.82f), cap = StrokeCap.Round)
-                drawCircle(Color(0xFFC8A158), max(4.5f, thick * 0.95f), pommel)
+                drawInkedLine(Color(0xFF3A271A), pommel, bladeStart, max(4f, thick * 0.82f))
+                drawCircle(inkColor, max(4.5f, thick * 0.96f) + wInk * 0.9f, pommel)
+                drawCircle(Color(0xFFC8A158), max(4.5f, thick * 0.96f), pommel)
                 val bladePath = Path().apply {
-                    moveTo(bladeStart.x + nx * thick * 0.65f, bladeStart.y + ny * thick * 0.65f)
+                    moveTo(bladeStart.x + nx * thick * 0.68f, bladeStart.y + ny * thick * 0.68f)
                     lineTo(tip.x, tip.y)
-                    lineTo(bladeStart.x - nx * thick * 0.65f, bladeStart.y - ny * thick * 0.65f)
+                    lineTo(bladeStart.x - nx * thick * 0.68f, bladeStart.y - ny * thick * 0.68f)
                     close()
                 }
                 drawPath(bladePath, if (weapon.visual == WeaponVisual.ESTOC) Color(0xFFD5DCE4) else Color(0xFFC8CFD8))
                 drawLine(
-                    color = Color(0xFFF3F6FA).copy(alpha = 0.84f),
+                    color = Color(0xFFF3F6FA).copy(alpha = 0.88f),
                     start = Offset(bladeStart.x + dx * 0.06f, bladeStart.y + dy * 0.06f),
                     end = Offset(tip.x - ux * 0.08f * ppu, tip.y - uy * 0.08f * ppu),
                     strokeWidth = max(1.8f, thick * 0.28f),
                 )
+                drawPath(bladePath, inkColor, style = inkStroke)
                 val guardHalf = when (weapon.visual) {
                     WeaponVisual.GREATSWORD -> 0.17f
                     WeaponVisual.DAGGER -> 0.075f
                     else -> 0.125f
                 } * ppu
-                drawLine(
-                    color = Color(0xFFC8A158),
-                    start = Offset(bladeStart.x + nx * guardHalf, bladeStart.y + ny * guardHalf),
-                    end = Offset(bladeStart.x - nx * guardHalf, bladeStart.y - ny * guardHalf),
-                    strokeWidth = max(4f, 0.036f * ppu),
-                    cap = StrokeCap.Round,
+                drawInkedLine(
+                    Color(0xFFC8A158),
+                    Offset(bladeStart.x + nx * guardHalf, bladeStart.y + ny * guardHalf),
+                    Offset(bladeStart.x - nx * guardHalf, bladeStart.y - ny * guardHalf),
+                    max(4f, 0.036f * ppu),
                 )
                 // Parrying lugs (pariershaken) for Zweihander
                 if (weapon.visual == WeaponVisual.GREATSWORD) {
                     val lugPos = Offset(pommel.x + dx * 0.36f, pommel.y + dy * 0.36f)
-                    drawLine(
-                        color = Color(0xFFC8A158),
-                        start = Offset(lugPos.x + nx * 0.11f * ppu, lugPos.y + ny * 0.11f * ppu),
-                        end = Offset(lugPos.x - nx * 0.11f * ppu, lugPos.y - ny * 0.11f * ppu),
-                        strokeWidth = max(3f, 0.026f * ppu),
-                        cap = StrokeCap.Round,
+                    drawInkedLine(
+                        Color(0xFFC8A158),
+                        Offset(lugPos.x + nx * 0.11f * ppu, lugPos.y + ny * 0.11f * ppu),
+                        Offset(lugPos.x - nx * 0.11f * ppu, lugPos.y - ny * 0.11f * ppu),
+                        max(3f, 0.026f * ppu),
                     )
                 }
             }
@@ -1030,8 +1131,8 @@ class ArenaRenderer {
         ppu: Float,
     ) {
         val r = weapon.shieldRadius * ppu
+        val inkW = (0.020f * ppu).coerceIn(2.5f, 5f)
         if (weapon == WeaponType.ARMING_SWORD_SHIELD || weapon == WeaponType.WAR_MACE) {
-            // Heraldic heater shield silhouette
             val heater = Path().apply {
                 moveTo(pos.x - r * 0.85f, pos.y - r * 0.95f)
                 lineTo(pos.x + r * 0.85f, pos.y - r * 0.95f)
@@ -1041,34 +1142,33 @@ class ArenaRenderer {
                 close()
             }
             drawPath(heater, Color(tunicColorHex))
-            drawPath(heater, metal, style = Stroke(width = max(4f, r * 0.18f), join = StrokeJoin.Round))
-            // Heraldic gold chevron band
-            drawLine(Color(0xFFC8A158), Offset(pos.x - r * 0.65f, pos.y - r * 0.25f), Offset(pos.x + r * 0.65f, pos.y - r * 0.25f), strokeWidth = r * 0.18f)
+            drawLine(Color(0xFFD6AE5A), Offset(pos.x - r * 0.72f, pos.y - r * 0.25f), Offset(pos.x + r * 0.72f, pos.y - r * 0.25f), strokeWidth = r * 0.20f)
+            drawPath(heater, metal, style = Stroke(width = max(4f, r * 0.20f), join = StrokeJoin.Round))
+            drawPath(heater, inkColor, style = Stroke(width = inkW, join = StrokeJoin.Round))
         } else {
-            // Round iron buckler
+            drawCircle(inkColor, r + inkW, pos)
             drawCircle(Color(tunicColorHex), r, pos)
             drawCircle(metal, r, pos, style = Stroke(width = max(4f, r * 0.22f)))
-            drawCircle(Color(0xFFC8A158), r * 0.28f, pos)
+            drawCircle(inkColor, r * 0.30f + inkW * 0.5f, pos)
+            drawCircle(Color(0xFFD6AE5A), r * 0.28f, pos)
         }
     }
 
     private fun DrawScope.drawPlayerBladeGuide(player: Fighter, wx: (Float) -> Float, wy: (Float) -> Float, ppu: Float) {
         val tip = Offset(wx(player.tipX), wy(player.tipY))
-        val targetColor = if (player.gripMode == GripMode.HALF_SWORD) Color(0xAAE5C57B) else Color(0x66EDE3CE)
+        val targetColor = if (player.gripMode == GripMode.HALF_SWORD) Color(0xCCE5C57B) else Color(0x77EDE3CE)
         drawCircle(targetColor, 0.05f * ppu, tip, style = Stroke(width = 2.5f))
     }
 
-    private fun DrawScope.drawLimb(a: Offset, b: Offset, width: Float, color: Color) {
+    private fun DrawScope.drawLimb(a: Offset, b: Offset, width: Float, color: Color, inkW: Float = 4f) {
+        // Bold Bloody Bastards ink silhouette underneath every limb
+        drawLine(color = inkColor, start = a, end = b, strokeWidth = width + inkW * 2f, cap = StrokeCap.Round)
         drawLine(color = color, start = a, end = b, strokeWidth = width, cap = StrokeCap.Round)
     }
 
-    private fun DrawScope.drawBoot(foot: Offset, facing: Float, ppu: Float, color: Color) {
-        drawLine(
-            color = color,
-            start = foot,
-            end = Offset(foot.x + facing * 0.14f * ppu, foot.y),
-            strokeWidth = 0.082f * ppu,
-            cap = StrokeCap.Round,
-        )
+    private fun DrawScope.drawBoot(foot: Offset, facing: Float, ppu: Float, color: Color, inkW: Float = 4f) {
+        val toe = Offset(foot.x + facing * 0.16f * ppu, foot.y)
+        drawLine(color = inkColor, start = foot, end = toe, strokeWidth = 0.098f * ppu + inkW * 2f, cap = StrokeCap.Square)
+        drawLine(color = color, start = foot, end = toe, strokeWidth = 0.096f * ppu, cap = StrokeCap.Square)
     }
 }

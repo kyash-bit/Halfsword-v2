@@ -140,14 +140,14 @@ fun ArenaScreen(
             .fillMaxSize()
             .background(IronObsidian),
     ) {
-        // Distant medieval tournament arena backdrop
+        // Bloody Bastards-style stone castle courtyard backdrop
         Image(
-            painter = painterResource(id = R.drawable.img_arena_backdrop_1798002479878),
+            painter = painterResource(id = R.drawable.img_arena_bloody_1798125683625),
             contentDescription = stringResource(R.string.cd_arena_backdrop),
             contentScale = ContentScale.Crop,
             modifier = Modifier
                 .fillMaxSize()
-                .alpha(0.72f),
+                .alpha(0.95f),
         )
 
         // Live physics combat canvas + direct blade drag surface

@@ -162,91 +162,137 @@ class ArenaRenderer {
         val h = size.height
         val isPortrait = h > w
 
-        // Smart responsive pixels-per-meter scaling
+        // Wide Half Sword responsive pixels-per-meter scaling so both knights, weapon arcs & fences breathe
         val ppuByWidth = w / engine.camSpanX
-        val ppuByHeight = h / (if (isPortrait) 3.7f else 2.55f)
+        val ppuByHeight = h / (if (isPortrait) 4.4f else 3.55f)
         val ppu = min(ppuByWidth, ppuByHeight)
 
-        val groundScreenY = h * (if (isPortrait) 0.67f else 0.78f)
+        val groundScreenY = h * (if (isPortrait) 0.68f else 0.74f)
         val camWorldX = engine.camX + engine.shakeX
-        val camWorldY = engine.camY - 0.98f + engine.shakeY
+        val camWorldY = engine.camY - 0.92f + engine.shakeY
 
         fun wx(x: Float): Float = w * 0.5f + (x - camWorldX) * ppu
         fun wy(y: Float): Float = groundScreenY - (y - camWorldY) * ppu
 
-        // 1. Subtle atmospheric vignette preserving crisp Bloody Bastards courtyard pixel art
-        val flicker = 0.92f + sin(frameTimeSec * 7.3f) * 0.05f + cos(frameTimeSec * 13.1f) * 0.03f
+        // Vanishing point anchored near the misty archway/horizon center, shifting slightly with camera pan
+        val vpX = w * 0.5f - camWorldX * ppu * 0.14f
+        val vpY = h * (if (isPortrait) 0.48f else 0.47f)
+        val floorTopY = wy(0.02f)
+        val backFenceBaseY = floorTopY - 0.24f * ppu
+
+        // 1. Subtle overcast Half Sword volumetric haze & warm upper-left sunlight shaft
         drawRect(
             brush = Brush.verticalGradient(
                 colors = listOf(
-                    Color(0x520C0A09),
+                    Color(0x36141210),
                     Color(0x00000000),
-                    Color(0x1814100C),
-                    Color(0x580C0908),
+                    Color(0x281B1813),
+                    Color(0x46100C09),
                 ),
                 startY = 0f,
                 endY = h,
             ),
         )
-
-        // Warm flickering brazier halos matching courtyard fire pots
-        val brazierGlowR = w * 0.22f
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(Color(0x55FF9430).copy(alpha = 0.24f * flicker), Color.Transparent),
-                center = Offset(w * 0.305f, h * 0.72f),
-                radius = brazierGlowR,
+        drawRect(
+            brush = Brush.linearGradient(
+                colors = listOf(
+                    Color(0x22EFE2C4),
+                    Color(0x0CE3CFAA),
+                    Color.Transparent,
+                ),
+                start = Offset(w * 0.08f, 0f),
+                end = Offset(w * 0.62f, h * 0.72f),
             ),
-            radius = brazierGlowR,
-            center = Offset(w * 0.305f, h * 0.72f),
         )
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(Color(0x55FF8C2A).copy(alpha = 0.24f * flicker), Color.Transparent),
-                center = Offset(w * 0.695f, h * 0.72f),
-                radius = brazierGlowR,
-            ),
-            radius = brazierGlowR,
-            center = Offset(w * 0.695f, h * 0.72f),
-        )
-
-        // 2. Translucent contact tint & cobblestone horizon line so backdrop stones stay visible
-        val floorTopY = wy(0.02f)
-        val leftPostX = wx(-PhysicsEngine.ARENA_HALF_WIDTH + 0.1f)
-        val rightPostX = wx(PhysicsEngine.ARENA_HALF_WIDTH - 0.1f)
-        val torchY = wy(2.05f)
+        // Soft ground fog hugging the back fence line for crisp foreground separation
         drawRect(
             brush = Brush.verticalGradient(
-                colors = listOf(Color(0x38120E0B), Color(0x550C0907), Color(0x88080605)),
-                startY = floorTopY - 0.04f * ppu,
+                colors = listOf(
+                    Color.Transparent,
+                    Color(0x389A917D),
+                    Color(0x208C826F),
+                    Color.Transparent,
+                ),
+                startY = backFenceBaseY - 0.85f * ppu,
+                endY = floorTopY + 0.18f * ppu,
+            ),
+            topLeft = Offset(0f, backFenceBaseY - 0.85f * ppu),
+            size = Size(w, 1.03f * ppu),
+        )
+
+        // 2. Perspective muddy fighting-yard plane with receding tracks & straw highlights
+        val leftCornerX = wx(-PhysicsEngine.ARENA_HALF_WIDTH)
+        val rightCornerX = wx(PhysicsEngine.ARENA_HALF_WIDTH)
+        val groundSpanTop = backFenceBaseY
+        drawRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(
+                    Color(0x443E3427),
+                    Color(0x362C231A),
+                    Color(0x521C150F),
+                    Color(0x8A0E0A07),
+                ),
+                startY = groundSpanTop,
                 endY = h,
             ),
-            topLeft = Offset(0f, floorTopY - 0.04f * ppu),
-            size = Size(w, h - floorTopY + 0.04f * ppu),
-        )
-        drawLine(
-            color = inkColor.copy(alpha = 0.55f),
-            start = Offset(0f, floorTopY),
-            end = Offset(w, floorTopY),
-            strokeWidth = 3f,
+            topLeft = Offset(0f, groundSpanTop),
+            size = Size(w, h - groundSpanTop),
         )
 
-        // Boundary iron bollards kept minimal so castle gate & battlements remain clear
-        drawArenaFence(leftPostX, rightPostX, floorTopY, torchY, ppu, flicker)
+        // One-point perspective rut & footprint lines converging to the distant vanishing point
+        val rutCount = 12
+        for (i in -rutCount..rutCount) {
+            val worldAnchor = i * 0.88f
+            val footX = wx(worldAnchor)
+            val tDepth = (groundSpanTop - vpY) / (floorTopY - vpY).coerceAtLeast(1f)
+            val backX = vpX + (footX - vpX) * tDepth
+            val farBottomX = vpX + (footX - vpX) * ((h - vpY) / (floorTopY - vpY).coerceAtLeast(1f))
+            val alpha = if (i % 3 == 0) 0.22f else 0.11f
+            drawLine(
+                color = if (i % 2 == 0) Color(0xFF1E160F).copy(alpha = alpha) else Color(0xFF9C8862).copy(alpha = alpha * 0.85f),
+                start = Offset(backX, groundSpanTop),
+                end = Offset(farBottomX, h),
+                strokeWidth = if (i % 3 == 0) 2.2f else 1.2f,
+            )
+        }
+        // Horizontal depth contour bands spaced wider near the camera
+        val depthSteps = floatArrayOf(0.08f, 0.20f, 0.36f, 0.56f, 0.80f, 1.0f)
+        for (s in depthSteps) {
+            val yy = groundSpanTop + (h - groundSpanTop) * (s * s * 0.65f + s * 0.35f)
+            drawLine(
+                color = Color(0xFF231A12).copy(alpha = 0.08f + s * 0.12f),
+                start = Offset(0f, yy),
+                end = Offset(w, yy),
+                strokeWidth = 1f + s * 1.4f,
+            )
+        }
 
-        // Permanent crisp crimson blood puddles soaked across cobblestones
+        // 3. Full 3D perspective wooden tournament list fences (back rail + angled left/right side wings)
+        drawPerspectiveArenaFences(
+            leftCornerX = leftCornerX,
+            rightCornerX = rightCornerX,
+            backBaseY = backFenceBaseY,
+            floorTopY = floorTopY,
+            vpX = vpX,
+            vpY = vpY,
+            ppu = ppu,
+            frameTimeSec = frameTimeSec,
+            wx = ::wx,
+        )
+
+        // Permanent crisp crimson blood puddles soaked across the muddy perspective floor
         for (d in engine.bloodDecals) {
             val dx = wx(d.x)
             val radX = d.radiusX * ppu
-            val radY = d.radiusY * ppu
+            val radY = d.radiusY * ppu * 0.72f
             drawOval(
-                color = Color(0xFF280504).copy(alpha = d.alpha * 0.9f),
-                topLeft = Offset(dx - radX - 2f, floorTopY - radY * 0.25f - 1.5f),
+                color = Color(0xFF280504).copy(alpha = d.alpha * 0.88f),
+                topLeft = Offset(dx - radX - 2f, floorTopY - radY * 0.3f - 1.5f),
                 size = Size(radX * 2f + 4f, radY * 1.45f + 3f),
             )
             drawOval(
                 color = Color(0xFF8C140F).copy(alpha = (d.alpha * 1.15f).coerceAtMost(0.95f)),
-                topLeft = Offset(dx - radX, floorTopY - radY * 0.25f),
+                topLeft = Offset(dx - radX, floorTopY - radY * 0.3f),
                 size = Size(radX * 2f, radY * 1.4f),
             )
         }
@@ -371,40 +417,220 @@ class ArenaRenderer {
         }
     }
 
-    private fun DrawScope.drawArenaFence(
-        leftX: Float,
-        rightX: Float,
-        floorY: Float,
-        torchY: Float,
+    private fun DrawScope.drawPerspectiveArenaFences(
+        leftCornerX: Float,
+        rightCornerX: Float,
+        backBaseY: Float,
+        floorTopY: Float,
+        vpX: Float,
+        vpY: Float,
         ppu: Float,
-        flicker: Float,
+        frameTimeSec: Float,
+        wx: (Float) -> Float,
     ) {
-        val postW = 0.11f * ppu
-        val postH = 1.05f * ppu
-        val iron = Color(0xFF2B2827)
-        val rim = Color(0xFF565250)
+        val h = size.height
+        val w = size.width
+        val woodDark = Color(0xFF3E2D1E)
+        val woodMid = Color(0xFF5A422D)
+        val woodHighlight = Color(0xFF7D6041)
+        val ironCol = Color(0xFF242120)
+        val inkAlpha = 0.72f
 
-        fun drawBollard(bx: Float) {
-            val top = floorY - postH
-            drawRect(inkColor, Offset(bx - postW * 0.5f - 3f, top - 3f), Size(postW + 6f, postH + 6f))
-            drawRect(iron, Offset(bx - postW * 0.5f, top), Size(postW, postH))
-            drawRect(rim, Offset(bx - postW * 0.32f, top), Size(postW * 0.22f, postH))
-            val cap = Path().apply {
-                moveTo(bx - postW * 0.7f, top)
-                lineTo(bx, top - 0.14f * ppu)
-                lineTo(bx + postW * 0.7f, top)
-                close()
+        // --- A. Distant back wooden tournament fence stretching across the horizon ---
+        val backPostH = 0.66f * ppu
+        val backPostW = (0.072f * ppu).coerceAtLeast(6f)
+        val backTopRailY = backBaseY - backPostH * 0.80f
+        val backLowRailY = backBaseY - backPostH * 0.36f
+        val fenceSpanMin = -PhysicsEngine.ARENA_HALF_WIDTH - 2.2f
+        val fenceSpanMax = PhysicsEngine.ARENA_HALF_WIDTH + 2.2f
+
+        // Ground shadow strip directly under the back fence
+        drawRect(
+            brush = Brush.verticalGradient(
+                colors = listOf(Color(0x550C0805), Color.Transparent),
+                startY = backBaseY - 2f,
+                endY = backBaseY + 0.14f * ppu,
+            ),
+            topLeft = Offset(0f, backBaseY - 2f),
+            size = Size(w, 0.15f * ppu),
+        )
+
+        // Back fence horizontal timber rails spanning full visible width
+        val railThickness = (0.068f * ppu).coerceAtLeast(5f)
+        val xStart = wx(fenceSpanMin).coerceAtMost(-40f)
+        val xEnd = wx(fenceSpanMax).coerceAtLeast(w + 40f)
+        fun drawBackRail(ry: Float) {
+            drawRect(inkColor.copy(alpha = inkAlpha), Offset(xStart, ry - 2f), Size(xEnd - xStart, railThickness + 4f))
+            drawRect(woodMid, Offset(xStart, ry), Size(xEnd - xStart, railThickness))
+            drawRect(woodHighlight.copy(alpha = 0.65f), Offset(xStart, ry), Size(xEnd - xStart, railThickness * 0.32f))
+        }
+        drawBackRail(backTopRailY)
+        drawBackRail(backLowRailY)
+
+        // Back fence posts + subtle fluttering heraldic pennants every 3rd post
+        var worldPostX = -7.2f
+        var postIdx = 0
+        while (worldPostX <= 7.21f) {
+            val px = wx(worldPostX)
+            if (px in -80f..(w + 80f)) {
+                val isCorner = kotlin.math.abs(kotlin.math.abs(worldPostX) - PhysicsEngine.ARENA_HALF_WIDTH) < 0.45f
+                val ph = if (isCorner) backPostH * 1.18f else backPostH
+                val pw = if (isCorner) backPostW * 1.25f else backPostW
+                val topY = backBaseY - ph
+
+                // Diagonal timber brace between every pair of posts
+                val nextPx = wx(worldPostX + 1.2f)
+                if (postIdx % 2 == 0) {
+                    drawLine(
+                        color = woodDark,
+                        start = Offset(px, backTopRailY + railThickness * 0.5f),
+                        end = Offset(nextPx, backLowRailY + railThickness * 0.5f),
+                        strokeWidth = (0.042f * ppu).coerceAtLeast(3.5f),
+                    )
+                } else {
+                    drawLine(
+                        color = woodDark,
+                        start = Offset(px, backLowRailY + railThickness * 0.5f),
+                        end = Offset(nextPx, backTopRailY + railThickness * 0.5f),
+                        strokeWidth = (0.042f * ppu).coerceAtLeast(3.5f),
+                    )
+                }
+
+                // Vertical post with bevel & iron nail studs
+                drawRect(inkColor.copy(alpha = 0.85f), Offset(px - pw * 0.5f - 2f, topY - 2f), Size(pw + 4f, ph + 4f))
+                drawRect(woodDark, Offset(px - pw * 0.5f, topY), Size(pw, ph))
+                drawRect(woodHighlight.copy(alpha = 0.55f), Offset(px - pw * 0.4f, topY), Size(pw * 0.28f, ph))
+                drawCircle(ironCol, (pw * 0.16f).coerceAtLeast(1.8f), Offset(px, backTopRailY + railThickness * 0.5f))
+                drawCircle(ironCol, (pw * 0.16f).coerceAtLeast(1.8f), Offset(px, backLowRailY + railThickness * 0.5f))
+
+                // Occasional muted pennant pole rising above the back fence
+                if (postIdx % 3 == 1) {
+                    val poleH = 0.72f * ppu
+                    val poleTop = topY - poleH
+                    drawLine(woodDark, Offset(px, topY), Offset(px, poleTop), strokeWidth = (0.025f * ppu).coerceAtLeast(2f))
+                    val sway = sin(frameTimeSec * 2.4f + postIdx * 1.1f) * 0.08f * ppu
+                    val flagColor = if (postIdx % 2 == 0) Color(0xFF7D2520) else Color(0xFF9E7B3A)
+                    val flag = Path().apply {
+                        moveTo(px, poleTop + 2f)
+                        lineTo(px + 0.42f * ppu + sway, poleTop + 0.11f * ppu + sway * 0.35f)
+                        lineTo(px + 0.06f * ppu, poleTop + 0.24f * ppu)
+                        close()
+                    }
+                    drawPath(flag, flagColor.copy(alpha = 0.88f))
+                    drawPath(flag, inkColor.copy(alpha = 0.55f), style = Stroke(width = 1.6f, join = StrokeJoin.Round))
+                }
             }
-            drawPath(cap, iron)
-            drawPath(cap, inkColor, style = Stroke(width = 3f, join = StrokeJoin.Round))
-            // Small brazier flame tip
-            val fy = top - 0.22f * ppu
-            drawCircle(Color(0xFFFF8F26).copy(alpha = 0.78f * flicker), 0.065f * ppu, Offset(bx, fy))
-            drawCircle(Color(0xFFFFE59E).copy(alpha = 0.9f), 0.028f * ppu, Offset(bx, fy + 0.01f * ppu))
+            worldPostX += 1.2f
+            postIdx++
         }
 
-        if (leftX > -120f) drawBollard(leftX)
-        if (rightX < size.width + 120f) drawBollard(rightX)
+        // --- B. True 3D perspective LEFT & RIGHT angled wooden side fences ---
+        // Projects from back pit corner (ARENA_HALF_WIDTH) diagonally toward the foreground camera edge
+        fun drawSideWing(cornerBackX: Float, isLeft: Boolean) {
+            val sideSign = if (isLeft) -1f else 1f
+            val depthSamples = 5 // 0 = far corner at back fence, 4 = foreground near viewer
+            data class PostGeom(val bx: Float, val by: Float, val topY: Float, val width: Float, val railH: Float, val depthScale: Float)
+
+            val posts = ArrayList<PostGeom>(depthSamples)
+            for (i in 0 until depthSamples) {
+                val u = i.toFloat() / (depthSamples - 1) // 0..1 depth progress
+                // Perspective foreshortening curve: posts accelerate toward camera
+                val p = u * u * 0.55f + u * 0.45f
+                val by = backBaseY + (floorTopY + 0.56f * ppu - backBaseY) * p
+                val perspFactor = ((by - vpY) / (backBaseY - vpY).coerceAtLeast(1f)).coerceIn(0.85f, 3.2f)
+                // Side edge projects outward from the vanishing point + slightly wider toward the viewer
+                val bx = vpX + (cornerBackX - vpX) * perspFactor + sideSign * (0.14f * ppu * u)
+                val postH = backPostH * perspFactor * 1.06f
+                val postW = backPostW * perspFactor * 1.15f
+                val rH = railThickness * perspFactor * 1.05f
+                posts.add(PostGeom(bx, by, by - postH, postW, rH, perspFactor))
+            }
+
+            // Cast polygon shadow on muddy dirt along the wing fence base
+            val shadowPoly = Path().apply {
+                val p0 = posts.first()
+                val pLast = posts.last()
+                moveTo(p0.bx, p0.by)
+                lineTo(pLast.bx, pLast.by)
+                lineTo(pLast.bx - sideSign * 0.34f * ppu, pLast.by + 0.14f * ppu)
+                lineTo(p0.bx - sideSign * 0.12f * ppu, p0.by + 0.05f * ppu)
+                close()
+            }
+            drawPath(shadowPoly, Color(0x480A0705))
+
+            // Draw connecting tapered rails & diagonal X-braces from back -> front (painter's order!)
+            for (i in 0 until posts.size - 1) {
+                val a = posts[i]
+                val b = posts[i + 1]
+
+                fun drawTaperedRail(heightFrac: Float, col: Color, topHighlight: Color) {
+                    val ay = a.topY + (a.by - a.topY) * heightFrac
+                    val by = b.topY + (b.by - b.topY) * heightFrac
+                    val quad = Path().apply {
+                        moveTo(a.bx, ay)
+                        lineTo(b.bx, by)
+                        lineTo(b.bx, by + b.railH)
+                        lineTo(a.bx, ay + a.railH)
+                        close()
+                    }
+                    drawPath(quad, col)
+                    drawLine(topHighlight, Offset(a.bx, ay + 1.5f), Offset(b.bx, by + 1.5f), strokeWidth = (2.2f * a.depthScale).coerceAtMost(5f))
+                    drawPath(quad, inkColor.copy(alpha = 0.88f), style = Stroke(width = (2.0f * a.depthScale).coerceIn(2f, 4.5f), join = StrokeJoin.Round))
+                }
+
+                // Cross-brace plank behind main rails
+                val aTop = a.topY + (a.by - a.topY) * 0.22f
+                val aBot = a.topY + (a.by - a.topY) * 0.72f
+                val bTop = b.topY + (b.by - b.topY) * 0.22f
+                val bBot = b.topY + (b.by - b.topY) * 0.72f
+                drawLine(
+                    color = woodDark,
+                    start = Offset(a.bx, aTop),
+                    end = Offset(b.bx, bBot),
+                    strokeWidth = (a.railH * 0.58f).coerceAtLeast(3f),
+                )
+                drawLine(
+                    color = woodDark.copy(alpha = 0.85f),
+                    start = Offset(a.bx, aBot),
+                    end = Offset(b.bx, bTop),
+                    strokeWidth = (a.railH * 0.52f).coerceAtLeast(2.6f),
+                )
+
+                // Lower & upper perspective horizontal split rails
+                drawTaperedRail(0.62f, woodDark, woodMid)
+                drawTaperedRail(0.18f, woodMid, woodHighlight)
+            }
+
+            // Draw posts back-to-front so closer posts overlap farther rails cleanly
+            for (p in posts) {
+                val strokeW = (2.0f * p.depthScale).coerceIn(2.2f, 4.8f)
+                val postLeft = p.bx - p.width * 0.5f
+                val postH = p.by - p.topY
+                drawRect(inkColor, Offset(postLeft - strokeW * 0.5f, p.topY - strokeW * 0.5f), Size(p.width + strokeW, postH + strokeW))
+                drawRect(woodDark, Offset(postLeft, p.topY), Size(p.width, postH))
+                // Lit face angled toward upper-left sun
+                val litOffset = if (isLeft) p.width * 0.56f else 0f
+                drawRect(woodMid, Offset(postLeft + litOffset, p.topY), Size(p.width * 0.44f, postH))
+                drawRect(woodHighlight.copy(alpha = 0.55f), Offset(postLeft + p.width * 0.14f, p.topY), Size(p.width * 0.18f, postH))
+
+                // Slanted top post cap for crisp 3D thickness
+                val cap = Path().apply {
+                    moveTo(postLeft - strokeW * 0.35f, p.topY)
+                    lineTo(p.bx, p.topY - p.width * 0.34f)
+                    lineTo(postLeft + p.width + strokeW * 0.35f, p.topY)
+                    close()
+                }
+                drawPath(cap, woodHighlight)
+                drawPath(cap, inkColor, style = Stroke(width = strokeW * 0.7f, join = StrokeJoin.Round))
+
+                // Iron bolts anchoring both rails
+                drawCircle(ironCol, (p.width * 0.14f).coerceAtLeast(2f), Offset(p.bx, p.topY + postH * 0.24f))
+                drawCircle(ironCol, (p.width * 0.14f).coerceAtLeast(2f), Offset(p.bx, p.topY + postH * 0.68f))
+            }
+        }
+
+        drawSideWing(leftCornerX, isLeft = true)
+        drawSideWing(rightCornerX, isLeft = false)
     }
 
     private fun DrawScope.drawShadow(f: Fighter, wx: (Float) -> Float, floorY: Float, ppu: Float) {

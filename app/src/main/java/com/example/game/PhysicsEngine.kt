@@ -66,9 +66,17 @@ class PhysicsEngine {
         playerWeapon: WeaponType,
         enemyTier: ArmorTier,
         enemyWeapon: WeaponType,
+        enemyProfile: EnemyProfile? = null,
     ) {
         player = Fighter(isPlayer = true, tier = playerTier, weapon = playerWeapon, startX = -1.35f, facingDir = 1f)
-        enemy = Fighter(isPlayer = false, tier = enemyTier, weapon = enemyWeapon, startX = 1.35f, facingDir = -1f)
+        enemy = Fighter(
+            isPlayer = false,
+            tier = enemyTier,
+            weapon = enemyWeapon,
+            startX = 1.35f,
+            facingDir = -1f,
+            enemyProfile = enemyProfile,
+        )
 
         particles.clear()
         bloodDecals.clear()
@@ -85,8 +93,8 @@ class PhysicsEngine {
         camSpanX = 3.8f
         boutTime = 0f
         outcome = BoutOutcome.NONE
-        statusBanner = "FIGHT"
-        statusBannerTimer = 1.3f
+        statusBanner = if (enemyProfile?.isBoss == true) "CHAMPION • LVL ${enemyProfile.level}" else "FIGHT"
+        statusBannerTimer = if (enemyProfile?.isBoss == true) 1.7f else 1.3f
 
         landedHits = 0
         parries = 0
@@ -629,10 +637,10 @@ class PhysicsEngine {
         if (dist < 0.44f) {
             attacker.kickHitApplied = true
             defender.vx += attacker.facing * 3.8f
-            defender.balance = max(0f, defender.balance - 0.38f)
+            defender.balance = max(0f, defender.balance - (0.38f / defender.poiseScale))
             defender.stunTimer = max(defender.stunTimer, 0.42f)
             defender.bladeAngVel += attacker.facing * 6.5f
-            defender.hp = max(0f, defender.hp - 0.03f)
+            defender.hp = max(0f, defender.hp - (0.03f * attacker.damageScale / defender.hpScale))
             spawnDustBurst(defender.pelvisPos.x, defender.pelvisPos.y, 7)
             spawnShockRing(defender.pelvisPos.x, defender.pelvisPos.y, 0xFFD99A4E)
             soundQueue.add(CombatSound.KickThud)
@@ -678,7 +686,7 @@ class PhysicsEngine {
             val isHalfSwordThrust = isThrust && attacker.gripMode == GripMode.HALF_SWORD && tipDist < z.radius + 0.16f
 
             // Armor mitigation calculation
-            val baseArmor = defender.tier.protectionFor(z.zone)
+            val baseArmor = defender.armorFor(z.zone)
             val effectivePen = (attacker.weapon.armorPen + (if (isHalfSwordThrust) 0.42f else if (isThrust) 0.18f else 0f)).coerceIn(0f, 1.0f)
             val armorBlock = (baseArmor * (1f - effectivePen * 0.85f)).coerceIn(0f, 0.90f)
 
@@ -700,7 +708,8 @@ class PhysicsEngine {
 
             val fleshDamage = rawDamage * (1f - armorBlock) * zoneMult
             val plateImpact = rawDamage * armorBlock * 0.25f + bluntShock * 0.52f * zoneMult
-            val finalDamage = (fleshDamage + plateImpact * 0.65f).coerceIn(0.015f, 0.72f)
+            val scaledRaw = (fleshDamage + plateImpact * 0.65f) * attacker.damageScale / defender.hpScale
+            val finalDamage = scaledRaw.coerceIn(0.012f, 0.72f)
 
             // Cooldown & physical rebound
             defender.zoneHitCooldown[z.zone.ordinal] = 0.28f
@@ -708,7 +717,7 @@ class PhysicsEngine {
             defender.hitFlashZone = z.zone
             defender.hp = max(0f, defender.hp - finalDamage)
             defender.zoneHp[z.zone.ordinal] = max(0f, defender.zoneHp[z.zone.ordinal] - finalDamage * 1.15f)
-            defender.balance = max(0f, defender.balance - (0.14f + bluntShock * 0.45f) * zoneMult)
+            defender.balance = max(0f, defender.balance - ((0.14f + bluntShock * 0.45f) * zoneMult / defender.poiseScale))
             defender.vx += attacker.facing * (0.9f + velocityFactor * 1.1f)
             defender.leanVel -= attacker.facing * (1.8f + velocityFactor * 1.5f)
 
@@ -1144,8 +1153,8 @@ class PhysicsEngine {
         enemyStamina = enemy.stamina,
         enemyBalance = enemy.balance,
         enemyBleeding = enemy.bleedRate > 0.004f,
-        enemyName = enemy.tier.opponentName,
-        enemyTierTitle = enemy.tier.title,
+        enemyName = enemy.displayName,
+        enemyTierTitle = enemy.rankTitle,
         enemyWeaponName = enemy.weapon.displayName,
         enemyGrip = enemy.gripMode,
         boutOutcome = outcome,
@@ -1156,6 +1165,8 @@ class PhysicsEngine {
         isPaused = isPaused,
         isTournamentMode = isTournamentMode,
         currentTierIndex = currentTierIndex,
+        enemyLevel = enemy.level,
+        isBossLevel = enemy.isBoss,
         winStreak = winStreak,
         statusBanner = statusBanner,
         kickReady = player.kickCooldown <= 0f,

@@ -31,6 +31,117 @@ import kotlin.math.sin
  */
 class ArenaRenderer {
 
+    /**
+     * Renders a clean, centered weapon silhouette (plus shield if paired) for Armory cards & showcase.
+     */
+    fun DrawScope.renderWeaponPreview(
+        weapon: WeaponType,
+        tunicColorHex: Long = 0xFF701D18,
+        metalTintHex: Long = 0xFFAAB1BA,
+        tiltRad: Float = 0.42f,
+        showShield: Boolean = true,
+    ) {
+        val w = size.width
+        val h = size.height
+        val cx = w * 0.5f
+        val cy = h * 0.52f
+        val cosT = cos(tiltRad)
+        val sinT = sin(tiltRad)
+
+        // Exact bounding fit so daggers fill the frame and polearms never clip
+        val fitW = (w * 0.80f) / (kotlin.math.abs(cosT) * weapon.totalLength).coerceAtLeast(0.1f)
+        val fitH = (h * 0.72f) / (kotlin.math.abs(sinT) * weapon.totalLength).coerceAtLeast(0.1f)
+        val maxHeadSafe = min(w, h) * 0.92f
+        val ppu = min(min(fitW, fitH), maxHeadSafe)
+        val halfLenPx = weapon.totalLength * ppu * 0.48f
+
+        val pommel = Offset(cx - cosT * halfLenPx, cy + sinT * halfLenPx)
+        val tip = Offset(cx + cosT * halfLenPx, cy - sinT * halfLenPx)
+
+        if (showShield && weapon.hasShield) {
+            drawShield(
+                pos = Offset(cx + w * 0.22f, cy + h * 0.08f),
+                weapon = weapon,
+                tunicColorHex = tunicColorHex,
+                metal = Color(metalTintHex),
+                ppu = ppu * 0.95f,
+            )
+        }
+        drawWeaponGeometry(
+            weapon = weapon,
+            pommel = pommel,
+            tip = tip,
+            ppu = ppu,
+            isHalfSword = false,
+        )
+    }
+
+    /**
+     * Renders a standing fighter preview with exact helm, cuirass/tunic, heraldic cape, and equipped weapon.
+     */
+    fun DrawScope.renderFighterPreview(
+        tier: ArmorTier,
+        weapon: WeaponType,
+        enemyProfile: EnemyProfile? = null,
+        frameTimeSec: Float = 0f,
+    ) {
+        val fighter = Fighter(
+            isPlayer = false,
+            tier = tier,
+            weapon = weapon,
+            startX = 0f,
+            facingDir = 1f,
+            enemyProfile = enemyProfile,
+        )
+        fighter.pelvisPos.set(0f, 0.88f)
+        fighter.chestPos.set(0.02f, 1.32f)
+        fighter.neckPos.set(0.03f, 1.48f)
+        fighter.headPos.set(0.03f, 1.63f)
+        fighter.frontShoulderPos.set(0.08f, 1.34f)
+        fighter.frontElbowPos.set(0.22f, 1.16f)
+        fighter.handX = 0.34f
+        fighter.handY = 1.24f + sin(frameTimeSec * 1.6f) * 0.015f
+        fighter.bladeAngle = 0.82f + sin(frameTimeSec * 1.2f) * 0.035f
+        val cosA = cos(fighter.bladeAngle)
+        val sinA = sin(fighter.bladeAngle)
+        val gripOffset = weapon.gripHandleLength * 0.62f
+        fighter.pommelX = fighter.handX - cosA * gripOffset
+        fighter.pommelY = fighter.handY - sinA * gripOffset
+        fighter.bladeStartX = fighter.pommelX + cosA * (weapon.totalLength * weapon.bladeStartFrac)
+        fighter.bladeStartY = fighter.pommelY + sinA * (weapon.totalLength * weapon.bladeStartFrac)
+        fighter.tipX = fighter.pommelX + cosA * weapon.totalLength
+        fighter.tipY = fighter.pommelY + sinA * weapon.totalLength
+        fighter.shieldX = 0.34f
+        fighter.shieldY = 1.24f
+        fighter.frontKneePos.set(0.14f, 0.44f)
+        fighter.frontFootPos.set(0.22f, 0f)
+        fighter.backKneePos.set(-0.14f, 0.44f)
+        fighter.backFootPos.set(-0.22f, 0f)
+        if (weapon.hasShield) {
+            fighter.offHandPos.set(0.34f, 1.24f)
+            fighter.offElbowPos.set(0.14f, 1.16f)
+        } else if (weapon.isTwoHandedStandard) {
+            fighter.offHandPos.set(fighter.pommelX + cosA * 0.10f, fighter.pommelY + sinA * 0.10f)
+            fighter.offElbowPos.set(0.02f, 1.14f)
+        } else {
+            fighter.offHandPos.set(-0.26f, 1.12f)
+            fighter.offElbowPos.set(-0.15f, 1.22f)
+        }
+        for (i in fighter.capePoints.indices) {
+            fighter.capePoints[i].set(-0.06f - i * 0.09f, 1.34f - i * 0.19f)
+        }
+
+        val w = size.width
+        val h = size.height
+        val ppu = min(w / 2.3f, h / 2.15f)
+        val floorY = h * 0.88f
+        val wx: (Float) -> Float = { x -> w * 0.46f + x * ppu }
+        val wy: (Float) -> Float = { y -> floorY - y * ppu }
+
+        drawShadow(fighter, wx, floorY, ppu)
+        drawFighter(fighter, wx, wy, ppu, frameTimeSec)
+    }
+
     private val calloutPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
         typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
@@ -322,14 +433,14 @@ class ArenaRenderer {
         ppu: Float,
         frameTimeSec: Float,
     ) {
-        val metal = Color(f.tier.metalTintHex)
+        val metal = Color(f.metalTintHex)
         val metalHighlight = Color(
             red = (metal.red * 1.24f).coerceAtMost(1f),
             green = (metal.green * 1.24f).coerceAtMost(1f),
             blue = (metal.blue * 1.28f).coerceAtMost(1f),
         )
         val metalDark = Color(metal.red * 0.58f, metal.green * 0.58f, metal.blue * 0.60f)
-        val tunic = Color(f.tier.tunicColorHex)
+        val tunic = Color(f.tunicColorHex)
         val tunicDark = Color(tunic.red * 0.65f, tunic.green * 0.65f, tunic.blue * 0.65f)
         val leather = Color(0xFF3E2B1D)
         val flash = if (f.hitFlashTimer > 0f) (f.hitFlashTimer / 0.20f) else 0f
@@ -458,7 +569,7 @@ class ArenaRenderer {
 
         // Off-hand gripping blade during half-sword or shield boss
         if (f.weapon.hasShield && !f.isFallen) {
-            drawShield(Offset(wx(f.shieldX), wy(f.shieldY)), f.weapon, f.tier, metal, ppu)
+            drawShield(Offset(wx(f.shieldX), wy(f.shieldY)), f.weapon, f.tunicColorHex, metal, ppu)
         } else if (f.gripMode == GripMode.HALF_SWORD && !f.isFallen) {
             drawCircle(if (f.tier.armorArms > 0.4f) metal else leather, 0.052f * ppu, oHand)
         }
@@ -674,7 +785,7 @@ class ArenaRenderer {
         )
     }
 
-    private fun DrawScope.drawWeaponGeometry(
+    internal fun DrawScope.drawWeaponGeometry(
         weapon: WeaponType,
         pommel: Offset,
         tip: Offset,
@@ -911,10 +1022,10 @@ class ArenaRenderer {
         }
     }
 
-    private fun DrawScope.drawShield(
+    internal fun DrawScope.drawShield(
         pos: Offset,
         weapon: WeaponType,
-        tier: ArmorTier,
+        tunicColorHex: Long,
         metal: Color,
         ppu: Float,
     ) {
@@ -929,13 +1040,13 @@ class ArenaRenderer {
                 quadraticTo(pos.x - r * 0.60f, pos.y + r * 0.85f, pos.x - r * 0.80f, pos.y + r * 0.05f)
                 close()
             }
-            drawPath(heater, Color(tier.tunicColorHex))
+            drawPath(heater, Color(tunicColorHex))
             drawPath(heater, metal, style = Stroke(width = max(4f, r * 0.18f), join = StrokeJoin.Round))
             // Heraldic gold chevron band
             drawLine(Color(0xFFC8A158), Offset(pos.x - r * 0.65f, pos.y - r * 0.25f), Offset(pos.x + r * 0.65f, pos.y - r * 0.25f), strokeWidth = r * 0.18f)
         } else {
             // Round iron buckler
-            drawCircle(Color(tier.tunicColorHex), r, pos)
+            drawCircle(Color(tunicColorHex), r, pos)
             drawCircle(metal, r, pos, style = Stroke(width = max(4f, r * 0.22f)))
             drawCircle(Color(0xFFC8A158), r * 0.28f, pos)
         }

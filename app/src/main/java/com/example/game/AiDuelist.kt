@@ -30,7 +30,10 @@ class AiDuelist {
         val input = FighterControlInput()
         if (ai.isFallen || opponent.isFallen) return input
 
-        val tier = ai.tier
+        val aggression = ai.aiAggression
+        val defense = ai.aiDefense
+        val halfSwordSkill = ai.aiHalfSwordSkill
+        val reaction = ai.aiReactionScale.coerceIn(0.8f, 1.6f)
         val dist = abs(ai.x - opponent.x)
         val idealRange = ai.weapon.totalLength * (if (wantHalfSword) 0.56f else 0.88f) + 0.36f
         val opponentTipSpeed = sqrt(opponent.tipVx * opponent.tipVx + opponent.tipVy * opponent.tipVy)
@@ -39,53 +42,53 @@ class AiDuelist {
         phaseTimer -= dt
 
         // Reactive defense when the player swings fast at close range
-        if (opponentThreatening && phase != Phase.GUARD && rng.nextFloat() < tier.aiDefense * dt * 6.5f) {
+        if (opponentThreatening && phase != Phase.GUARD && rng.nextFloat() < defense * dt * 6.5f * reaction) {
             phase = Phase.GUARD
-            phaseTimer = 0.38f + rng.nextFloat() * 0.25f
+            phaseTimer = (0.38f + rng.nextFloat() * 0.25f) / reaction
         }
 
         // Half-sword switch when heavily armored or in clinch range
         if (ai.weapon.canHalfSword && phaseTimer <= 0f) {
             val shouldHalfSword = (dist < 1.35f || opponent.tier.armorTorso > 0.55f) &&
-                rng.nextFloat() < tier.aiHalfSwordSkill
+                rng.nextFloat() < halfSwordSkill
             wantHalfSword = shouldHalfSword
         }
 
         if (phaseTimer <= 0f) {
             val roll = rng.nextFloat()
             when {
-                dist < 0.92f && roll < 0.34f * tier.aiAggression -> {
+                dist < 0.92f && roll < 0.34f * aggression -> {
                     input.triggerKick = true
                     phase = Phase.RETREAT
-                    phaseTimer = 0.42f
+                    phaseTimer = 0.42f / reaction
                 }
                 dist > idealRange + 0.45f -> {
                     phase = Phase.CIRCLE
-                    phaseTimer = 0.45f + rng.nextFloat() * 0.35f
+                    phaseTimer = (0.45f + rng.nextFloat() * 0.35f) / reaction
                 }
                 wantHalfSword && roll < 0.65f -> {
                     phase = Phase.THRUST_PREP
-                    phaseTimer = 0.28f + rng.nextFloat() * 0.14f
+                    phaseTimer = (0.28f + rng.nextFloat() * 0.14f) / reaction
                 }
-                roll < 0.34f * tier.aiAggression -> {
+                roll < 0.34f * aggression -> {
                     phase = Phase.WINDUP_HIGH
-                    phaseTimer = (0.34f - tier.aiAggression * 0.08f).coerceAtLeast(0.20f)
+                    phaseTimer = ((0.34f - aggression * 0.08f) / reaction).coerceAtLeast(0.14f)
                 }
-                roll < 0.62f * tier.aiAggression -> {
+                roll < 0.62f * aggression -> {
                     phase = Phase.THRUST_PREP
-                    phaseTimer = 0.28f
+                    phaseTimer = (0.28f / reaction).coerceAtLeast(0.16f)
                 }
-                roll < 0.80f * tier.aiAggression -> {
+                roll < 0.80f * aggression -> {
                     phase = Phase.WINDUP_LOW
-                    phaseTimer = 0.32f
+                    phaseTimer = (0.32f / reaction).coerceAtLeast(0.16f)
                 }
                 roll < 0.88f -> {
                     phase = Phase.GUARD
-                    phaseTimer = 0.42f
+                    phaseTimer = 0.42f / reaction
                 }
                 else -> {
                     phase = Phase.RETREAT
-                    phaseTimer = 0.36f
+                    phaseTimer = 0.36f / reaction
                 }
             }
         }
@@ -131,7 +134,7 @@ class AiDuelist {
                 input.isDraggingBlade = true
                 if (phaseTimer <= 0.02f) {
                     phase = Phase.CIRCLE
-                    phaseTimer = 0.35f + (1f - tier.aiAggression) * 0.45f
+                    phaseTimer = (0.35f + (1f - aggression) * 0.45f) / reaction
                 }
             }
             Phase.WINDUP_LOW -> {
@@ -150,7 +153,7 @@ class AiDuelist {
                 input.isDraggingBlade = true
                 if (phaseTimer <= 0.02f) {
                     phase = Phase.CIRCLE
-                    phaseTimer = 0.38f + (1f - tier.aiAggression) * 0.42f
+                    phaseTimer = (0.38f + (1f - aggression) * 0.42f) / reaction
                 }
             }
             Phase.THRUST_PREP -> {

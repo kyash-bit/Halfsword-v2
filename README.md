@@ -12,7 +12,7 @@ Grab the latest APK from [GitHub Releases](https://github.com/kyash-bit/Halfswor
 
 - **Physics-driven combat:** Spring-damper blade control, directional slashes, thrusts, kicks, guard stances, and one-handed / half-sword grip switching.
 - **14 weapons:** Longsword, Arming Sword & Shield, Falchion & Buckler, Kriegsmesser, Estoc, War Mace, War Hammer, Battle Axe, Billhook, Boar Spear, Halberd, Poleaxe, Greatsword, and Rondel Dagger.
-- **5 armor tiers:** From Peasant to Knight with tiered AI duelists, ragdoll physics, blood decals, and impact sparks.
+- **8 armor tiers & endless levels:** Handcrafted ladder from Peasant to Grand Champion (Levels 1–8), followed by infinite scaling champions and boss duels every 5 levels.
 - **Procedural audio:** Real-time synthesized PCM foley for steel clashes, swings, hits, and impacts.
 - **Persistent progress:** Saves progress locally via Jetpack DataStore.
 

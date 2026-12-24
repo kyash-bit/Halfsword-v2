@@ -109,4 +109,60 @@ class PhysicsEngineTest {
             assertFalse("offHandY NaN for $weapon", engine.player.offHandPos.y.isNaN())
         }
     }
+
+    @Test
+    fun endlessLevelsGenerateDeterministicallyAndScaleCleanly() {
+        assertEquals(8, ArmorTier.entries.size)
+        val levels = listOf(1, 5, 8, 9, 10, 15, 25, 100, 500)
+        for (lvl in levels) {
+            val a = com.example.game.EnemyGenerator.forLevel(lvl)
+            val b = com.example.game.EnemyGenerator.forLevel(lvl)
+            assertEquals("Level $lvl must be deterministic", a, b)
+            assertEquals(lvl, a.level)
+            assertTrue("Name blank for lvl $lvl", a.name.isNotBlank())
+            assertTrue("Rank blank for lvl $lvl", a.rankTitle.isNotBlank())
+            assertTrue("hpScale out of bounds for lvl $lvl: ${a.hpScale}", a.hpScale in 1f..3.4f)
+            assertTrue("damageScale out of bounds for lvl $lvl: ${a.damageScale}", a.damageScale in 1f..1.85f)
+            assertTrue("poiseScale out of bounds for lvl $lvl: ${a.poiseScale}", a.poiseScale in 1f..1.65f)
+            assertTrue("aiAggression out of bounds for lvl $lvl", a.aiAggression in 0f..1f)
+            assertTrue("aiDefense out of bounds for lvl $lvl", a.aiDefense in 0f..1f)
+            assertTrue("aiHalfSwordSkill out of bounds for lvl $lvl", a.aiHalfSwordSkill in 0f..1f)
+            if (lvl >= 10 && lvl % 5 == 0) {
+                assertTrue("Expected boss flag at lvl $lvl", a.isBoss)
+            }
+        }
+        assertTrue("Level 8 should be curated final boss", com.example.game.EnemyGenerator.forLevel(8).isBoss)
+        assertTrue(
+            "Level 25 boss should have more HP scale than Level 9",
+            com.example.game.EnemyGenerator.forLevel(25).hpScale > com.example.game.EnemyGenerator.forLevel(9).hpScale,
+        )
+    }
+
+    @Test
+    fun endlessBossBoutSimulatesStablyWithoutNaN() {
+        val boss = com.example.game.EnemyGenerator.forLevel(25)
+        val engine = PhysicsEngine()
+        engine.startBout(
+            playerTier = ArmorTier.CHAMPION,
+            playerWeapon = WeaponType.WAR_HAMMER,
+            enemyTier = boss.baseTier,
+            enemyWeapon = boss.weapon,
+            enemyProfile = boss,
+        )
+        assertEquals(25, engine.enemy.level)
+        assertTrue(engine.enemy.isBoss)
+        assertTrue(engine.enemy.armorFor(com.example.game.HitZone.TORSO) <= 0.92f)
+
+        val input = FighterControlInput(
+            moveX = 0.6f,
+            handTargetX = 0.6f,
+            handTargetY = 1.25f,
+            bladeLocalAngle = 0.3f,
+            isDraggingBlade = true,
+        )
+        repeat(60) { engine.stepFrame(1f / 60f, input) }
+        assertFalse(engine.enemy.hp.isNaN())
+        assertFalse(engine.enemy.tipX.isNaN())
+        assertFalse(engine.player.hp.isNaN())
+    }
 }

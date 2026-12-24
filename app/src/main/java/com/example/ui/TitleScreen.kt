@@ -91,17 +91,27 @@ fun TitleScreen(
             modifier = Modifier.fillMaxSize(),
         )
 
-        // Moody top & bottom gradient scrims so typography cuts cleanly through mist
+        // Moody directional gradient scrims for crisp landscape contrast
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(
+                    Brush.horizontalGradient(
+                        0.0f to IronObsidian.copy(alpha = 0.88f),
+                        0.48f to IronObsidian.copy(alpha = 0.35f),
+                        1.0f to IronObsidian.copy(alpha = 0.86f),
+                    ),
+                ),
+        )
+
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        0.0f to IronObsidian.copy(alpha = 0.88f),
-                        0.32f to IronObsidian.copy(alpha = 0.25f),
-                        0.58f to IronObsidian.copy(alpha = 0.42f),
-                        0.82f to IronObsidian.copy(alpha = 0.88f),
-                        1.0f to IronObsidian.copy(alpha = 0.96f),
+                        0.0f to IronObsidian.copy(alpha = 0.55f),
+                        0.5f to Color.Transparent,
+                        1.0f to IronObsidian.copy(alpha = 0.82f),
                     ),
                 ),
         )
@@ -110,11 +120,10 @@ fun TitleScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(horizontal = 24.dp, vertical = 16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+                .padding(horizontal = 24.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.SpaceBetween,
         ) {
-            // Top bar: mute toggle & subtle crest caption
+            // Top bar: Endless level badge + mute toggle
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -122,11 +131,16 @@ fun TitleScreen(
             ) {
                 Surface(
                     shape = RoundedCornerShape(4.dp),
-                    color = IronCharcoal.copy(alpha = 0.72f),
-                    border = BorderStroke(1.dp, IronBorder),
+                    color = IronCharcoal.copy(alpha = 0.78f),
+                    border = BorderStroke(1.dp, ForgedGold.copy(alpha = 0.45f)),
                 ) {
+                    val badgeText = if (progress.bestLevelCleared > 0) {
+                        "ENDLESS LVL ${progress.highestLevelReached}  •  BEST ${progress.bestLevelCleared}"
+                    } else {
+                        "ENDLESS LVL ${progress.highestLevelReached}"
+                    }
                     Text(
-                        text = "TIER ${progress.highestUnlockedTier + 1} / ${ArmorTier.entries.size}",
+                        text = badgeText,
                         style = MaterialTheme.typography.labelSmall,
                         color = ForgedGold,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
@@ -146,159 +160,158 @@ fun TitleScreen(
                 }
             }
 
-            // Engraved Hero Title Block
-            AnimatedVisibility(
-                visible = revealed,
-                enter = fadeIn() + slideInVertically(
-                    animationSpec = spring(stiffness = Spring.StiffnessLow),
-                    initialOffsetY = { -it / 4 },
-                ),
+            // Landscape split body: left emblem & stats, right action stack
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.padding(top = 8.dp),
+                AnimatedVisibility(
+                    visible = revealed,
+                    enter = fadeIn() + slideInVertically(
+                        animationSpec = spring(stiffness = Spring.StiffnessLow),
+                        initialOffsetY = { -it / 4 },
+                    ),
+                    modifier = Modifier.weight(1.1f),
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.widthIn(max = 260.dp),
-                    ) {
-                        HorizontalDivider(modifier = Modifier.weight(1f), color = ForgedGold.copy(alpha = 0.65f))
-                        Icon(
-                            imageVector = Icons.Default.Shield,
-                            contentDescription = null,
-                            tint = ForgedGold,
-                            modifier = Modifier
-                                .padding(horizontal = 10.dp)
-                                .size(16.dp),
-                        )
-                        HorizontalDivider(modifier = Modifier.weight(1f), color = ForgedGold.copy(alpha = 0.65f))
-                    }
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Text(
-                        text = stringResource(R.string.app_name).uppercase(),
-                        style = MaterialTheme.typography.displayLarge.copy(
-                            fontSize = 46.sp,
-                            letterSpacing = 6.sp,
-                        ),
-                        color = ParchmentBright,
-                        textAlign = TextAlign.Center,
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = stringResource(R.string.title_subtitle),
-                        style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 2.6.sp),
-                        color = ForgedGold,
-                        textAlign = TextAlign.Center,
-                    )
-                }
-            }
-
-            Spacer(modifier = Modifier.weight(1f))
-
-            // Bottom Action & Record Stack
-            AnimatedVisibility(
-                visible = revealed,
-                enter = fadeIn() + slideInVertically(
-                    animationSpec = spring(stiffness = Spring.StiffnessLow),
-                    initialOffsetY = { it / 3 },
-                ),
-            ) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .widthIn(max = 420.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    // Compact loadout preview chip row
-                    Surface(
-                        color = IronCharcoal.copy(alpha = 0.80f),
-                        shape = RoundedCornerShape(6.dp),
-                        border = BorderStroke(1.dp, IronBorder),
-                        modifier = Modifier.fillMaxWidth(),
+                    Column(
+                        horizontalAlignment = Alignment.Start,
+                        modifier = Modifier.padding(end = 24.dp),
                     ) {
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.widthIn(max = 260.dp),
                         ) {
-                            StatBlock(label = "VICTORIES", value = progress.totalVictories.toString())
-                            Box(
+                            HorizontalDivider(modifier = Modifier.weight(1f), color = ForgedGold.copy(alpha = 0.65f))
+                            Icon(
+                                imageVector = Icons.Default.Shield,
+                                contentDescription = null,
+                                tint = ForgedGold,
                                 modifier = Modifier
-                                    .size(1.dp, 26.dp)
-                                    .background(IronBorder),
+                                    .padding(horizontal = 10.dp)
+                                    .size(16.dp),
                             )
-                            StatBlock(label = "BEST STREAK", value = progress.bestStreak.toString())
-                            Box(
-                                modifier = Modifier
-                                    .size(1.dp, 26.dp)
-                                    .background(IronBorder),
-                            )
-                            StatBlock(label = "ARMED WITH", value = progress.selectedWeapon.displayName.substringBefore(" "))
+                            HorizontalDivider(modifier = Modifier.weight(1f), color = ForgedGold.copy(alpha = 0.65f))
                         }
-                    }
-
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    // Primary CTA: Enter the Lists (Tournament Ladder)
-                    Button(
-                        onClick = onEnterLists,
-                        shape = RoundedCornerShape(4.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Oxblood,
-                            contentColor = ParchmentBright,
-                        ),
-                        border = BorderStroke(1.5.dp, ForgedGold.copy(alpha = 0.78f)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(56.dp)
-                            .testTag("enter_lists_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Outlined.SportsMartialArts,
-                            contentDescription = null,
-                            tint = ForgedGold,
-                            modifier = Modifier.size(20.dp),
-                        )
-                        Spacer(modifier = Modifier.width(10.dp))
+                        Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            text = stringResource(R.string.action_enter_lists),
-                            style = MaterialTheme.typography.labelLarge,
+                            text = stringResource(R.string.app_name).uppercase(),
+                            style = MaterialTheme.typography.displayLarge.copy(
+                                fontSize = 48.sp,
+                                letterSpacing = 6.sp,
+                            ),
+                            color = ParchmentBright,
                         )
-                    }
-
-                    Spacer(modifier = Modifier.height(12.dp))
-
-                    // Secondary CTA: Armory & Tier Selection
-                    OutlinedButton(
-                        onClick = onOpenArmory,
-                        shape = RoundedCornerShape(4.dp),
-                        border = BorderStroke(1.dp, ForgedGold.copy(alpha = 0.55f)),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = IronCharcoal.copy(alpha = 0.76f),
-                            contentColor = ParchmentBright,
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(52.dp)
-                            .testTag("open_armory_button"),
-                    ) {
+                        Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = stringResource(R.string.action_armory),
-                            style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 2.2.sp),
+                            text = stringResource(R.string.title_subtitle),
+                            style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 2.6.sp),
                             color = ForgedGold,
                         )
+                        Spacer(modifier = Modifier.height(18.dp))
+                        Surface(
+                            color = IronCharcoal.copy(alpha = 0.80f),
+                            shape = RoundedCornerShape(6.dp),
+                            border = BorderStroke(1.dp, IronBorder),
+                            modifier = Modifier.widthIn(max = 360.dp).fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                StatBlock(label = "VICTORIES", value = progress.totalVictories.toString())
+                                Box(
+                                    modifier = Modifier
+                                        .size(1.dp, 26.dp)
+                                        .background(IronBorder),
+                                )
+                                StatBlock(label = "BEST STREAK", value = progress.bestStreak.toString())
+                                Box(
+                                    modifier = Modifier
+                                        .size(1.dp, 26.dp)
+                                        .background(IronBorder),
+                                )
+                                StatBlock(label = "ARMED WITH", value = progress.selectedWeapon.displayName.substringBefore(" "))
+                            }
+                        }
                     }
+                }
 
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Text(
-                        text = "Drag the arena to swing  •  Double-tap to thrust  •  Toggle Half-Sword for armor gaps",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = ParchmentMuted.copy(alpha = 0.85f),
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(horizontal = 8.dp),
-                    )
+                AnimatedVisibility(
+                    visible = revealed,
+                    enter = fadeIn() + slideInVertically(
+                        animationSpec = spring(stiffness = Spring.StiffnessLow),
+                        initialOffsetY = { it / 3 },
+                    ),
+                    modifier = Modifier.weight(0.85f),
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .widthIn(max = 320.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                    ) {
+                        Button(
+                            onClick = onEnterLists,
+                            shape = RoundedCornerShape(4.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Oxblood,
+                                contentColor = ParchmentBright,
+                            ),
+                            border = BorderStroke(1.5.dp, ForgedGold.copy(alpha = 0.78f)),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(54.dp)
+                                .testTag("enter_lists_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.SportsMartialArts,
+                                contentDescription = null,
+                                tint = ForgedGold,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Text(
+                                text = stringResource(R.string.action_enter_lists),
+                                style = MaterialTheme.typography.labelLarge,
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        OutlinedButton(
+                            onClick = onOpenArmory,
+                            shape = RoundedCornerShape(4.dp),
+                            border = BorderStroke(1.dp, ForgedGold.copy(alpha = 0.55f)),
+                            colors = ButtonDefaults.outlinedButtonColors(
+                                containerColor = IronCharcoal.copy(alpha = 0.78f),
+                                contentColor = ParchmentBright,
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(50.dp)
+                                .testTag("open_armory_button"),
+                        ) {
+                            Text(
+                                text = stringResource(R.string.action_armory),
+                                style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 2.2.sp),
+                                color = ForgedGold,
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Text(
+                            text = "Drag to swing • Double-tap thrust • Half-Sword for plate gaps",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ParchmentMuted.copy(alpha = 0.85f),
+                            textAlign = TextAlign.Center,
+                        )
+                    }
                 }
             }
         }

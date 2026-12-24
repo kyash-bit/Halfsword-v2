@@ -38,6 +38,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private var isPaused = false
     private var isTournamentMode = true
     private var currentTierIndex = 0
+    private var currentLevel = 1
     private var winStreak = 0
     private var outcomeRecordedForBout = false
 
@@ -67,11 +68,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         isPaused = false
     }
 
-    fun startTournamentBout(tierIndex: Int? = null) {
+    fun startTournamentBout(level: Int? = null) {
         isTournamentMode = true
-        val chosenTier = (tierIndex ?: _progress.value.highestUnlockedTier).coerceIn(0, ArmorTier.entries.lastIndex)
-        currentTierIndex = chosenTier
-        val enemyTier = ArmorTier.entries[chosenTier]
+        val chosenLevel = (level ?: _progress.value.highestLevelReached).coerceAtLeast(1)
+        currentLevel = chosenLevel
+        val enemyProfile = EnemyGenerator.forLevel(chosenLevel)
+        currentTierIndex = enemyProfile.baseTier.tierNumber - 1
         val playerTier = _progress.value.selectedPlayerTier
         val playerWeapon = _progress.value.selectedWeapon
 
@@ -79,8 +81,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         physics.startBout(
             playerTier = playerTier,
             playerWeapon = playerWeapon,
-            enemyTier = enemyTier,
-            enemyWeapon = enemyTier.defaultEnemyWeapon,
+            enemyTier = enemyProfile.baseTier,
+            enemyWeapon = enemyProfile.weapon,
+            enemyProfile = enemyProfile,
         )
         outcomeRecordedForBout = false
         isPaused = false
@@ -91,12 +94,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     fun startFreeBout(enemyTier: ArmorTier) {
         isTournamentMode = false
         currentTierIndex = enemyTier.tierNumber - 1
+        currentLevel = enemyTier.tierNumber
+        val profile = EnemyGenerator.forLevel(enemyTier.tierNumber)
         resetInputs()
         physics.startBout(
             playerTier = _progress.value.selectedPlayerTier,
             playerWeapon = _progress.value.selectedWeapon,
             enemyTier = enemyTier,
             enemyWeapon = enemyTier.defaultEnemyWeapon,
+            enemyProfile = profile,
         )
         outcomeRecordedForBout = false
         isPaused = false
@@ -107,25 +113,26 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     fun rematch() {
         val eTier = physics.enemy.tier
         val eWeapon = physics.enemy.weapon
+        val eProfile = physics.enemy.enemyProfile
         val pTier = _progress.value.selectedPlayerTier
         val pWeapon = _progress.value.selectedWeapon
         resetInputs()
-        physics.startBout(pTier, pWeapon, eTier, eWeapon)
+        physics.startBout(pTier, pWeapon, eTier, eWeapon, eProfile)
         outcomeRecordedForBout = false
         isPaused = false
         _hudState.value = physics.snapshotHud(false, isTournamentMode, currentTierIndex, winStreak)
     }
 
     fun nextChallenger() {
-        val nextIdx = (currentTierIndex + 1).coerceAtMost(ArmorTier.entries.lastIndex)
-        if (nextIdx > currentTierIndex) {
-            val upgradedPlayerTier = ArmorTier.entries[nextIdx.coerceAtMost(ArmorTier.entries.lastIndex)]
+        val nextLevel = currentLevel + 1
+        val unlockedTierIdx = (nextLevel - 1).coerceIn(0, ArmorTier.entries.lastIndex)
+        val currentPlayerIdx = _progress.value.selectedPlayerTier.tierNumber - 1
+        if (unlockedTierIdx > currentPlayerIdx && nextLevel <= ArmorTier.entries.size) {
+            val upgradedPlayerTier = ArmorTier.entries[unlockedTierIdx]
+            _progress.update { it.copy(selectedPlayerTier = upgradedPlayerTier) }
             viewModelScope.launch { progressStore.setSelectedPlayerTier(upgradedPlayerTier) }
-            startTournamentBout(nextIdx)
-        } else {
-            // Re-fight champion tier at peak intensity
-            startTournamentBout(ArmorTier.entries.lastIndex)
         }
+        startTournamentBout(nextLevel)
     }
 
     fun selectWeapon(weapon: WeaponType) {
@@ -312,7 +319,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     winStreak++
                     viewModelScope.launch {
                         progressStore.recordVictory(
-                            tierIndex = currentTierIndex,
+                            levelCleared = currentLevel,
                             streak = winStreak,
                             gapCritsEarned = physics.gapCrits,
                         )

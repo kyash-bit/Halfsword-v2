@@ -1,5 +1,6 @@
 package com.example
 
+import android.content.pm.ActivityInfo
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
@@ -17,6 +18,7 @@ import com.example.ui.theme.IronboundTheme
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
         enableEdgeToEdge()
         setContent {
             IronboundTheme {
@@ -36,6 +38,7 @@ class MainActivity : ComponentActivity() {
                         onSelectWeapon = { vm.selectWeapon(it) },
                         onSelectPlayerTier = { vm.selectPlayerTier(it) },
                         onStartTournament = { vm.startTournamentBout() },
+                        onStartLevel = { level -> vm.startTournamentBout(level) },
                         onStartBout = { tier -> vm.startFreeBout(tier) },
                         onBack = { vm.navigateTo(ScreenRoute.TITLE) },
                     )

@@ -230,8 +230,8 @@ fun ArenaScreen(
                 }
 
                 FighterVitalityPanel(
-                    name = hud.enemyName.uppercase(),
-                    subtitle = "${hud.enemyTierTitle} • ${hud.enemyWeaponName}",
+                    name = if (hud.isBossLevel) "★ ${hud.enemyName.uppercase()}" else hud.enemyName.uppercase(),
+                    subtitle = "LVL ${hud.enemyLevel} • ${hud.enemyTierTitle} • ${hud.enemyWeaponName}",
                     hp = hud.enemyHp,
                     stamina = hud.enemyStamina,
                     balance = hud.enemyBalance,
@@ -343,7 +343,7 @@ fun ArenaScreen(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .windowInsetsPadding(WindowInsets.safeDrawing)
-                    .padding(bottom = 200.dp),
+                    .padding(bottom = 20.dp),
             ) {
                 Text(
                     text = "DRAG TO SWING  •  TAP SLASH / THRUST",
@@ -756,9 +756,14 @@ private fun OutcomeOverlay(
                     color = titleColor,
                 )
                 Text(
-                    text = "vs ${hud.enemyName} (${hud.enemyTierTitle})",
+                    text = if (hud.isBossLevel) {
+                        "BOSS LVL ${hud.enemyLevel}  •  vs ${hud.enemyName} (${hud.enemyTierTitle})"
+                    } else {
+                        "LVL ${hud.enemyLevel}  •  vs ${hud.enemyName} (${hud.enemyTierTitle})"
+                    },
                     style = MaterialTheme.typography.bodyMedium,
-                    color = ParchmentMuted,
+                    color = if (hud.isBossLevel) ForgedGold else ParchmentMuted,
+                    textAlign = TextAlign.Center,
                 )
                 Spacer(modifier = Modifier.height(16.dp))
 
@@ -775,7 +780,7 @@ private fun OutcomeOverlay(
                             .padding(vertical = 12.dp, horizontal = 10.dp),
                         horizontalArrangement = Arrangement.SpaceEvenly,
                     ) {
-                        BoutStat("TIME", "${hud.boutDurationSec.toInt()}s")
+                        BoutStat("STREAK", hud.winStreak.toString())
                         BoutStat("HITS", hud.landedHits.toString())
                         BoutStat("PARRIES", hud.parries.toString())
                         BoutStat("GAP CRITS", hud.gapCrits.toString())
@@ -795,7 +800,7 @@ private fun OutcomeOverlay(
                             .height(50.dp)
                             .testTag("next_challenger_button"),
                     ) {
-                        Text(stringResource(R.string.action_next_bout), style = MaterialTheme.typography.labelLarge)
+                        Text("NEXT: LVL ${hud.enemyLevel + 1}", style = MaterialTheme.typography.labelLarge)
                     }
                     Spacer(modifier = Modifier.height(10.dp))
                 }

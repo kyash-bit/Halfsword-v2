@@ -505,6 +505,63 @@ enum class ArmorTier(
         aiAggression = 0.80f,
         aiDefense = 0.82f,
         aiHalfSwordSkill = 0.90f,
+    ),
+    TEMPLAR(
+        tierNumber = 6,
+        title = "Templar",
+        opponentName = "Brother Cassian",
+        armorDesc = "Surcoat over blackened plate & armet",
+        helmStyle = HelmStyle.ARMET,
+        armorHead = 0.89f,
+        armorNeck = 0.54f,
+        armorTorso = 0.89f,
+        armorArms = 0.84f,
+        armorLegs = 0.78f,
+        weightMultiplier = 1.38f,
+        defaultEnemyWeapon = WeaponType.WAR_HAMMER,
+        tunicColorHex = 0xFF8C7A5B,
+        metalTintHex = 0xFF7D848F,
+        aiAggression = 0.82f,
+        aiDefense = 0.84f,
+        aiHalfSwordSkill = 0.92f,
+    ),
+    EXECUTIONER(
+        tierNumber = 7,
+        title = "Executioner",
+        opponentName = "Headsman Vane",
+        armorDesc = "Charred harness & heavy bascinet",
+        helmStyle = HelmStyle.BASCINET,
+        armorHead = 0.86f,
+        armorNeck = 0.56f,
+        armorTorso = 0.88f,
+        armorArms = 0.82f,
+        armorLegs = 0.78f,
+        weightMultiplier = 1.35f,
+        defaultEnemyWeapon = WeaponType.BATTLE_AXE,
+        tunicColorHex = 0xFF3A1A1A,
+        metalTintHex = 0xFF666A70,
+        aiAggression = 0.86f,
+        aiDefense = 0.82f,
+        aiHalfSwordSkill = 0.88f,
+    ),
+    CHAMPION(
+        tierNumber = 8,
+        title = "Grand Champion",
+        opponentName = "Duke Reinhard",
+        armorDesc = "Royal blued gothic plate & armet",
+        helmStyle = HelmStyle.ARMET,
+        armorHead = 0.91f,
+        armorNeck = 0.58f,
+        armorTorso = 0.91f,
+        armorArms = 0.86f,
+        armorLegs = 0.82f,
+        weightMultiplier = 1.40f,
+        defaultEnemyWeapon = WeaponType.POLEAXE,
+        tunicColorHex = 0xFF472844,
+        metalTintHex = 0xFFB5A07D,
+        aiAggression = 0.88f,
+        aiDefense = 0.86f,
+        aiHalfSwordSkill = 0.94f,
     );
 
     fun protectionFor(zone: HitZone): Float = when (zone) {
@@ -631,7 +688,27 @@ class Fighter(
     var weapon: WeaponType,
     startX: Float,
     facingDir: Float,
+    val enemyProfile: EnemyProfile? = null,
 ) {
+    val displayName: String get() = enemyProfile?.name ?: tier.opponentName
+    val rankTitle: String get() = enemyProfile?.rankTitle ?: tier.title
+    val tunicColorHex: Long get() = enemyProfile?.tunicColorHex ?: tier.tunicColorHex
+    val metalTintHex: Long get() = enemyProfile?.metalTintHex ?: tier.metalTintHex
+    val hpScale: Float get() = enemyProfile?.hpScale ?: 1f
+    val damageScale: Float get() = enemyProfile?.damageScale ?: 1f
+    val poiseScale: Float get() = enemyProfile?.poiseScale ?: 1f
+    val aiAggression: Float get() = enemyProfile?.aiAggression ?: tier.aiAggression
+    val aiDefense: Float get() = enemyProfile?.aiDefense ?: tier.aiDefense
+    val aiHalfSwordSkill: Float get() = enemyProfile?.aiHalfSwordSkill ?: tier.aiHalfSwordSkill
+    val aiReactionScale: Float get() = enemyProfile?.aiReactionScale ?: 1f
+    val level: Int get() = enemyProfile?.level ?: tier.tierNumber
+    val isBoss: Boolean get() = enemyProfile?.isBoss ?: false
+
+    fun armorFor(zone: HitZone): Float {
+        val bonus = enemyProfile?.armorBonus ?: 0f
+        return (tier.protectionFor(zone) + bonus).coerceIn(0f, 0.92f)
+    }
+
     var x: Float = startX
     var y: Float = 0f
     var vx: Float = 0f
@@ -779,6 +856,8 @@ data class CombatHudState(
     val isPaused: Boolean = false,
     val isTournamentMode: Boolean = true,
     val currentTierIndex: Int = 0,
+    val enemyLevel: Int = 1,
+    val isBossLevel: Boolean = false,
     val winStreak: Int = 0,
     val statusBanner: String = "",
     val kickReady: Boolean = true,
@@ -789,6 +868,8 @@ data class CombatHudState(
 @Immutable
 data class ProgressState(
     val highestUnlockedTier: Int = 0,
+    val highestLevelReached: Int = 1,
+    val bestLevelCleared: Int = 0,
     val bestStreak: Int = 0,
     val totalVictories: Int = 0,
     val totalGapCrits: Int = 0,

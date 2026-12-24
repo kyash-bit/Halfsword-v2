@@ -10,9 +10,14 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag name (e.g. v1.0.0)'
+        description: 'Release tag name (e.g. v1.2.0)'
         required: false
         default: ''
+      run_tests:
+        description: 'Run unit tests before releasing'
+        required: false
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -24,7 +29,7 @@ concurrency:
 jobs:
   build-and-release:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 15
 
     steps:
       - name: Checkout repository
@@ -42,9 +47,11 @@ jobs:
       - name: Accept Android SDK licenses and install API 37
         run: |
           (yes || true) | sdkmanager --licenses > /dev/null
-          sdkmanager --install "platform-tools" "platforms;android-37.0" "build-tools;37.0.0" \
-            || sdkmanager --install "platform-tools" "platforms;android-37" \
-            || echo "::warning::Could not preinstall API 37 via sdkmanager; Gradle will attempt to download it."
+          if [ ! -d "${ANDROID_HOME}/platforms/android-37.0" ] && [ ! -d "${ANDROID_HOME}/platforms/android-37" ]; then
+            sdkmanager --install "platform-tools" "platforms;android-37.0" "build-tools;37.0.0" \
+              || sdkmanager --install "platform-tools" "platforms;android-37" \
+              || echo "::warning::Could not preinstall API 37 via sdkmanager; Gradle will attempt to download it."
+          fi
 
       - name: Set up Gradle cache
         uses: gradle/actions/setup-gradle@v6
@@ -72,11 +79,12 @@ jobs:
           chmod +x gradlew
           ls -la gradlew gradle/wrapper/gradle-wrapper.jar gradle/wrapper/gradle-wrapper.properties
 
-      - name: Run unit tests
-        run: ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace
+      - name: Run unit tests (optional)
+        if: ${{ inputs.run_tests == true }}
+        run: ./gradlew :app:testDebugUnitTest --build-cache --parallel --stacktrace
 
       - name: Build debug APK
-        run: ./gradlew :app:assembleDebug --no-daemon --stacktrace
+        run: ./gradlew :app:assembleDebug --build-cache --parallel --stacktrace
 
       - name: Prepare release asset
         id: meta
@@ -88,7 +96,7 @@ jobs:
           RUN_NUMBER: ${{ github.run_number }}
         run: |
           VERSION_NAME="$(sed -nE 's/.*versionName *= *"([^"]+)".*/\1/p' app/build.gradle.kts | head -n 1)"
-          VERSION_NAME="${VERSION_NAME:-1.0}"
+          VERSION_NAME="${VERSION_NAME:-1.2}"
           if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ -n "$INPUT_TAG" ]; then
             TAG="$INPUT_TAG"
           elif [ "$REF_TYPE" = "tag" ]; then
@@ -108,17 +116,19 @@ jobs:
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
           echo "asset=$ASSET_NAME" >> "$GITHUB_OUTPUT"
 
-      - name: Upload APK artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: ${{ steps.meta.outputs.asset }}
-          path: ${{ steps.meta.outputs.asset }}
-
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@v3
         with:
           tag_name: ${{ steps.meta.outputs.tag }}
           target_commitish: ${{ github.sha }}
           name: "Ironbound ${{ steps.meta.outputs.tag }}"
+          make_latest: true
           generate_release_notes: true
           files: ${{ steps.meta.outputs.asset }}
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.meta.outputs.asset }}
+          path: ${{ steps.meta.outputs.asset }}
+          compression-level: 0

@@ -90,7 +90,7 @@ class PhysicsEngineTest {
 
     @Test
     fun allFourteenWeaponsSimulateStablyWithoutNaN() {
-        assertEquals(14, WeaponType.entries.size)
+        assertEquals(48, WeaponType.entries.size)
         for (weapon in WeaponType.entries) {
             val engine = PhysicsEngine()
             engine.startBout(ArmorTier.SOLDIER, weapon, ArmorTier.SOLDIER, WeaponType.LONGSWORD)

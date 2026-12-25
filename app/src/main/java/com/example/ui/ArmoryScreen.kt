@@ -53,6 +53,7 @@ import com.example.game.ArenaRenderer
 import com.example.game.ArmorTier
 import com.example.game.EnemyGenerator
 import com.example.game.ProgressState
+import com.example.game.WeaponCategory
 import com.example.game.WeaponType
 import com.example.ui.theme.ForgedGold
 import com.example.ui.theme.IronBorder
@@ -72,10 +73,13 @@ private enum class ArmoryTab(val label: String) {
 
 private enum class WeaponFilter(val label: String) {
     ALL("ALL"),
-    ONE_HAND("1H & SHIELD"),
-    POLEARM("2H & POLE"),
+    SWORDS("SWORDS"),
+    DAGGERS("DAGGERS"),
     BLUNT("BLUNT"),
-    PIERCE("PIERCE"),
+    AXES("AXES"),
+    POLEARMS("POLEARMS"),
+    SHIELDS("SHIELDS"),
+    AP("ARMOR-PEN"),
 }
 
 @Composable
@@ -116,10 +120,13 @@ fun ArmoryScreen(
     val filteredWeapons = remember(activeFilter) {
         when (activeFilter) {
             WeaponFilter.ALL -> WeaponType.entries
-            WeaponFilter.ONE_HAND -> WeaponType.entries.filter { !it.isTwoHandedStandard }
-            WeaponFilter.POLEARM -> WeaponType.entries.filter { it.isTwoHandedStandard }
-            WeaponFilter.BLUNT -> WeaponType.entries.filter { it.bluntDamage >= 0.25f }
-            WeaponFilter.PIERCE -> WeaponType.entries.filter { it.armorPen >= 0.55f }
+            WeaponFilter.SWORDS -> WeaponType.entries.filter { it.category == WeaponCategory.SWORDS }
+            WeaponFilter.DAGGERS -> WeaponType.entries.filter { it.category == WeaponCategory.DAGGERS }
+            WeaponFilter.BLUNT -> WeaponType.entries.filter { it.category == WeaponCategory.BLUNT }
+            WeaponFilter.AXES -> WeaponType.entries.filter { it.category == WeaponCategory.AXES }
+            WeaponFilter.POLEARMS -> WeaponType.entries.filter { it.category == WeaponCategory.POLEARMS }
+            WeaponFilter.SHIELDS -> WeaponType.entries.filter { it.hasShield }
+            WeaponFilter.AP -> WeaponType.entries.filter { it.armorPen >= 0.65f }
         }
     }
 

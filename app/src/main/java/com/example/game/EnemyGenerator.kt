@@ -77,31 +77,31 @@ object EnemyGenerator {
         0xFF696460, // Charred ash plate
     )
 
-    private val eliteWeapons = listOf(
-        WeaponType.LONGSWORD,
-        WeaponType.ARMING_SWORD_SHIELD,
-        WeaponType.KRIEGSMESSER,
-        WeaponType.ESTOC,
-        WeaponType.WAR_MACE,
-        WeaponType.WAR_HAMMER,
-        WeaponType.BATTLE_AXE,
-        WeaponType.BILLHOOK,
-        WeaponType.BOAR_SPEAR,
-        WeaponType.HALBERD,
-        WeaponType.POLEAXE,
-        WeaponType.GREATSWORD,
-        WeaponType.RONDEL_DAGGER,
-        WeaponType.FALCHION_BUCKLER,
-    )
+    private val eliteWeapons = WeaponType.entries
 
     private val bossWeapons = listOf(
+        WeaponType.FLAMBERGE,
         WeaponType.GREATSWORD,
+        WeaponType.CLAYMORE,
+        WeaponType.EXECUTIONER_SWORD,
         WeaponType.POLEAXE,
         WeaponType.HALBERD,
-        WeaponType.WAR_HAMMER,
+        WeaponType.LUCERNE_HAMMER,
+        WeaponType.BEC_DE_CORBIN,
+        WeaponType.BARDICHE,
+        WeaponType.DANE_AXE,
+        WeaponType.LOCHABER_AXE,
+        WeaponType.GLAIVE,
+        WeaponType.VOULGE,
+        WeaponType.WAR_MAUL,
+        WeaponType.WAR_FLAIL,
+        WeaponType.PARTISAN,
+        WeaponType.RANSEUR,
         WeaponType.ESTOC,
         WeaponType.BATTLE_AXE,
         WeaponType.KRIEGSMESSER,
+        WeaponType.SIDE_SWORD,
+        WeaponType.SCHIAVONA,
     )
 
     fun forLevel(level: Int): EnemyProfile {

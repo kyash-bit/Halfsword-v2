@@ -13,7 +13,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 'Release tag name (e.g. v1.3.0)'
+        description: 'Release tag name (e.g. v1.5)'
         required: false
         default: ''
       rebuild_from_source:
@@ -35,28 +35,41 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  build-and-release:
+  release:
     runs-on: ubuntu-latest
     timeout-minutes: 10
 
     steps:
-      - name: Checkout repository
+      - name: Instant checkout (dist only)
+        if: inputs.rebuild_from_source != true
         uses: actions/checkout@v6
         with:
-          fetch-depth: 2
+          fetch-depth: 1
+          filter: blob:none
+          sparse-checkout: dist
+          sparse-checkout-cone-mode: true
+          persist-credentials: false
 
-      - name: Decide instant vs source build
-        id: mode
+      - name: Publish instant release
+        id: instant
+        if: inputs.rebuild_from_source != true
         env:
-          FORCE_REBUILD: ${{ inputs.rebuild_from_source }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
           EVENT_NAME: ${{ github.event_name }}
           INPUT_TAG: ${{ inputs.tag }}
           REF_TYPE: ${{ github.ref_type }}
           REF_NAME: ${{ github.ref_name }}
           RUN_NUMBER: ${{ github.run_number }}
         run: |
-          VERSION_NAME="$(sed -nE 's/.*versionName *= *"([^"]+)".*/\1/p' app/build.gradle.kts | head -n 1)"
-          VERSION_NAME="${VERSION_NAME:-1.3}"
+          if [ ! -s "dist/Ironbound.apk" ]; then
+            echo "published=false" >> "$GITHUB_OUTPUT"
+            echo "dist/Ironbound.apk missing; falling back to source build."
+            exit 0
+          fi
+
+          VERSION_NAME="$(tr -d '[:space:]' < dist/Ironbound.version 2>/dev/null || true)"
+          VERSION_NAME="${VERSION_NAME:-1.0}"
           if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ -n "$INPUT_TAG" ]; then
             TAG="$INPUT_TAG"
           elif [ "$REF_TYPE" = "tag" ]; then
@@ -67,34 +80,60 @@ jobs:
           SAFE_TAG="$(printf '%s' "$TAG" | tr -c 'A-Za-z0-9._-' '-')"
           ASSET_NAME="Ironbound-${SAFE_TAG}.apk"
 
-          USE_PREBUILT="false"
-          if [ "$FORCE_REBUILD" != "true" ] && [ -s "dist/Ironbound.apk" ]; then
-            PREBUILT_VER="$(tr -d '[:space:]' < dist/Ironbound.version 2>/dev/null || true)"
-            if [ "$PREBUILT_VER" = "$VERSION_NAME" ]; then
-              if ! git rev-parse --verify HEAD~1 >/dev/null 2>&1; then
-                USE_PREBUILT="true"
-              else
-                CHANGED_SRC="$(git diff --name-only HEAD~1 HEAD -- app/src/ app/build.gradle.kts || true)"
-                CHANGED_APK="$(git diff --name-only HEAD~1 HEAD -- dist/Ironbound.apk || true)"
-                if [ -n "$CHANGED_APK" ] || [ -z "$CHANGED_SRC" ]; then
-                  USE_PREBUILT="true"
-                fi
-              fi
-            fi
+          cp "dist/Ironbound.apk" "$ASSET_NAME"
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ASSET_NAME" --clobber
+            gh release edit "$TAG" --title "Ironbound $TAG" --latest
+          else
+            gh release create "$TAG" "$ASSET_NAME" \
+              --title "Ironbound $TAG" \
+              --target "$GITHUB_SHA" \
+              --latest \
+              --generate-notes
           fi
 
+          echo "published=true" >> "$GITHUB_OUTPUT"
+          echo "Instant release published: $TAG ($ASSET_NAME)"
+
+      # --- Source build fallback (runs ONLY if dist/Ironbound.apk is absent or rebuild_from_source=true) ---
+      - name: Disable sparse checkout for source build
+        if: steps.instant.outputs.published != 'true' && inputs.rebuild_from_source != true
+        run: git sparse-checkout disable || true
+
+      - name: Full checkout for source build
+        if: steps.instant.outputs.published != 'true'
+        uses: actions/checkout@v6
+        with:
+          fetch-depth: 1
+          clean: true
+          persist-credentials: false
+
+      - name: Resolve fallback release metadata
+        id: meta
+        if: steps.instant.outputs.published != 'true'
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+          RUN_NUMBER: ${{ github.run_number }}
+        run: |
+          VERSION_NAME="$(sed -nE 's/.*versionName *= *"([^"]+)".*/\1/p' app/build.gradle.kts | head -n 1)"
+          VERSION_NAME="${VERSION_NAME:-1.0}"
+          if [ "$EVENT_NAME" = "workflow_dispatch" ] && [ -n "$INPUT_TAG" ]; then
+            TAG="$INPUT_TAG"
+          elif [ "$REF_TYPE" = "tag" ]; then
+            TAG="$REF_NAME"
+          else
+            TAG="v${VERSION_NAME}.${RUN_NUMBER}"
+          fi
+          SAFE_TAG="$(printf '%s' "$TAG" | tr -c 'A-Za-z0-9._-' '-')"
           echo "tag=$TAG" >> "$GITHUB_OUTPUT"
-          echo "asset=$ASSET_NAME" >> "$GITHUB_OUTPUT"
-          echo "use_prebuilt=$USE_PREBUILT" >> "$GITHUB_OUTPUT"
-          echo "mode: use_prebuilt=$USE_PREBUILT tag=$TAG asset=$ASSET_NAME"
+          echo "asset=Ironbound-${SAFE_TAG}.apk" >> "$GITHUB_OUTPUT"
 
-      - name: Prepare instant prebuilt APK
-        if: steps.mode.outputs.use_prebuilt == 'true'
-        run: cp dist/Ironbound.apk "${{ steps.mode.outputs.asset }}"
-
-      # --- Source build fallback (skipped completely on instant releases) ---
       - name: Set up JDK 21
-        if: steps.mode.outputs.use_prebuilt != 'true'
+        if: steps.instant.outputs.published != 'true'
         uses: actions/setup-java@v5
         with:
           distribution: 'temurin'
@@ -102,7 +141,7 @@ jobs:
 
       - name: Cache Android SDK API 37
         id: sdk-cache
-        if: steps.mode.outputs.use_prebuilt != 'true'
+        if: steps.instant.outputs.published != 'true'
         uses: actions/cache@v6
         with:
           path: |
@@ -113,7 +152,7 @@ jobs:
           key: android-sdk-37-v1
 
       - name: Install Android SDK API 37 (only on cache miss)
-        if: steps.mode.outputs.use_prebuilt != 'true' && steps.sdk-cache.outputs.cache-hit != 'true'
+        if: steps.instant.outputs.published != 'true' && steps.sdk-cache.outputs.cache-hit != 'true'
         run: |
           SDK_BIN="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
           if [ ! -x "$SDK_BIN" ]; then
@@ -127,14 +166,14 @@ jobs:
           fi
 
       - name: Set up Gradle cache
-        if: steps.mode.outputs.use_prebuilt != 'true'
+        if: steps.instant.outputs.published != 'true'
         uses: gradle/actions/setup-gradle@v6
         with:
           dependency-graph: disabled
           build-scan-publish: false
 
       - name: Prepare debug keystore
-        if: steps.mode.outputs.use_prebuilt != 'true'
+        if: steps.instant.outputs.published != 'true'
         run: |
           if [ -s debug.keystore.base64 ]; then
             tr -d '[:space:]' < debug.keystore.base64 | base64 -d > debug.keystore
@@ -153,29 +192,34 @@ jobs:
           chmod +x gradlew
 
       - name: Run unit tests (optional)
-        if: steps.mode.outputs.use_prebuilt != 'true' && inputs.run_tests == true
+        if: steps.instant.outputs.published != 'true' && inputs.run_tests == true
         run: ./gradlew :app:testDebugUnitTest --build-cache --parallel --no-daemon
 
       - name: Build debug APK
-        if: steps.mode.outputs.use_prebuilt != 'true'
+        if: steps.instant.outputs.published != 'true'
         run: ./gradlew :app:assembleDebug --build-cache --parallel --no-daemon -x lint -x test
 
-      - name: Stage built APK
-        if: steps.mode.outputs.use_prebuilt != 'true'
+      - name: Publish source-built release
+        if: steps.instant.outputs.published != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          ASSET_NAME: ${{ steps.meta.outputs.asset }}
         run: |
           APK_PATH="app/build/outputs/apk/debug/app-debug.apk"
           if [ ! -f "$APK_PATH" ]; then
             echo "::error::Expected APK not found at $APK_PATH"
             exit 1
           fi
-          mv "$APK_PATH" "${{ steps.mode.outputs.asset }}"
-
-      - name: Publish GitHub Release
-        uses: softprops/action-gh-release@v3
-        with:
-          tag_name: ${{ steps.mode.outputs.tag }}
-          target_commitish: ${{ github.sha }}
-          name: "Ironbound ${{ steps.mode.outputs.tag }}"
-          make_latest: true
-          generate_release_notes: true
-          files: ${{ steps.mode.outputs.asset }}
+          mv "$APK_PATH" "$ASSET_NAME"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$ASSET_NAME" --clobber
+            gh release edit "$TAG" --title "Ironbound $TAG" --latest
+          else
+            gh release create "$TAG" "$ASSET_NAME" \
+              --title "Ironbound $TAG" \
+              --target "$GITHUB_SHA" \
+              --latest \
+              --generate-notes
+          fi

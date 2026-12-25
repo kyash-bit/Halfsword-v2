@@ -162,112 +162,79 @@ class ArenaRenderer {
         val h = size.height
         val isPortrait = h > w
 
-        // Wide Half Sword responsive pixels-per-meter scaling so both knights, weapon arcs & fences breathe
+        // Wide panoramic framing so fighters, full weapon arcs, sky, floor & coded perspective fences all breathe
         val ppuByWidth = w / engine.camSpanX
-        val ppuByHeight = h / (if (isPortrait) 4.4f else 3.55f)
+        val ppuByHeight = h / (if (isPortrait) 5.6f else 4.6f)
         val ppu = min(ppuByWidth, ppuByHeight)
 
-        val groundScreenY = h * (if (isPortrait) 0.68f else 0.74f)
+        val groundScreenY = h * (if (isPortrait) 0.69f else 0.74f)
         val camWorldX = engine.camX + engine.shakeX
-        val camWorldY = engine.camY - 0.92f + engine.shakeY
+        val camWorldY = engine.camY - 0.96f + engine.shakeY
 
         fun wx(x: Float): Float = w * 0.5f + (x - camWorldX) * ppu
         fun wy(y: Float): Float = groundScreenY - (y - camWorldY) * ppu
 
-        // Vanishing point anchored near the misty archway/horizon center, shifting slightly with camera pan
-        val vpX = w * 0.5f - camWorldX * ppu * 0.14f
-        val vpY = h * (if (isPortrait) 0.48f else 0.47f)
+        // Dynamic vanishing point shifting subtly with camera pan for true 2.5D perspective parallax
+        val vpX = w * 0.5f - camWorldX * ppu * 0.16f
+        val vpY = h * (if (isPortrait) 0.49f else 0.48f)
         val floorTopY = wy(0.02f)
-        val backFenceBaseY = floorTopY - 0.24f * ppu
-
-        // 1. Subtle overcast Half Sword volumetric haze & warm upper-left sunlight shaft
-        drawRect(
-            brush = Brush.verticalGradient(
-                colors = listOf(
-                    Color(0x36141210),
-                    Color(0x00000000),
-                    Color(0x281B1813),
-                    Color(0x46100C09),
-                ),
-                startY = 0f,
-                endY = h,
-            ),
-        )
-        drawRect(
-            brush = Brush.linearGradient(
-                colors = listOf(
-                    Color(0x22EFE2C4),
-                    Color(0x0CE3CFAA),
-                    Color.Transparent,
-                ),
-                start = Offset(w * 0.08f, 0f),
-                end = Offset(w * 0.62f, h * 0.72f),
-            ),
-        )
-        // Soft ground fog hugging the back fence line for crisp foreground separation
-        drawRect(
-            brush = Brush.verticalGradient(
-                colors = listOf(
-                    Color.Transparent,
-                    Color(0x389A917D),
-                    Color(0x208C826F),
-                    Color.Transparent,
-                ),
-                startY = backFenceBaseY - 0.85f * ppu,
-                endY = floorTopY + 0.18f * ppu,
-            ),
-            topLeft = Offset(0f, backFenceBaseY - 0.85f * ppu),
-            size = Size(w, 1.03f * ppu),
-        )
-
-        // 2. Perspective muddy fighting-yard plane with receding tracks & straw highlights
+        val backFenceBaseY = floorTopY - 0.34f * ppu
         val leftCornerX = wx(-PhysicsEngine.ARENA_HALF_WIDTH)
         val rightCornerX = wx(PhysicsEngine.ARENA_HALF_WIDTH)
-        val groundSpanTop = backFenceBaseY
+
+        // 1. Coded overcast sky, subtle sun disc, drifting cloud bands & distant castle skyline
+        drawCodedSkyAndLandscape(
+            w = w,
+            h = h,
+            vpX = vpX,
+            vpY = vpY,
+            horizonY = backFenceBaseY,
+            camWorldX = camWorldX,
+            ppu = ppu,
+            frameTimeSec = frameTimeSec,
+        )
+
+        // 2. Coded 3D perspective flanking timber spectator stands converging toward (vpX, vpY)
+        drawPerspectiveStands(
+            w = w,
+            horizonY = backFenceBaseY,
+            vpX = vpX,
+            vpY = vpY,
+            ppu = ppu,
+            leftCornerX = leftCornerX,
+            rightCornerX = rightCornerX,
+        )
+
+        // Soft atmospheric mist right along the horizon line so foreground silhouettes pop sharply
         drawRect(
             brush = Brush.verticalGradient(
                 colors = listOf(
-                    Color(0x443E3427),
-                    Color(0x362C231A),
-                    Color(0x521C150F),
-                    Color(0x8A0E0A07),
+                    Color.Transparent,
+                    Color(0x55B2A58C),
+                    Color(0x3293866E),
+                    Color.Transparent,
                 ),
-                startY = groundSpanTop,
-                endY = h,
+                startY = backFenceBaseY - 1.1f * ppu,
+                endY = backFenceBaseY + 0.25f * ppu,
             ),
-            topLeft = Offset(0f, groundSpanTop),
-            size = Size(w, h - groundSpanTop),
+            topLeft = Offset(0f, backFenceBaseY - 1.1f * ppu),
+            size = Size(w, 1.35f * ppu),
         )
 
-        // One-point perspective rut & footprint lines converging to the distant vanishing point
-        val rutCount = 12
-        for (i in -rutCount..rutCount) {
-            val worldAnchor = i * 0.88f
-            val footX = wx(worldAnchor)
-            val tDepth = (groundSpanTop - vpY) / (floorTopY - vpY).coerceAtLeast(1f)
-            val backX = vpX + (footX - vpX) * tDepth
-            val farBottomX = vpX + (footX - vpX) * ((h - vpY) / (floorTopY - vpY).coerceAtLeast(1f))
-            val alpha = if (i % 3 == 0) 0.22f else 0.11f
-            drawLine(
-                color = if (i % 2 == 0) Color(0xFF1E160F).copy(alpha = alpha) else Color(0xFF9C8862).copy(alpha = alpha * 0.85f),
-                start = Offset(backX, groundSpanTop),
-                end = Offset(farBottomX, h),
-                strokeWidth = if (i % 3 == 0) 2.2f else 1.2f,
-            )
-        }
-        // Horizontal depth contour bands spaced wider near the camera
-        val depthSteps = floatArrayOf(0.08f, 0.20f, 0.36f, 0.56f, 0.80f, 1.0f)
-        for (s in depthSteps) {
-            val yy = groundSpanTop + (h - groundSpanTop) * (s * s * 0.65f + s * 0.35f)
-            drawLine(
-                color = Color(0xFF231A12).copy(alpha = 0.08f + s * 0.12f),
-                start = Offset(0f, yy),
-                end = Offset(w, yy),
-                strokeWidth = 1f + s * 1.4f,
-            )
-        }
+        // 3. Opaque coded 3D one-point perspective dirt & straw tournament floor
+        drawCodedPerspectiveFloor(
+            w = w,
+            h = h,
+            vpX = vpX,
+            vpY = vpY,
+            groundSpanTop = backFenceBaseY,
+            floorTopY = floorTopY,
+            camWorldX = camWorldX,
+            ppu = ppu,
+            wx = ::wx,
+        )
 
-        // 3. Full 3D perspective wooden tournament list fences (back rail + angled left/right side wings)
+        // 4. Full 3D perspective wooden tournament list fences (back rail + angled left/right side wings)
         drawPerspectiveArenaFences(
             leftCornerX = leftCornerX,
             rightCornerX = rightCornerX,
@@ -414,6 +381,386 @@ class ArenaRenderer {
                     radius = max(w, h) * 0.72f,
                 ),
             )
+        }
+    }
+
+    private fun DrawScope.drawCodedSkyAndLandscape(
+        w: Float,
+        h: Float,
+        vpX: Float,
+        vpY: Float,
+        horizonY: Float,
+        camWorldX: Float,
+        ppu: Float,
+        frameTimeSec: Float,
+    ) {
+        // Opaque overcast European sky gradient fading into dusty golden-grey horizon haze
+        drawRect(
+            brush = Brush.verticalGradient(
+                colorStops = arrayOf(
+                    0.00f to Color(0xFF23282D),
+                    0.28f to Color(0xFF3E454A),
+                    0.58f to Color(0xFF6B6A62),
+                    0.82f to Color(0xFF9C917D),
+                    1.00f to Color(0xFFB3A48A),
+                ),
+                startY = 0f,
+                endY = horizonY + 18f,
+            ),
+            topLeft = Offset.Zero,
+            size = Size(w, horizonY + 24f),
+        )
+
+        // Subtle diffused sun halo behind overcast clouds
+        val sunCenter = Offset(w * 0.24f - camWorldX * ppu * 0.04f, h * 0.20f)
+        val sunR = max(w, h) * 0.34f
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(Color(0x4AEFE3C4), Color(0x18D8C6A2), Color.Transparent),
+                center = sunCenter,
+                radius = sunR,
+            ),
+            radius = sunR,
+            center = sunCenter,
+        )
+
+        // Slowly drifting layered overcast cloud strata
+        for (i in 0 until 5) {
+            val drift = ((frameTimeSec * (4.5f + i * 2.1f) - camWorldX * ppu * (0.03f + i * 0.01f)) % (w + 320f)) - 160f
+            val cy = h * (0.10f + i * 0.075f)
+            val cw = w * (0.34f + (i % 3) * 0.14f)
+            val ch = h * (0.038f + (i % 2) * 0.022f)
+            drawOval(
+                color = if (i % 2 == 0) Color(0x1CB8B1A3) else Color(0x14202529),
+                topLeft = Offset(drift, cy - ch * 0.5f),
+                size = Size(cw, ch),
+            )
+            drawOval(
+                color = Color(0x14CEC3AE),
+                topLeft = Offset((drift + w * 0.52f) % (w + 260f) - 130f, cy + ch * 0.3f),
+                size = Size(cw * 0.72f, ch * 0.8f),
+            )
+        }
+
+        // Far parallax rolling hills fading into sky haze
+        val farShift = -camWorldX * ppu * 0.10f
+        val farHills = Path().apply {
+            moveTo(-40f, horizonY + 12f)
+            lineTo(-40f, horizonY - 0.55f * ppu)
+            quadraticTo(w * 0.18f + farShift, horizonY - 1.25f * ppu, w * 0.42f + farShift, horizonY - 0.62f * ppu)
+            quadraticTo(w * 0.68f + farShift, horizonY - 1.18f * ppu, w * 0.88f + farShift, horizonY - 0.68f * ppu)
+            quadraticTo(w * 1.02f + farShift, horizonY - 0.92f * ppu, w + 40f, horizonY - 0.58f * ppu)
+            lineTo(w + 40f, horizonY + 12f)
+            close()
+        }
+        drawPath(farHills, Color(0xFF756E61))
+
+        // Mid-distance parallax medieval castle curtain wall, towers, gatehouse & chapel spire
+        val castleShift = -camWorldX * ppu * 0.22f
+        val cx = vpX + castleShift * 0.55f
+        val castleColor = Color(0xFF4F4B45)
+        val castleDark = Color(0xFF3A3631)
+        val castleRim = Color(0xFF6A6358)
+        val baseY = horizonY + 4f
+
+        // Curtain wall stretching behind arena center
+        val wallHalfW = 4.6f * ppu
+        val wallH = 1.05f * ppu
+        drawRect(castleColor, Offset(cx - wallHalfW, baseY - wallH), Size(wallHalfW * 2f, wallH))
+        drawRect(castleRim, Offset(cx - wallHalfW, baseY - wallH), Size(wallHalfW * 2f, 0.08f * ppu))
+
+        // Wall battlements (merlons)
+        var mx = cx - wallHalfW
+        while (mx < cx + wallHalfW - 0.12f * ppu) {
+            drawRect(castleColor, Offset(mx, baseY - wallH - 0.14f * ppu), Size(0.18f * ppu, 0.14f * ppu))
+            mx += 0.34f * ppu
+        }
+
+        // Tall cathedral / keep spire peeking in the distant mist
+        val spireX = cx - 0.85f * ppu
+        val spireBaseY = baseY - wallH
+        drawRect(castleDark, Offset(spireX - 0.22f * ppu, spireBaseY - 0.82f * ppu), Size(0.44f * ppu, 0.82f * ppu))
+        val spireCone = Path().apply {
+            moveTo(spireX - 0.26f * ppu, spireBaseY - 0.82f * ppu)
+            lineTo(spireX, spireBaseY - 1.92f * ppu)
+            lineTo(spireX + 0.26f * ppu, spireBaseY - 0.82f * ppu)
+            close()
+        }
+        drawPath(spireCone, castleDark)
+
+        // Central arched gatehouse
+        val gateW = 1.1f * ppu
+        val gateH = 1.48f * ppu
+        drawRect(castleDark, Offset(cx - gateW * 0.5f, baseY - gateH), Size(gateW, gateH))
+        drawRect(castleRim, Offset(cx - gateW * 0.5f, baseY - gateH), Size(gateW, 0.09f * ppu))
+        // Dark archway opening leading toward the horizon vanishing point
+        val archW = 0.52f * ppu
+        val archH = 0.72f * ppu
+        val archPath = Path().apply {
+            moveTo(cx - archW * 0.5f, baseY)
+            lineTo(cx - archW * 0.5f, baseY - archH * 0.55f)
+            quadraticTo(cx, baseY - archH * 1.15f, cx + archW * 0.5f, baseY - archH * 0.55f)
+            lineTo(cx + archW * 0.5f, baseY)
+            close()
+        }
+        drawPath(archPath, Color(0xFF1F1B18))
+
+        // Twin flanking keep towers with conical slate roofs
+        for (side in floatArrayOf(-3.1f, 3.1f)) {
+            val tx = cx + side * ppu
+            val tw = 0.92f * ppu
+            val th = 1.95f * ppu
+            drawRect(castleDark, Offset(tx - tw * 0.5f, baseY - th), Size(tw, th))
+            drawRect(castleColor, Offset(tx - tw * 0.16f, baseY - th), Size(tw * 0.42f, th))
+            val roof = Path().apply {
+                moveTo(tx - tw * 0.62f, baseY - th)
+                lineTo(tx, baseY - th - 0.85f * ppu)
+                lineTo(tx + tw * 0.62f, baseY - th)
+                close()
+            }
+            drawPath(roof, Color(0xFF2D2B2A))
+            // Narrow arrow slits
+            drawRect(Color(0xFF1C1917), Offset(tx - 0.03f * ppu, baseY - th * 0.72f), Size(0.06f * ppu, 0.24f * ppu))
+            drawRect(Color(0xFF1C1917), Offset(tx - 0.03f * ppu, baseY - th * 0.42f), Size(0.06f * ppu, 0.24f * ppu))
+        }
+
+        // Flanking distant striped medieval pavilion tents
+        val tentShift = -camWorldX * ppu * 0.34f
+        for (idx in 0 until 4) {
+            val side = if (idx < 2) -1f else 1f
+            val local = if (idx % 2 == 0) 2.25f else 4.95f
+            val tx = vpX + side * local * ppu + tentShift * 0.45f
+            val tentW = 0.96f * ppu
+            val tentH = 0.78f * ppu
+            val tentCol = if (idx % 2 == 0) Color(0xFF6B2823) else Color(0xFF8C7B5C)
+            val tentBody = Path().apply {
+                moveTo(tx - tentW * 0.5f, baseY)
+                lineTo(tx - tentW * 0.42f, baseY - tentH * 0.42f)
+                lineTo(tx, baseY - tentH)
+                lineTo(tx + tentW * 0.42f, baseY - tentH * 0.42f)
+                lineTo(tx + tentW * 0.5f, baseY)
+                close()
+            }
+            drawPath(tentBody, tentCol)
+            drawLine(Color(0xFFCBBBA0).copy(alpha = 0.45f), Offset(tx, baseY - tentH), Offset(tx, baseY), strokeWidth = 0.09f * ppu)
+            drawPath(tentBody, inkColor.copy(alpha = 0.45f), style = Stroke(width = 1.6f, join = StrokeJoin.Round))
+            // Tiny tent pole pennant
+            val sway = sin(frameTimeSec * 2.2f + idx) * 0.06f * ppu
+            drawLine(Color(0xFF2B221B), Offset(tx, baseY - tentH), Offset(tx, baseY - tentH - 0.34f * ppu), strokeWidth = 2f)
+            val penn = Path().apply {
+                moveTo(tx, baseY - tentH - 0.34f * ppu)
+                lineTo(tx + side * 0.28f * ppu + sway, baseY - tentH - 0.26f * ppu)
+                lineTo(tx, baseY - tentH - 0.18f * ppu)
+                close()
+            }
+            drawPath(penn, if (idx % 2 == 0) Color(0xFF8A2B24) else Color(0xFFA88948))
+        }
+        // Subtle lower sky shaft for crisp figure-ground contrast
+        val _unusedVpY = vpY
+        drawRect(
+            brush = Brush.linearGradient(
+                colors = listOf(Color(0x18F2E6CB), Color.Transparent),
+                start = Offset(w * 0.05f, _unusedVpY * 0.05f),
+                end = Offset(w * 0.58f, horizonY),
+            ),
+            topLeft = Offset.Zero,
+            size = Size(w, horizonY),
+        )
+    }
+
+    private fun DrawScope.drawPerspectiveStands(
+        w: Float,
+        horizonY: Float,
+        vpX: Float,
+        vpY: Float,
+        ppu: Float,
+        leftCornerX: Float,
+        rightCornerX: Float,
+    ) {
+        val woodDark = Color(0xFF33261B)
+        val woodMid = Color(0xFF473526)
+        val roofCol = Color(0xFF29221C)
+        val crowdCol = Color(0xFF211B16)
+
+        fun drawStandWing(anchorX: Float, isLeft: Boolean) {
+            val sideSign = if (isLeft) -1f else 1f
+            val outerX = if (isLeft) -60f else w + 60f
+            val farY = horizonY
+            val nearFactor = 1.48f
+            val farTopY = horizonY - 1.12f * ppu
+            val nearTopY = horizonY - 1.12f * ppu * nearFactor
+            val roofTopFarY = farTopY - 0.36f * ppu
+            val roofTopNearY = nearTopY - 0.36f * ppu * nearFactor
+
+            // Rear timber stand body receding toward anchorX
+            val standWall = Path().apply {
+                moveTo(anchorX, farY)
+                lineTo(outerX, farY + 0.14f * ppu)
+                lineTo(outerX, nearTopY)
+                lineTo(anchorX, farTopY)
+                close()
+            }
+            drawPath(standWall, woodDark.copy(alpha = 0.90f))
+
+            // Stepped perspective seating planks + shadowed spectator silhouettes
+            for (row in 1..3) {
+                val frac = row * 0.24f
+                val ryFar = farY - (farY - farTopY) * frac
+                val ryNear = (farY + 0.14f * ppu) - ((farY + 0.14f * ppu) - nearTopY) * frac
+                drawLine(woodMid, Offset(anchorX, ryFar), Offset(outerX, ryNear), strokeWidth = 3f + row)
+                // Crowd silhouettes seated along each receding tier
+                val steps = 7
+                for (s in 0 until steps) {
+                    val u = (s + 0.45f) / steps
+                    val px = anchorX + (outerX - anchorX) * u
+                    val py = ryFar + (ryNear - ryFar) * u
+                    val headR = (0.048f + u * 0.030f) * ppu
+                    drawCircle(crowdCol, headR, Offset(px, py - headR * 1.4f))
+                    drawRect(crowdCol, Offset(px - headR * 1.05f, py - headR * 0.5f), Size(headR * 2.1f, headR * 1.1f))
+                }
+            }
+
+            // Pitched perspective timber roof converging along vanishing sightline
+            val roof = Path().apply {
+                moveTo(anchorX - sideSign * 0.10f * ppu, farTopY)
+                lineTo(outerX, nearTopY)
+                lineTo(outerX, roofTopNearY)
+                lineTo(anchorX - sideSign * 0.06f * ppu, roofTopFarY)
+                close()
+            }
+            drawPath(roof, roofCol)
+            drawLine(
+                color = inkColor.copy(alpha = 0.72f),
+                start = Offset(anchorX - sideSign * 0.10f * ppu, farTopY),
+                end = Offset(outerX, nearTopY),
+                strokeWidth = 2.6f,
+            )
+
+            // Vertical perspective timber pillars
+            for (p in 0..3) {
+                val u = p / 3f
+                val px = anchorX + (outerX - anchorX) * (u * u * 0.5f + u * 0.5f)
+                val pyBot = farY + 0.14f * ppu * u
+                val pyTop = farTopY + (nearTopY - farTopY) * u
+                drawLine(Color(0xFF281D15), Offset(px, pyBot), Offset(px, pyTop), strokeWidth = (0.055f + u * 0.05f) * ppu)
+            }
+        }
+
+        // Only draw side stands where their corner reaches near the viewport
+        val _unusedVp = vpX + vpY
+        if (leftCornerX > -w * 0.6f && _unusedVp.isFinite()) drawStandWing(leftCornerX + 0.4f * ppu, isLeft = true)
+        if (rightCornerX < w * 1.6f && _unusedVp.isFinite()) drawStandWing(rightCornerX - 0.4f * ppu, isLeft = false)
+    }
+
+    private fun DrawScope.drawCodedPerspectiveFloor(
+        w: Float,
+        h: Float,
+        vpX: Float,
+        vpY: Float,
+        groundSpanTop: Float,
+        floorTopY: Float,
+        camWorldX: Float,
+        ppu: Float,
+        wx: (Float) -> Float,
+    ) {
+        // Opaque earthy tournament ground plane fading darker near the foreground edge
+        drawRect(
+            brush = Brush.verticalGradient(
+                colorStops = arrayOf(
+                    0.00f to Color(0xFF5C503F),
+                    0.18f to Color(0xFF4C4030),
+                    0.52f to Color(0xFF392E22),
+                    1.00f to Color(0xFF1F1711),
+                ),
+                startY = groundSpanTop,
+                endY = h,
+            ),
+            topLeft = Offset(0f, groundSpanTop),
+            size = Size(w, h - groundSpanTop),
+        )
+
+        // Subtle alternating packed-dirt perspective depth bands spaced quadratically near camera
+        val depthSteps = floatArrayOf(0.0f, 0.12f, 0.25f, 0.40f, 0.56f, 0.74f, 0.92f, 1.0f)
+        for (idx in 0 until depthSteps.size - 1) {
+            val s0 = depthSteps[idx]
+            val s1 = depthSteps[idx + 1]
+            val y0 = groundSpanTop + (h - groundSpanTop) * (s0 * s0 * 0.62f + s0 * 0.38f)
+            val y1 = groundSpanTop + (h - groundSpanTop) * (s1 * s1 * 0.62f + s1 * 0.38f)
+            if (idx % 2 == 0) {
+                drawRect(
+                    color = Color(0x14A4906B),
+                    topLeft = Offset(0f, y0),
+                    size = Size(w, y1 - y0),
+                )
+            }
+            drawLine(
+                color = Color(0xFF1B130D).copy(alpha = 0.18f + s1 * 0.16f),
+                start = Offset(0f, y1),
+                end = Offset(w, y1),
+                strokeWidth = 1.2f + s1 * 1.8f,
+            )
+        }
+
+        // One-point perspective rut & stone lane lines converging strictly to (vpX, vpY)
+        val denom = (floorTopY - vpY).coerceAtLeast(1f)
+        val tTop = (groundSpanTop - vpY) / denom
+        val tBot = (h - vpY) / denom
+        for (i in -14..14) {
+            val footX = wx(i * 0.85f)
+            val backX = vpX + (footX - vpX) * tTop
+            val nearX = vpX + (footX - vpX) * tBot
+            val major = (i % 3 == 0)
+            drawLine(
+                color = if (major) Color(0xFF21170F).copy(alpha = 0.36f) else Color(0xFF8C7A58).copy(alpha = 0.16f),
+                start = Offset(backX, groundSpanTop),
+                end = Offset(nearX, h),
+                strokeWidth = if (major) 2.5f else 1.3f,
+            )
+        }
+
+        // Crisp foreshortened center duel ring painted in faded lime/chalk on the fighting dirt
+        val centerX = wx(0f)
+        val ringRx = 1.95f * ppu
+        val ringRy = 0.24f * ppu
+        drawOval(
+            color = Color(0x36CFC2A4),
+            topLeft = Offset(centerX - ringRx, floorTopY - ringRy * 0.55f),
+            size = Size(ringRx * 2f, ringRy * 1.35f),
+            style = Stroke(width = (0.045f * ppu).coerceIn(2f, 5f)),
+        )
+        // Center duel line across the ring converging slightly toward vanishing point
+        drawLine(
+            color = Color(0x32CFC2A4),
+            start = Offset(vpX + (centerX - vpX) * tTop, groundSpanTop),
+            end = Offset(vpX + (centerX - vpX) * tBot, h),
+            strokeWidth = (0.03f * ppu).coerceIn(1.5f, 3.5f),
+        )
+
+        // Deterministic scattered straw tufts & dark mud pebbles scaled by perspective depth
+        for (k in 0 until 42) {
+            val seedX = ((k * 37 % 100) / 100f - 0.5f) * 16f
+            val u = ((k * 53 % 100) / 100f)
+            val p = u * u * 0.65f + u * 0.35f
+            val sy = groundSpanTop + (h - groundSpanTop) * p
+            val sx = wx(seedX) + (camWorldX * 0f)
+            if (sx in -30f..(w + 30f)) {
+                val len = (0.06f + u * 0.16f) * ppu
+                if (k % 3 == 0) {
+                    drawOval(
+                        color = Color(0x4518110C),
+                        topLeft = Offset(sx - len * 0.5f, sy - len * 0.16f),
+                        size = Size(len, len * 0.30f),
+                    )
+                } else {
+                    drawLine(
+                        color = Color(0x52B59F6E),
+                        start = Offset(sx - len * 0.5f, sy),
+                        end = Offset(sx + len * 0.5f, sy + len * 0.12f * (if (k % 2 == 0) 1f else -1f)),
+                        strokeWidth = (1.2f + u * 1.6f),
+                        cap = StrokeCap.Round,
+                    )
+                }
+            }
         }
     }
 

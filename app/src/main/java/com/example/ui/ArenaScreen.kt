@@ -6,7 +6,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -54,15 +53,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
@@ -141,25 +136,7 @@ fun ArenaScreen(
             .fillMaxSize()
             .background(IronObsidian),
     ) {
-        // Half Sword-style medieval tournament yard backdrop with gentle camera parallax
-        Image(
-            painter = painterResource(id = R.drawable.img_arena_halfsword_1798128181358),
-            contentDescription = stringResource(R.string.cd_arena_backdrop),
-            contentScale = ContentScale.Crop,
-            modifier = Modifier
-                .fillMaxSize()
-                .graphicsLayer {
-                    val _tick = frameCount
-                    val maxShift = size.width * 0.042f
-                    val parallax = (-viewModel.physics.camX * (size.width * 0.012f) + _tick * 0f).coerceIn(-maxShift, maxShift)
-                    scaleX = 1.09f
-                    scaleY = 1.09f
-                    translationX = parallax
-                }
-                .alpha(0.98f),
-        )
-
-        // Live physics combat canvas + direct blade drag surface
+        // Live physics combat canvas + direct blade drag surface (100% coded 3D perspective arena)
         Canvas(
             modifier = Modifier
                 .fillMaxSize()

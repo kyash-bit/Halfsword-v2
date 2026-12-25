@@ -39,8 +39,8 @@ class PhysicsEngine {
     var shakeX = 0f
     var shakeY = 0f
     var camX = 0f
-    var camY = 0.92f
-    var camSpanX = 6.2f
+    var camY = 0.96f
+    var camSpanX = 8.4f
     var boutTime = 0f
     var outcome = BoutOutcome.NONE
     var statusBanner = ""
@@ -89,8 +89,8 @@ class PhysicsEngine {
         shakeX = 0f
         shakeY = 0f
         camX = 0f
-        camY = 0.92f
-        camSpanX = 6.2f
+        camY = 0.96f
+        camSpanX = 8.4f
         boutTime = 0f
         outcome = BoutOutcome.NONE
         statusBanner = if (enemyProfile?.isBoss == true) "CHAMPION • LVL ${enemyProfile.level}" else "FIGHT"
@@ -962,9 +962,9 @@ class PhysicsEngine {
     private fun updateCamera(dt: Float) {
         val midX = (player.x + enemy.x) * 0.5f
         val sep = abs(player.x - enemy.x)
-        // Keep wide Half Sword framing so full weapon arcs, footwork, and perspective fences stay legible
-        val desiredSpanX = (sep * 1.65f + 3.6f).coerceIn(5.4f, 9.2f)
-        val desiredY = if (player.isFallen || enemy.isFallen) 0.72f else 0.92f
+        // Wide tactical panoramic framing so fighters, full weapon swings, and coded perspective fences breathe
+        val desiredSpanX = (sep * 1.85f + 5.2f).coerceIn(7.6f, 11.4f)
+        val desiredY = if (player.isFallen || enemy.isFallen) 0.78f else 0.96f
         camX += (midX - camX) * min(1f, dt * 6.5f)
         camY += (desiredY - camY) * min(1f, dt * 5.0f)
         camSpanX += (desiredSpanX - camSpanX) * min(1f, dt * 4.5f)

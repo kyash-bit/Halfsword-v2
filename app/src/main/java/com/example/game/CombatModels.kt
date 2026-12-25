@@ -646,6 +646,7 @@ data class BloodDecal(
 enum class ParticleKind {
     SPARK,
     BLOOD,
+    FLESH_CHUNK,
     DUST,
     WOOD,
     SHOCK_RING,
@@ -767,6 +768,9 @@ class Fighter(
     var isDead: Boolean = false
     var isYielded: Boolean = false
     var fallTimer: Float = 0f
+    var standUpProgress: Float = 0f
+    var lastStandUpTapAge: Float = 99f
+    var bloodCoat: Float = 0f
     var hasDroppedWeapon: Boolean = false
     var ragdollNodes: Array<RagdollNode> = Array(NodeIdx.COUNT) { RagdollNode(startX, 1.0f, startX, 1.0f) }
     val ragdollSticks: List<RagdollStick> = listOf(
@@ -835,6 +839,9 @@ data class CombatHudState(
     val playerStamina: Float = 1f,
     val playerBalance: Float = 1f,
     val playerBleeding: Boolean = false,
+    val playerFallen: Boolean = false,
+    val playerDead: Boolean = false,
+    val playerStandUpProgress: Float = 0f,
     val playerGrip: GripMode = GripMode.STANDARD,
     val playerCanHalfSword: Boolean = true,
     val playerGuard: Boolean = false,

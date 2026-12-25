@@ -6,9 +6,11 @@ import kotlin.math.sqrt
 import kotlin.random.Random
 
 /**
- * Tier-scaled AI duelist driving the exact same FighterControlInput interface as the player.
+ * Formidable tier-scaled AI duelist driving the exact same FighterControlInput interface as the player.
+ * Actively reads incoming swings, matches guard height to parry, sidesteps/backs out of windups,
+ * and punishes openings with ripostes, kicks, and half-sword thrusts.
  */
-class AiDuelist {
+class AiDuelist(seedOffset: Long = 0x5A3C91L) {
     private enum class Phase {
         CIRCLE,
         WINDUP_HIGH,
@@ -18,147 +20,180 @@ class AiDuelist {
         THRUST_PREP,
         THRUST,
         GUARD,
+        RIPOSTE,
         RETREAT,
     }
 
     private var phase = Phase.CIRCLE
-    private var phaseTimer = 0.7f
+    private var phaseTimer = 0.45f
+    private var guardHigh = true
     private var wantHalfSword = false
-    private val rng = Random(System.nanoTime() xor 0x5A3C91L)
+    private var lastWasGuarding = false
+    private val rng = Random(System.nanoTime() xor seedOffset)
 
     fun computeInput(ai: Fighter, opponent: Fighter, dt: Float, boutTime: Float): FighterControlInput {
         val input = FighterControlInput()
         if (ai.isFallen || opponent.isFallen) return input
 
-        val aggression = ai.aiAggression
-        val defense = ai.aiDefense
+        // Floor defense slightly so even early enemies actively parry & challenge the player
+        val aggression = ai.aiAggression.coerceIn(0.45f, 1.15f)
+        val defense = ai.aiDefense.coerceIn(0.42f, 0.98f)
         val halfSwordSkill = ai.aiHalfSwordSkill
-        val reaction = ai.aiReactionScale.coerceIn(0.8f, 1.6f)
+        val reaction = ai.aiReactionScale.coerceIn(0.95f, 1.65f)
         val dist = abs(ai.x - opponent.x)
         val idealRange = ai.weapon.totalLength * (if (wantHalfSword) 0.56f else 0.88f) + 0.36f
         val opponentTipSpeed = sqrt(opponent.tipVx * opponent.tipVx + opponent.tipVy * opponent.tipVy)
-        val opponentThreatening = opponentTipSpeed > 3.8f && dist < opponent.weapon.totalLength + 0.85f
+        val opponentReach = opponent.weapon.totalLength + 1.15f
+        val opponentSwinging = opponentTipSpeed > 2.2f && dist < opponentReach
+        val opponentWindingUp = dist < opponentReach && (opponent.handY > 1.46f || opponent.handY < 0.96f)
 
         phaseTimer -= dt
 
-        // Reactive defense when the player swings fast at close range
-        if (opponentThreatening && phase != Phase.GUARD && rng.nextFloat() < defense * dt * 6.5f * reaction) {
+        // Reactive active parry matching incoming blade height
+        if ((opponentSwinging || (opponentWindingUp && dist < opponent.weapon.totalLength + 0.55f)) &&
+            phase != Phase.GUARD &&
+            phase != Phase.STRIKE_DOWN &&
+            phase != Phase.THRUST &&
+            rng.nextFloat() < defense * dt * 15f * reaction
+        ) {
             phase = Phase.GUARD
-            phaseTimer = (0.38f + rng.nextFloat() * 0.25f) / reaction
+            guardHigh = opponent.tipY >= 1.08f
+            phaseTimer = (0.34f + rng.nextFloat() * 0.22f) / reaction
+            lastWasGuarding = true
         }
 
         // Half-sword switch when heavily armored or in clinch range
         if (ai.weapon.canHalfSword && phaseTimer <= 0f) {
-            val shouldHalfSword = (dist < 1.35f || opponent.tier.armorTorso > 0.55f) &&
-                rng.nextFloat() < halfSwordSkill
-            wantHalfSword = shouldHalfSword
+            wantHalfSword = (dist < 1.38f || opponent.tier.armorTorso > 0.52f) &&
+                rng.nextFloat() < (halfSwordSkill + 0.16f)
+        }
+
+        // Quick riposte counterattack right after deflecting an attack
+        if (phase == Phase.GUARD && lastWasGuarding && !opponentSwinging && phaseTimer <= 0.10f && dist < idealRange + 0.45f) {
+            phase = if (wantHalfSword || rng.nextFloat() < 0.48f) Phase.THRUST else Phase.RIPOSTE
+            phaseTimer = 0.22f
+            lastWasGuarding = false
         }
 
         if (phaseTimer <= 0f) {
+            lastWasGuarding = false
             val roll = rng.nextFloat()
             when {
-                dist < 0.92f && roll < 0.34f * aggression -> {
+                // Punish stunned or off-balance opponent relentlessly
+                (opponent.stunTimer > 0.08f || opponent.balance < 0.35f) && dist < idealRange + 0.55f -> {
+                    phase = if (roll < 0.52f) Phase.THRUST else Phase.STRIKE_DOWN
+                    phaseTimer = 0.24f
+                }
+                dist < 0.96f && roll < 0.42f * aggression && ai.kickCooldown <= 0f -> {
                     input.triggerKick = true
                     phase = Phase.RETREAT
-                    phaseTimer = 0.42f / reaction
+                    phaseTimer = 0.34f / reaction
                 }
-                dist > idealRange + 0.45f -> {
+                dist > idealRange + 0.48f -> {
                     phase = Phase.CIRCLE
-                    phaseTimer = (0.45f + rng.nextFloat() * 0.35f) / reaction
+                    phaseTimer = (0.34f + rng.nextFloat() * 0.24f) / reaction
                 }
-                wantHalfSword && roll < 0.65f -> {
+                // Evade out of range briefly if opponent charges in
+                opponentSwinging && dist < opponent.weapon.totalLength + 0.25f && roll < defense * 0.7f -> {
+                    phase = Phase.GUARD
+                    guardHigh = opponent.tipY >= 1.05f
+                    phaseTimer = 0.36f / reaction
+                }
+                wantHalfSword && roll < 0.58f -> {
                     phase = Phase.THRUST_PREP
-                    phaseTimer = (0.28f + rng.nextFloat() * 0.14f) / reaction
+                    phaseTimer = (0.20f + rng.nextFloat() * 0.10f) / reaction
                 }
-                roll < 0.34f * aggression -> {
+                roll < 0.32f * aggression -> {
                     phase = Phase.WINDUP_HIGH
-                    phaseTimer = ((0.34f - aggression * 0.08f) / reaction).coerceAtLeast(0.14f)
+                    phaseTimer = ((0.26f - aggression * 0.06f) / reaction).coerceAtLeast(0.12f)
                 }
                 roll < 0.62f * aggression -> {
                     phase = Phase.THRUST_PREP
-                    phaseTimer = (0.28f / reaction).coerceAtLeast(0.16f)
+                    phaseTimer = (0.22f / reaction).coerceAtLeast(0.12f)
                 }
-                roll < 0.80f * aggression -> {
+                roll < 0.78f * aggression -> {
                     phase = Phase.WINDUP_LOW
-                    phaseTimer = (0.32f / reaction).coerceAtLeast(0.16f)
+                    phaseTimer = (0.24f / reaction).coerceAtLeast(0.13f)
                 }
-                roll < 0.88f -> {
+                roll < 0.90f -> {
                     phase = Phase.GUARD
-                    phaseTimer = 0.42f / reaction
+                    guardHigh = rng.nextBoolean()
+                    phaseTimer = 0.34f / reaction
                 }
                 else -> {
                     phase = Phase.RETREAT
-                    phaseTimer = 0.36f / reaction
+                    phaseTimer = 0.28f / reaction
                 }
             }
         }
 
         input.wantsHalfSword = wantHalfSword
 
-        // Footwork relative to arena facing
+        // Disciplined footwork relative to arena facing
         val toOpponent = ai.facing
         input.moveX = when (phase) {
             Phase.CIRCLE -> {
-                if (dist > idealRange + 0.18f) toOpponent * 0.85f
-                else if (dist < idealRange - 0.32f) -toOpponent * 0.55f
-                else sin(boutTime * 2.1f) * 0.45f
+                if (dist > idealRange + 0.14f) toOpponent * 0.94f
+                else if (dist < idealRange - 0.26f) -toOpponent * 0.72f
+                else sin(boutTime * 2.6f) * 0.56f
             }
             Phase.WINDUP_HIGH, Phase.WINDUP_LOW, Phase.THRUST_PREP -> {
-                if (dist > idealRange + 0.12f) toOpponent * 0.65f else -toOpponent * 0.18f
+                if (dist > idealRange + 0.10f) toOpponent * 0.78f else -toOpponent * 0.34f
             }
-            Phase.STRIKE_DOWN, Phase.STRIKE_UP, Phase.THRUST -> toOpponent * 0.92f
-            Phase.GUARD -> -toOpponent * 0.28f
-            Phase.RETREAT -> -toOpponent * 0.92f
+            Phase.STRIKE_DOWN, Phase.STRIKE_UP, Phase.THRUST, Phase.RIPOSTE -> toOpponent * 0.96f
+            Phase.GUARD -> if (opponentSwinging) -toOpponent * 0.58f else -toOpponent * 0.22f
+            Phase.RETREAT -> -toOpponent * 1.0f
         }
 
-        // Blade pose & swing arcs
+        // Blade pose & crisp defensive parry heights
         when (phase) {
             Phase.CIRCLE -> {
-                input.handTargetX = 0.32f
-                input.handTargetY = 1.24f + sin(boutTime * 3.1f) * 0.08f
-                input.bladeLocalAngle = if (wantHalfSword) 0.18f else 0.72f + sin(boutTime * 2.3f) * 0.14f
+                input.handTargetX = 0.36f
+                input.handTargetY = 1.28f + sin(boutTime * 3.4f) * 0.08f
+                input.bladeLocalAngle = if (wantHalfSword) 0.18f else 0.92f + sin(boutTime * 2.7f) * 0.16f
             }
             Phase.WINDUP_HIGH -> {
-                input.handTargetX = 0.20f
-                input.handTargetY = 1.62f
-                input.bladeLocalAngle = 2.08f
+                input.handTargetX = 0.18f
+                input.handTargetY = 1.66f
+                input.bladeLocalAngle = 2.12f
                 if (phaseTimer <= 0.02f) {
                     phase = Phase.STRIKE_DOWN
                     phaseTimer = 0.22f
                 }
             }
-            Phase.STRIKE_DOWN -> {
-                input.handTargetX = 0.54f
-                input.handTargetY = 1.04f
-                input.bladeLocalAngle = -0.35f
+            Phase.STRIKE_DOWN, Phase.RIPOSTE -> {
+                input.handTargetX = 0.58f
+                input.handTargetY = 1.00f
+                input.bladeLocalAngle = -0.45f
                 input.isDraggingBlade = true
                 if (phaseTimer <= 0.02f) {
-                    phase = Phase.CIRCLE
-                    phaseTimer = (0.35f + (1f - aggression) * 0.45f) / reaction
+                    phase = Phase.GUARD
+                    guardHigh = true
+                    phaseTimer = (0.28f + (1f - aggression) * 0.26f) / reaction
                 }
             }
             Phase.WINDUP_LOW -> {
                 input.handTargetX = 0.16f
-                input.handTargetY = 0.88f
-                input.bladeLocalAngle = -1.05f
+                input.handTargetY = 0.86f
+                input.bladeLocalAngle = -1.08f
                 if (phaseTimer <= 0.02f) {
                     phase = Phase.STRIKE_UP
                     phaseTimer = 0.22f
                 }
             }
             Phase.STRIKE_UP -> {
-                input.handTargetX = 0.52f
-                input.handTargetY = 1.54f
-                input.bladeLocalAngle = 0.98f
+                input.handTargetX = 0.56f
+                input.handTargetY = 1.56f
+                input.bladeLocalAngle = 1.05f
                 input.isDraggingBlade = true
                 if (phaseTimer <= 0.02f) {
                     phase = Phase.CIRCLE
-                    phaseTimer = (0.38f + (1f - aggression) * 0.42f) / reaction
+                    phaseTimer = (0.26f + (1f - aggression) * 0.28f) / reaction
                 }
             }
             Phase.THRUST_PREP -> {
                 input.handTargetX = 0.14f
-                input.handTargetY = if (opponent.tier.armorHead < 0.7f || wantHalfSword) 1.46f else 1.18f
+                input.handTargetY = if (opponent.tier.armorHead < 0.7f || wantHalfSword) 1.48f else 1.18f
                 input.bladeLocalAngle = 0.06f
                 if (phaseTimer <= 0.02f) {
                     phase = Phase.THRUST
@@ -166,30 +201,30 @@ class AiDuelist {
                 }
             }
             Phase.THRUST -> {
-                input.handTargetX = 0.64f
-                input.handTargetY = if (opponent.tier.armorHead < 0.7f || wantHalfSword) 1.48f else 1.22f
+                input.handTargetX = 0.68f
+                input.handTargetY = if (opponent.tier.armorHead < 0.7f || wantHalfSword) 1.50f else 1.22f
                 input.bladeLocalAngle = 0.04f
                 input.thrustBoost = 1.0f
                 input.isDraggingBlade = true
                 if (phaseTimer <= 0.02f) {
                     phase = Phase.RETREAT
-                    phaseTimer = 0.34f
+                    phaseTimer = 0.28f
                 }
             }
             Phase.GUARD -> {
                 input.wantsGuard = true
-                input.handTargetX = 0.34f
-                input.handTargetY = 1.32f
-                input.bladeLocalAngle = 1.05f
+                input.handTargetX = 0.40f
+                input.handTargetY = if (guardHigh) 1.46f else 1.02f
+                input.bladeLocalAngle = if (guardHigh) 1.26f else -0.24f
             }
             Phase.RETREAT -> {
-                input.handTargetX = 0.28f
-                input.handTargetY = 1.28f
-                input.bladeLocalAngle = 0.85f
+                input.wantsGuard = true
+                input.handTargetX = 0.34f
+                input.handTargetY = 1.32f
+                input.bladeLocalAngle = 1.06f
             }
         }
 
-        // Prevent stuck transition when timer already zeroed on windup -> strike
         if (phaseTimer <= 0.02f && (phase == Phase.WINDUP_HIGH || phase == Phase.WINDUP_LOW || phase == Phase.THRUST_PREP)) {
             phase = when (phase) {
                 Phase.WINDUP_HIGH -> Phase.STRIKE_DOWN

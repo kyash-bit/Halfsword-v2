@@ -253,14 +253,19 @@ class ArenaRenderer {
             val radX = d.radiusX * ppu
             val radY = d.radiusY * ppu * 0.72f
             drawOval(
-                color = Color(0xFF280504).copy(alpha = d.alpha * 0.88f),
-                topLeft = Offset(dx - radX - 2f, floorTopY - radY * 0.3f - 1.5f),
-                size = Size(radX * 2f + 4f, radY * 1.45f + 3f),
+                color = Color(0xFF1F0302).copy(alpha = (d.alpha * 0.92f).coerceAtMost(0.95f)),
+                topLeft = Offset(dx - radX - 2.5f, floorTopY - radY * 0.32f - 2f),
+                size = Size(radX * 2f + 5f, radY * 1.52f + 4f),
             )
             drawOval(
-                color = Color(0xFF8C140F).copy(alpha = (d.alpha * 1.15f).coerceAtMost(0.95f)),
+                color = Color(0xFF8C140F).copy(alpha = (d.alpha * 1.15f).coerceAtMost(0.96f)),
                 topLeft = Offset(dx - radX, floorTopY - radY * 0.3f),
                 size = Size(radX * 2f, radY * 1.4f),
+            )
+            drawOval(
+                color = Color(0xFFC4201B).copy(alpha = (d.alpha * 0.55f).coerceAtMost(0.65f)),
+                topLeft = Offset(dx - radX * 0.58f, floorTopY - radY * 0.16f),
+                size = Size(radX * 1.16f, radY * 0.68f),
             )
         }
 
@@ -282,8 +287,8 @@ class ArenaRenderer {
             drawFighter(engine.player, ::wx, ::wy, ppu, frameTimeSec)
         }
 
-        // 6. Subtle diegetic blade-guidance arc for the player
-        if (!engine.player.isFallen && engine.outcome == BoutOutcome.NONE) {
+        // 6. Subtle diegetic blade-guidance arc for the player (hidden on title demo duel)
+        if (!engine.player.isFallen && engine.outcome == BoutOutcome.NONE && !engine.isDemoMode) {
             drawPlayerBladeGuide(engine.player, ::wx, ::wy, ppu)
         }
 
@@ -305,10 +310,39 @@ class ArenaRenderer {
                     )
                 }
                 ParticleKind.BLOOD -> {
+                    val tailX = px - p.vx * 0.024f * ppu
+                    val tailY = py + p.vy * 0.024f * ppu
+                    val dropRad = max(2.4f, p.size * ppu)
+                    drawLine(
+                        color = Color(p.colorHex).copy(alpha = alpha * 0.85f),
+                        start = Offset(tailX, tailY),
+                        end = Offset(px, py),
+                        strokeWidth = dropRad * 1.45f,
+                        cap = StrokeCap.Round,
+                    )
                     drawCircle(
-                        color = Color(p.colorHex).copy(alpha = alpha * 0.95f),
-                        radius = max(2.2f, p.size * ppu),
+                        color = Color(p.colorHex).copy(alpha = alpha * 0.96f),
+                        radius = dropRad,
                         center = Offset(px, py),
+                    )
+                }
+                ParticleKind.FLESH_CHUNK -> {
+                    val cw = max(5.5f, p.size * ppu * 1.85f)
+                    val ch = max(4.0f, p.size * ppu * 1.25f)
+                    drawOval(
+                        color = inkColor.copy(alpha = alpha * 0.92f),
+                        topLeft = Offset(px - cw * 0.5f - 1.5f, py - ch * 0.5f - 1.5f),
+                        size = Size(cw + 3f, ch + 3f),
+                    )
+                    drawOval(
+                        color = Color(p.colorHex).copy(alpha = alpha),
+                        topLeft = Offset(px - cw * 0.5f, py - ch * 0.5f),
+                        size = Size(cw, ch),
+                    )
+                    drawCircle(
+                        color = Color(0xFFD12822).copy(alpha = alpha * 0.72f),
+                        radius = ch * 0.24f,
+                        center = Offset(px - cw * 0.14f, py - ch * 0.14f),
                     )
                 }
                 ParticleKind.DUST -> {
@@ -1429,6 +1463,7 @@ class ArenaRenderer {
             tip = Offset(wx(f.tipX), wy(f.tipY)),
             ppu = ppu,
             isHalfSword = f.gripMode == GripMode.HALF_SWORD,
+            bloodCoat = f.bloodCoat,
         )
     }
 
@@ -1442,6 +1477,7 @@ class ArenaRenderer {
             tip = Offset(wx(dw.x + c * half), wy(dw.y + s * half)),
             ppu = ppu,
             isHalfSword = false,
+            bloodCoat = 0.25f,
         )
     }
 
@@ -1451,6 +1487,7 @@ class ArenaRenderer {
         tip: Offset,
         ppu: Float,
         isHalfSword: Boolean,
+        bloodCoat: Float = 0f,
     ) {
         val dx = tip.x - pommel.x
         val dy = tip.y - pommel.y
@@ -1686,6 +1723,47 @@ class ArenaRenderer {
                         max(3f, 0.026f * ppu),
                     )
                 }
+            }
+        }
+
+        // Heavy crimson gore smears coated along the blade/head edge after flesh strikes
+        val coat = bloodCoat.coerceIn(0f, 1f)
+        if (coat > 0.04f) {
+            val bloodEdgeStart = Offset(
+                bladeStart.x + (tip.x - bladeStart.x) * (0.48f - coat * 0.36f),
+                bladeStart.y + (tip.y - bladeStart.y) * (0.48f - coat * 0.36f),
+            )
+            drawLine(
+                color = Color(0xFF5A0806).copy(alpha = (0.42f + coat * 0.48f).coerceAtMost(0.9f)),
+                start = bloodEdgeStart,
+                end = tip,
+                strokeWidth = max(2.8f, thick * (0.58f + coat * 0.45f)),
+                cap = StrokeCap.Round,
+            )
+            drawLine(
+                color = Color(0xFFBD1A14).copy(alpha = (0.35f + coat * 0.52f).coerceAtMost(0.88f)),
+                start = Offset(
+                    bloodEdgeStart.x + nx * thick * 0.24f,
+                    bloodEdgeStart.y + ny * thick * 0.24f,
+                ),
+                end = Offset(
+                    tip.x - ux * 0.04f * ppu + nx * thick * 0.14f,
+                    tip.y - uy * 0.04f * ppu + ny * thick * 0.14f,
+                ),
+                strokeWidth = max(2.0f, thick * 0.32f),
+                cap = StrokeCap.Round,
+            )
+            val beadCount = (2 + (coat * 4f).toInt()).coerceAtMost(6)
+            for (b in 0 until beadCount) {
+                val frac = 0.25f + b * (0.68f / beadCount)
+                val side = if (b % 2 == 0) 1f else -1f
+                val bx = bladeStart.x + (tip.x - bladeStart.x) * frac + nx * thick * 0.38f * side
+                val by = bladeStart.y + (tip.y - bladeStart.y) * frac + ny * thick * 0.38f * side
+                drawCircle(
+                    color = Color(0xFF8C110D).copy(alpha = (0.55f + coat * 0.4f).coerceAtMost(0.92f)),
+                    radius = max(2.2f, thick * (0.28f + coat * 0.18f)),
+                    center = Offset(bx, by),
+                )
             }
         }
 

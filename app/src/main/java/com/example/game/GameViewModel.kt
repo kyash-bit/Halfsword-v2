@@ -186,6 +186,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         playerInput.triggerKick = true
     }
 
+    fun onStandUpTap() {
+        if (isPaused || physics.outcome != BoutOutcome.NONE) return
+        if (physics.player.isFallen && physics.player.hp > 0.015f) {
+            physics.onPlayerStandUpTap()
+            _hapticEvent.value = 0.24f
+        }
+    }
+
     private var isHoldingBladeDrag = false
     private var slashFollowThroughTimer = 0f
 

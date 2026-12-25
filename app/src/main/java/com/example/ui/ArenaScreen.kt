@@ -2,6 +2,11 @@ package com.example.ui
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
@@ -164,6 +169,15 @@ fun ArenaScreen(
             }
         }
 
+        // Full-screen tap-anywhere stand-up spam zone (under top HUD so pause/audio stay accessible)
+        val showStandUpSpam = hud.playerFallen && !hud.playerDead && hud.boutOutcome == BoutOutcome.NONE && !hud.isPaused
+        if (showStandUpSpam) {
+            StandUpSpamOverlay(
+                progress = hud.playerStandUpProgress,
+                onTap = { viewModel.onStandUpTap() },
+            )
+        }
+
         // Top HUD: Vitality / Stamina / Balance bars & utility icons
         Column(
             modifier = Modifier
@@ -242,7 +256,7 @@ fun ArenaScreen(
         }
 
         // Bottom Controls Overlay (Footwork pad + Half-Sword / Guard / Kick)
-        if (hud.boutOutcome == BoutOutcome.NONE && !hud.isPaused) {
+        if (hud.boutOutcome == BoutOutcome.NONE && !hud.isPaused && !showStandUpSpam) {
             Row(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -321,7 +335,7 @@ fun ArenaScreen(
         }
 
         // Subtle blade drag instruction ribbon near bottom-center during first 6 seconds
-        if (hud.boutDurationSec < 6f && hud.boutOutcome == BoutOutcome.NONE && !hud.isPaused) {
+        if (hud.boutDurationSec < 6f && hud.boutOutcome == BoutOutcome.NONE && !hud.isPaused && !showStandUpSpam) {
             Surface(
                 color = IronCharcoal.copy(alpha = 0.62f),
                 shape = RoundedCornerShape(4.dp),
@@ -830,6 +844,99 @@ private fun OutcomeOverlay(
                         Text(stringResource(R.string.action_retreat), style = MaterialTheme.typography.labelMedium, color = ParchmentMuted)
                     }
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun StandUpSpamOverlay(
+    progress: Float,
+    onTap: () -> Unit,
+) {
+    val pulseTransition = rememberInfiniteTransition(label = "stand_up_pulse")
+    val pulseAlpha by pulseTransition.animateFloat(
+        initialValue = 0.68f,
+        targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 360),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "pulse_alpha",
+    )
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onPress = {
+                        onTap()
+                    },
+                )
+            }
+            .testTag("stand_up_tap_zone"),
+    ) {
+        // Subtle crimson vignette pulsing around screen edges
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(ArterialCrimson.copy(alpha = 0.10f * pulseAlpha)),
+        )
+
+        Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = IronObsidian.copy(alpha = 0.88f),
+            border = BorderStroke(
+                width = 2.dp,
+                color = if (progress > 0.55f) ForgedGold else ArterialCrimson.copy(alpha = pulseAlpha),
+            ),
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(horizontal = 24.dp, vertical = 22.dp)
+                .widthIn(max = 380.dp)
+                .fillMaxWidth(),
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 18.dp, vertical = 14.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Text(
+                    text = "KNOCKED DOWN!",
+                    style = MaterialTheme.typography.titleMedium,
+                    color = ArterialCrimson.copy(alpha = pulseAlpha),
+                    textAlign = TextAlign.Center,
+                )
+                Text(
+                    text = "SPAM TAP ANYWHERE TO STAND UP",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = ForgedGold,
+                    textAlign = TextAlign.Center,
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(14.dp)
+                        .background(IronCharcoal, RoundedCornerShape(7.dp)),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth(progress.coerceIn(0f, 1f))
+                            .height(14.dp)
+                            .background(
+                                color = if (progress > 0.65f) ForgedGold else ArterialCrimson,
+                                shape = RoundedCornerShape(7.dp),
+                            ),
+                    )
+                }
+                Text(
+                    text = "STOP TAPPING AND YOU DROP BACK DOWN",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ParchmentMuted,
+                    textAlign = TextAlign.Center,
+                )
             }
         }
     }

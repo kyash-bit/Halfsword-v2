@@ -113,7 +113,7 @@ class PhysicsEngineTest {
     @Test
     fun endlessLevelsGenerateDeterministicallyAndScaleCleanly() {
         assertEquals(8, ArmorTier.entries.size)
-        val levels = listOf(1, 5, 8, 9, 10, 15, 25, 100, 500)
+        val levels = listOf(1, 2, 5, 8, 9, 10, 15, 25, 100, 500)
         for (lvl in levels) {
             val a = com.example.game.EnemyGenerator.forLevel(lvl)
             val b = com.example.game.EnemyGenerator.forLevel(lvl)
@@ -121,9 +121,9 @@ class PhysicsEngineTest {
             assertEquals(lvl, a.level)
             assertTrue("Name blank for lvl $lvl", a.name.isNotBlank())
             assertTrue("Rank blank for lvl $lvl", a.rankTitle.isNotBlank())
-            assertTrue("hpScale out of bounds for lvl $lvl: ${a.hpScale}", a.hpScale in 1f..3.4f)
-            assertTrue("damageScale out of bounds for lvl $lvl: ${a.damageScale}", a.damageScale in 1f..1.85f)
-            assertTrue("poiseScale out of bounds for lvl $lvl: ${a.poiseScale}", a.poiseScale in 1f..1.65f)
+            assertTrue("hpScale must be >= 1f for lvl $lvl: ${a.hpScale}", a.hpScale >= 1f)
+            assertTrue("damageScale must be >= 1f for lvl $lvl: ${a.damageScale}", a.damageScale >= 1f)
+            assertTrue("poiseScale must be >= 1f for lvl $lvl: ${a.poiseScale}", a.poiseScale >= 1f)
             assertTrue("aiAggression out of bounds for lvl $lvl", a.aiAggression in 0f..1f)
             assertTrue("aiDefense out of bounds for lvl $lvl", a.aiDefense in 0f..1f)
             assertTrue("aiHalfSwordSkill out of bounds for lvl $lvl", a.aiHalfSwordSkill in 0f..1f)
@@ -132,10 +132,44 @@ class PhysicsEngineTest {
             }
         }
         assertTrue("Level 8 should be curated final boss", com.example.game.EnemyGenerator.forLevel(8).isBoss)
-        assertTrue(
-            "Level 25 boss should have more HP scale than Level 9",
-            com.example.game.EnemyGenerator.forLevel(25).hpScale > com.example.game.EnemyGenerator.forLevel(9).hpScale,
+        // Verify enemies get strictly harder every single level
+        val l1 = com.example.game.EnemyGenerator.forLevel(1)
+        val l2 = com.example.game.EnemyGenerator.forLevel(2)
+        val l5 = com.example.game.EnemyGenerator.forLevel(5)
+        val l9 = com.example.game.EnemyGenerator.forLevel(9)
+        val l12 = com.example.game.EnemyGenerator.forLevel(12)
+        val l25 = com.example.game.EnemyGenerator.forLevel(25)
+        assertTrue("L2 harder than L1", l2.hpScale > l1.hpScale && l2.damageScale > l1.damageScale)
+        assertTrue("L5 harder than L2", l5.hpScale > l2.hpScale && l5.damageScale > l2.damageScale)
+        assertTrue("L9 harder than L5", l9.hpScale > l5.hpScale && l9.damageScale > l5.damageScale)
+        assertTrue("L12 harder than L9", l12.hpScale > l9.hpScale && l12.damageScale > l9.damageScale)
+        assertTrue("L25 harder than L12", l25.hpScale > l12.hpScale && l25.damageScale > l12.damageScale)
+    }
+
+    @Test
+    fun customArmorLoadoutAppliesPerZoneProtectionAndSimulates() {
+        val mixed = com.example.game.ArmorLoadout(
+            helmet = com.example.game.HelmetPiece.CROWNED_JOUST,
+            chestplate = com.example.game.ChestplatePiece.LINEN_SHIRT,
+            leggings = com.example.game.LeggingsPiece.ROYAL_GILDED_LEGS,
+            footings = com.example.game.FootingsPiece.POULAINE_SABATONS,
         )
+        val engine = PhysicsEngine()
+        engine.startBout(
+            playerTier = ArmorTier.PEASANT,
+            playerWeapon = WeaponType.LONGSWORD,
+            enemyTier = ArmorTier.KNIGHT,
+            enemyWeapon = WeaponType.POLEAXE,
+            playerLoadout = mixed,
+        )
+        assertTrue("Head should be heavily armored", engine.player.armorFor(com.example.game.HitZone.HEAD) > 0.90f)
+        assertTrue("Torso should be light linen", engine.player.armorFor(com.example.game.HitZone.TORSO) < 0.20f)
+        assertTrue("Legs should be heavily armored", engine.player.armorFor(com.example.game.HitZone.LEGS) > 0.85f)
+
+        val input = FighterControlInput(moveX = 0.4f, handTargetX = 0.5f, handTargetY = 1.3f, isDraggingBlade = true)
+        repeat(40) { engine.stepFrame(1f / 60f, input) }
+        assertFalse(engine.player.hp.isNaN())
+        assertFalse(engine.player.tipX.isNaN())
     }
 
     @Test
@@ -151,7 +185,7 @@ class PhysicsEngineTest {
         )
         assertEquals(25, engine.enemy.level)
         assertTrue(engine.enemy.isBoss)
-        assertTrue(engine.enemy.armorFor(com.example.game.HitZone.TORSO) <= 0.92f)
+        assertTrue(engine.enemy.armorFor(com.example.game.HitZone.TORSO) <= 0.94f)
 
         val input = FighterControlInput(
             moveX = 0.6f,

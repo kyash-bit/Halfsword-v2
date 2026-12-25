@@ -33,6 +33,9 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.Paid
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Shield
@@ -96,6 +99,7 @@ fun ArenaScreen(
 ) {
     val hud by viewModel.hudState.collectAsStateWithLifecycle()
     val progress by viewModel.progress.collectAsStateWithLifecycle()
+    val cheats by viewModel.cheats.collectAsStateWithLifecycle()
     val frameCount by viewModel.frameCounter.collectAsStateWithLifecycle()
     val hapticEvent by viewModel.hapticEvent.collectAsStateWithLifecycle()
 
@@ -103,6 +107,7 @@ fun ArenaScreen(
     val density = LocalDensity.current.density
     val haptics = LocalHapticFeedback.current
     var frameTimeSec by remember { mutableFloatStateOf(0f) }
+    var showCheatsDialog by remember { mutableStateOf(false) }
 
     BackHandler {
         if (hud.boutOutcome != BoutOutcome.NONE) {
@@ -239,6 +244,30 @@ fun ArenaScreen(
                     isPlayer = false,
                     modifier = Modifier.weight(1f),
                 )
+            }
+
+            // Subtle wax-seal indicator when any combat cheat decree is active
+            if (hud.cheatsActive && hud.boutOutcome == BoutOutcome.NONE) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(3.dp),
+                        color = Oxblood.copy(alpha = 0.85f),
+                        border = BorderStroke(1.dp, ForgedGold),
+                        modifier = Modifier.testTag("arena_cheat_badge"),
+                    ) {
+                        Text(
+                            text = "CHEAT",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ForgedGold,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
+                        )
+                    }
+                }
             }
 
             // Bout status hint ("FIGHT", "HALF-SWORD", etc.)
@@ -398,6 +427,28 @@ fun ArenaScreen(
                             Text("RESTART BOUT", style = MaterialTheme.typography.labelLarge, color = ParchmentBright)
                         }
                         OutlinedButton(
+                            onClick = { showCheatsDialog = true },
+                            border = BorderStroke(1.dp, if (cheats.unlocked) ForgedGold else IronBorder),
+                            shape = RoundedCornerShape(4.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("pause_cheats_button"),
+                        ) {
+                            Icon(
+                                imageVector = if (cheats.unlocked) Icons.Default.LockOpen else Icons.Default.Lock,
+                                contentDescription = null,
+                                tint = if (cheats.unlocked) ForgedGold else ParchmentMuted,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "CHEATS",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (cheats.unlocked) ForgedGold else ParchmentBright,
+                            )
+                        }
+                        OutlinedButton(
                             onClick = { viewModel.yieldBout() },
                             border = BorderStroke(1.dp, IronBorder),
                             shape = RoundedCornerShape(4.dp),
@@ -408,6 +459,21 @@ fun ArenaScreen(
                     }
                 }
             }
+        }
+
+        if (showCheatsDialog) {
+            CheatsDialog(
+                cheats = cheats,
+                inArena = true,
+                onUnlock = { viewModel.tryUnlockCheats(it) },
+                onLock = { viewModel.lockCheats() },
+                onToggleCheat = { viewModel.toggleCheat(it) },
+                onGrantGold = { viewModel.grantCheatGold() },
+                onUnlockAllWeapons = { viewModel.cheatUnlockAllWeapons() },
+                onSkipLevels = { viewModel.cheatSkipLevels() },
+                onSlayEnemyNow = { viewModel.cheatSlayEnemyNow() },
+                onDismiss = { showCheatsDialog = false },
+            )
         }
 
         // Victory / Defeat / Yield Overlay
@@ -765,7 +831,35 @@ private fun OutcomeOverlay(
                     color = if (hud.isBossLevel) ForgedGold else ParchmentMuted,
                     textAlign = TextAlign.Center,
                 )
-                Spacer(modifier = Modifier.height(16.dp))
+                if (isVictory && hud.goldReward > 0) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Surface(
+                        shape = RoundedCornerShape(4.dp),
+                        color = IronObsidian.copy(alpha = 0.85f),
+                        border = BorderStroke(1.dp, ForgedGold.copy(alpha = 0.7f)),
+                        modifier = Modifier.testTag("victory_gold_reward"),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Paid,
+                                contentDescription = null,
+                                tint = ForgedGold,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = "+${hud.goldReward} GOLD",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = ForgedGold,
+                            )
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
 
                 // Bout statistics breakdown
                 Surface(

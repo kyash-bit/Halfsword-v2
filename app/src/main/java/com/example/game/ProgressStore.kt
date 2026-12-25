@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -19,14 +20,26 @@ class ProgressStore(private val context: Context) {
         val BEST_STREAK = intPreferencesKey("best_streak")
         val TOTAL_VICTORIES = intPreferencesKey("total_victories")
         val TOTAL_GAP_CRITS = intPreferencesKey("total_gap_crits")
+        val GOLD = intPreferencesKey("gold_coins")
+        val OWNED_WEAPONS = stringSetPreferencesKey("owned_weapons")
         val SELECTED_WEAPON = stringPreferencesKey("selected_weapon")
         val SELECTED_TIER = stringPreferencesKey("selected_player_tier")
+        val SELECTED_HELMET = stringPreferencesKey("selected_helmet")
+        val SELECTED_CHESTPLATE = stringPreferencesKey("selected_chestplate")
+        val SELECTED_LEGGINGS = stringPreferencesKey("selected_leggings")
+        val SELECTED_FOOTINGS = stringPreferencesKey("selected_footings")
         val MUTED = booleanPreferencesKey("muted")
     }
 
     val progressFlow: Flow<ProgressState> = context.ironboundDataStore.data.map { prefs ->
+        val savedOwned = (prefs[Keys.OWNED_WEAPONS] ?: emptySet()) + WeaponType.LONGSWORD.name
         val weaponName = prefs[Keys.SELECTED_WEAPON]
+        val parsedWeapon = WeaponType.entries.find { it.name == weaponName } ?: WeaponType.LONGSWORD
+        val safeSelectedWeapon = if (savedOwned.contains(parsedWeapon.name)) parsedWeapon else WeaponType.LONGSWORD
+
         val tierName = prefs[Keys.SELECTED_TIER]
+        val selectedTier = ArmorTier.entries.find { it.name == tierName } ?: ArmorTier.PEASANT
+        val defaultLoadout = ArmorLoadout.fromTier(selectedTier)
         val maxTier = (prefs[Keys.HIGHEST_TIER] ?: 0).coerceIn(0, ArmorTier.entries.lastIndex)
         val savedHighestLevel = (prefs[Keys.HIGHEST_LEVEL_REACHED] ?: (maxTier + 1)).coerceAtLeast(1)
         val savedBestCleared = (prefs[Keys.BEST_LEVEL_CLEARED] ?: maxTier).coerceAtLeast(0)
@@ -37,13 +50,19 @@ class ProgressStore(private val context: Context) {
             bestStreak = prefs[Keys.BEST_STREAK] ?: 0,
             totalVictories = prefs[Keys.TOTAL_VICTORIES] ?: 0,
             totalGapCrits = prefs[Keys.TOTAL_GAP_CRITS] ?: 0,
-            selectedWeapon = WeaponType.entries.find { it.name == weaponName } ?: WeaponType.LONGSWORD,
-            selectedPlayerTier = ArmorTier.entries.find { it.name == tierName } ?: ArmorTier.PEASANT,
+            gold = (prefs[Keys.GOLD] ?: 120).coerceAtLeast(0),
+            ownedWeapons = savedOwned,
+            selectedWeapon = safeSelectedWeapon,
+            selectedPlayerTier = selectedTier,
+            selectedHelmet = HelmetPiece.entries.find { it.name == prefs[Keys.SELECTED_HELMET] } ?: defaultLoadout.helmet,
+            selectedChestplate = ChestplatePiece.entries.find { it.name == prefs[Keys.SELECTED_CHESTPLATE] } ?: defaultLoadout.chestplate,
+            selectedLeggings = LeggingsPiece.entries.find { it.name == prefs[Keys.SELECTED_LEGGINGS] } ?: defaultLoadout.leggings,
+            selectedFootings = FootingsPiece.entries.find { it.name == prefs[Keys.SELECTED_FOOTINGS] } ?: defaultLoadout.footings,
             muted = prefs[Keys.MUTED] ?: false,
         )
     }
 
-    suspend fun recordVictory(levelCleared: Int, streak: Int, gapCritsEarned: Int) {
+    suspend fun recordVictory(levelCleared: Int, streak: Int, gapCritsEarned: Int, goldEarned: Int) {
         context.ironboundDataStore.edit { prefs ->
             val currentMaxTier = prefs[Keys.HIGHEST_TIER] ?: 0
             val nextUnlock = levelCleared.coerceIn(0, ArmorTier.entries.lastIndex)
@@ -65,15 +84,91 @@ class ProgressStore(private val context: Context) {
             }
             prefs[Keys.TOTAL_VICTORIES] = (prefs[Keys.TOTAL_VICTORIES] ?: 0) + 1
             prefs[Keys.TOTAL_GAP_CRITS] = (prefs[Keys.TOTAL_GAP_CRITS] ?: 0) + gapCritsEarned
+            prefs[Keys.GOLD] = (prefs[Keys.GOLD] ?: 120) + goldEarned.coerceAtLeast(0)
+        }
+    }
+
+    suspend fun purchaseWeapon(weapon: WeaponType): Boolean {
+        var bought = false
+        context.ironboundDataStore.edit { prefs ->
+            val owned = (prefs[Keys.OWNED_WEAPONS] ?: emptySet()) + WeaponType.LONGSWORD.name
+            if (owned.contains(weapon.name)) {
+                prefs[Keys.SELECTED_WEAPON] = weapon.name
+                bought = true
+                return@edit
+            }
+            val currentGold = (prefs[Keys.GOLD] ?: 120).coerceAtLeast(0)
+            if (currentGold >= weapon.priceGold) {
+                prefs[Keys.GOLD] = currentGold - weapon.priceGold
+                prefs[Keys.OWNED_WEAPONS] = owned + weapon.name
+                prefs[Keys.SELECTED_WEAPON] = weapon.name
+                bought = true
+            }
+        }
+        return bought
+    }
+
+    suspend fun addGold(amount: Int) {
+        context.ironboundDataStore.edit { prefs ->
+            val cur = (prefs[Keys.GOLD] ?: 120).coerceAtLeast(0)
+            prefs[Keys.GOLD] = (cur + amount).coerceIn(0, 999_999)
+        }
+    }
+
+    suspend fun unlockAllWeapons() {
+        context.ironboundDataStore.edit { prefs ->
+            prefs[Keys.OWNED_WEAPONS] = WeaponType.entries.map { it.name }.toSet()
+        }
+    }
+
+    suspend fun skipLevels(delta: Int) {
+        context.ironboundDataStore.edit { prefs ->
+            val cur = (prefs[Keys.HIGHEST_LEVEL_REACHED] ?: 1).coerceAtLeast(1)
+            val next = (cur + delta).coerceAtLeast(1)
+            prefs[Keys.HIGHEST_LEVEL_REACHED] = next
+            val curBest = prefs[Keys.BEST_LEVEL_CLEARED] ?: 0
+            if (next - 1 > curBest) prefs[Keys.BEST_LEVEL_CLEARED] = next - 1
+            val tierUnlock = (next - 1).coerceIn(0, ArmorTier.entries.lastIndex)
+            if (tierUnlock > (prefs[Keys.HIGHEST_TIER] ?: 0)) {
+                prefs[Keys.HIGHEST_TIER] = tierUnlock
+            }
         }
     }
 
     suspend fun setSelectedWeapon(weapon: WeaponType) {
-        context.ironboundDataStore.edit { it[Keys.SELECTED_WEAPON] = weapon.name }
+        context.ironboundDataStore.edit { prefs ->
+            val owned = (prefs[Keys.OWNED_WEAPONS] ?: emptySet()) + WeaponType.LONGSWORD.name
+            if (owned.contains(weapon.name)) {
+                prefs[Keys.SELECTED_WEAPON] = weapon.name
+            }
+        }
     }
 
     suspend fun setSelectedPlayerTier(tier: ArmorTier) {
-        context.ironboundDataStore.edit { it[Keys.SELECTED_TIER] = tier.name }
+        val loadout = ArmorLoadout.fromTier(tier)
+        context.ironboundDataStore.edit {
+            it[Keys.SELECTED_TIER] = tier.name
+            it[Keys.SELECTED_HELMET] = loadout.helmet.name
+            it[Keys.SELECTED_CHESTPLATE] = loadout.chestplate.name
+            it[Keys.SELECTED_LEGGINGS] = loadout.leggings.name
+            it[Keys.SELECTED_FOOTINGS] = loadout.footings.name
+        }
+    }
+
+    suspend fun setSelectedHelmet(piece: HelmetPiece) {
+        context.ironboundDataStore.edit { it[Keys.SELECTED_HELMET] = piece.name }
+    }
+
+    suspend fun setSelectedChestplate(piece: ChestplatePiece) {
+        context.ironboundDataStore.edit { it[Keys.SELECTED_CHESTPLATE] = piece.name }
+    }
+
+    suspend fun setSelectedLeggings(piece: LeggingsPiece) {
+        context.ironboundDataStore.edit { it[Keys.SELECTED_LEGGINGS] = piece.name }
+    }
+
+    suspend fun setSelectedFootings(piece: FootingsPiece) {
+        context.ironboundDataStore.edit { it[Keys.SELECTED_FOOTINGS] = piece.name }
     }
 
     suspend fun setMuted(muted: Boolean) {

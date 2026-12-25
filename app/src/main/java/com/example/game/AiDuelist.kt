@@ -64,7 +64,7 @@ class AiDuelist(seedOffset: Long = 0x5A3C91L) {
 
         // Half-sword switch when heavily armored or in clinch range
         if (ai.weapon.canHalfSword && phaseTimer <= 0f) {
-            wantHalfSword = (dist < 1.38f || opponent.tier.armorTorso > 0.52f) &&
+            wantHalfSword = (dist < 1.38f || opponent.armorFor(HitZone.TORSO) > 0.52f) &&
                 rng.nextFloat() < (halfSwordSkill + 0.16f)
         }
 
@@ -193,7 +193,7 @@ class AiDuelist(seedOffset: Long = 0x5A3C91L) {
             }
             Phase.THRUST_PREP -> {
                 input.handTargetX = 0.14f
-                input.handTargetY = if (opponent.tier.armorHead < 0.7f || wantHalfSword) 1.48f else 1.18f
+                input.handTargetY = if (opponent.armorFor(HitZone.HEAD) < 0.7f || wantHalfSword) 1.48f else 1.18f
                 input.bladeLocalAngle = 0.06f
                 if (phaseTimer <= 0.02f) {
                     phase = Phase.THRUST
@@ -202,7 +202,7 @@ class AiDuelist(seedOffset: Long = 0x5A3C91L) {
             }
             Phase.THRUST -> {
                 input.handTargetX = 0.68f
-                input.handTargetY = if (opponent.tier.armorHead < 0.7f || wantHalfSword) 1.50f else 1.22f
+                input.handTargetY = if (opponent.armorFor(HitZone.HEAD) < 0.7f || wantHalfSword) 1.50f else 1.22f
                 input.bladeLocalAngle = 0.04f
                 input.thrustBoost = 1.0f
                 input.isDraggingBlade = true

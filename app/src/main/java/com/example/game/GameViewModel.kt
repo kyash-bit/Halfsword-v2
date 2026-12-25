@@ -33,6 +33,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private val _hapticEvent = MutableStateFlow(0f)
     val hapticEvent: StateFlow<Float> = _hapticEvent.asStateFlow()
 
+    private val _cheats = MutableStateFlow(CheatState())
+    val cheats: StateFlow<CheatState> = _cheats.asStateFlow()
+
     // Player live control state mutated from multi-touch pointers in ArenaScreen
     private val playerInput = FighterControlInput()
     private var isPaused = false
@@ -41,6 +44,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private var currentLevel = 1
     private var winStreak = 0
     private var outcomeRecordedForBout = false
+    private var lastBoutGoldReward = 0
 
     // Touch-drag reference for smooth direct blade control
     private var dragLocalX = 0.34f
@@ -76,6 +80,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         currentTierIndex = enemyProfile.baseTier.tierNumber - 1
         val playerTier = _progress.value.selectedPlayerTier
         val playerWeapon = _progress.value.selectedWeapon
+        val playerLoadout = _progress.value.armorLoadout
 
         resetInputs()
         physics.startBout(
@@ -84,10 +89,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             enemyTier = enemyProfile.baseTier,
             enemyWeapon = enemyProfile.weapon,
             enemyProfile = enemyProfile,
+            playerLoadout = playerLoadout,
+            enemyLoadout = enemyProfile.armorLoadout,
         )
         outcomeRecordedForBout = false
+        lastBoutGoldReward = 0
         isPaused = false
-        _hudState.value = physics.snapshotHud(false, true, currentTierIndex, winStreak)
+        physics.cheats = _cheats.value
+        _hudState.value = physics.snapshotHud(false, true, currentTierIndex, winStreak, 0)
         _screen.value = ScreenRoute.ARENA
     }
 
@@ -103,10 +112,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             enemyTier = enemyTier,
             enemyWeapon = enemyTier.defaultEnemyWeapon,
             enemyProfile = profile,
+            playerLoadout = _progress.value.armorLoadout,
+            enemyLoadout = profile.armorLoadout,
         )
         outcomeRecordedForBout = false
+        lastBoutGoldReward = 0
         isPaused = false
-        _hudState.value = physics.snapshotHud(false, false, currentTierIndex, winStreak)
+        physics.cheats = _cheats.value
+        _hudState.value = physics.snapshotHud(false, false, currentTierIndex, winStreak, 0)
         _screen.value = ScreenRoute.ARENA
     }
 
@@ -114,13 +127,25 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val eTier = physics.enemy.tier
         val eWeapon = physics.enemy.weapon
         val eProfile = physics.enemy.enemyProfile
+        val eLoadout = physics.enemy.armorLoadout
         val pTier = _progress.value.selectedPlayerTier
         val pWeapon = _progress.value.selectedWeapon
+        val pLoadout = _progress.value.armorLoadout
         resetInputs()
-        physics.startBout(pTier, pWeapon, eTier, eWeapon, eProfile)
+        physics.startBout(
+            playerTier = pTier,
+            playerWeapon = pWeapon,
+            enemyTier = eTier,
+            enemyWeapon = eWeapon,
+            enemyProfile = eProfile,
+            playerLoadout = pLoadout,
+            enemyLoadout = eLoadout,
+        )
         outcomeRecordedForBout = false
+        lastBoutGoldReward = 0
         isPaused = false
-        _hudState.value = physics.snapshotHud(false, isTournamentMode, currentTierIndex, winStreak)
+        physics.cheats = _cheats.value
+        _hudState.value = physics.snapshotHud(false, isTournamentMode, currentTierIndex, winStreak, 0)
     }
 
     fun nextChallenger() {
@@ -129,20 +154,137 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val currentPlayerIdx = _progress.value.selectedPlayerTier.tierNumber - 1
         if (unlockedTierIdx > currentPlayerIdx && nextLevel <= ArmorTier.entries.size) {
             val upgradedPlayerTier = ArmorTier.entries[unlockedTierIdx]
-            _progress.update { it.copy(selectedPlayerTier = upgradedPlayerTier) }
+            val upgradedLoadout = ArmorLoadout.fromTier(upgradedPlayerTier)
+            _progress.update {
+                it.copy(
+                    selectedPlayerTier = upgradedPlayerTier,
+                    selectedHelmet = upgradedLoadout.helmet,
+                    selectedChestplate = upgradedLoadout.chestplate,
+                    selectedLeggings = upgradedLoadout.leggings,
+                    selectedFootings = upgradedLoadout.footings,
+                )
+            }
             viewModelScope.launch { progressStore.setSelectedPlayerTier(upgradedPlayerTier) }
         }
         startTournamentBout(nextLevel)
     }
 
     fun selectWeapon(weapon: WeaponType) {
+        if (!_progress.value.isWeaponOwned(weapon)) return
         _progress.update { it.copy(selectedWeapon = weapon) }
         viewModelScope.launch { progressStore.setSelectedWeapon(weapon) }
     }
 
+    fun buyWeapon(weapon: WeaponType): Boolean {
+        val state = _progress.value
+        if (state.isWeaponOwned(weapon)) {
+            selectWeapon(weapon)
+            return true
+        }
+        if (state.gold < weapon.priceGold) return false
+        _progress.update {
+            it.copy(
+                gold = it.gold - weapon.priceGold,
+                ownedWeapons = it.ownedWeapons + weapon.name,
+                selectedWeapon = weapon,
+            )
+        }
+        audioEngine.play(CombatSound.CoinPurse)
+        viewModelScope.launch { progressStore.purchaseWeapon(weapon) }
+        return true
+    }
+
+    // ---- Password-protected Cheat Ledger (password: Kyuubi123) ----
+
+    fun tryUnlockCheats(password: String): Boolean {
+        return if (password == CheatState.PASSWORD) {
+            _cheats.update { it.copy(unlocked = true) }
+            audioEngine.play(CombatSound.GripShift)
+            true
+        } else {
+            false
+        }
+    }
+
+    fun lockCheats() {
+        _cheats.value = CheatState()
+        physics.cheats = CheatState()
+    }
+
+    fun toggleCheat(transform: (CheatState) -> CheatState) {
+        if (!_cheats.value.unlocked) return
+        val next = transform(_cheats.value)
+        _cheats.value = next
+        physics.cheats = next
+        _hudState.update { it.copy(cheatsActive = next.anyCombatActive) }
+    }
+
+    fun grantCheatGold(amount: Int = 5000) {
+        if (!_cheats.value.unlocked) return
+        _progress.update { it.copy(gold = (it.gold + amount).coerceIn(0, 999_999)) }
+        audioEngine.play(CombatSound.CoinPurse)
+        viewModelScope.launch { progressStore.addGold(amount) }
+    }
+
+    fun cheatUnlockAllWeapons() {
+        if (!_cheats.value.unlocked) return
+        _progress.update { it.copy(ownedWeapons = WeaponType.entries.map { w -> w.name }.toSet()) }
+        audioEngine.play(CombatSound.SteelClashHigh)
+        viewModelScope.launch { progressStore.unlockAllWeapons() }
+    }
+
+    fun cheatSkipLevels(delta: Int = 5) {
+        if (!_cheats.value.unlocked) return
+        _progress.update {
+            val next = (it.highestLevelReached + delta).coerceAtLeast(1)
+            it.copy(
+                highestLevelReached = next,
+                bestLevelCleared = max(it.bestLevelCleared, next - 1),
+                highestUnlockedTier = max(it.highestUnlockedTier, (next - 1).coerceIn(0, ArmorTier.entries.lastIndex)),
+            )
+        }
+        viewModelScope.launch { progressStore.skipLevels(delta) }
+    }
+
+    fun cheatSlayEnemyNow() {
+        if (!_cheats.value.unlocked || _screen.value != ScreenRoute.ARENA) return
+        physics.forceKillEnemy()
+        isPaused = false
+        _hudState.value = physics.snapshotHud(false, isTournamentMode, currentTierIndex, winStreak, lastBoutGoldReward)
+    }
+
     fun selectPlayerTier(tier: ArmorTier) {
-        _progress.update { it.copy(selectedPlayerTier = tier) }
+        val loadout = ArmorLoadout.fromTier(tier)
+        _progress.update {
+            it.copy(
+                selectedPlayerTier = tier,
+                selectedHelmet = loadout.helmet,
+                selectedChestplate = loadout.chestplate,
+                selectedLeggings = loadout.leggings,
+                selectedFootings = loadout.footings,
+            )
+        }
         viewModelScope.launch { progressStore.setSelectedPlayerTier(tier) }
+    }
+
+    fun selectHelmet(piece: HelmetPiece) {
+        _progress.update { it.copy(selectedHelmet = piece) }
+        viewModelScope.launch { progressStore.setSelectedHelmet(piece) }
+    }
+
+    fun selectChestplate(piece: ChestplatePiece) {
+        _progress.update { it.copy(selectedChestplate = piece) }
+        viewModelScope.launch { progressStore.setSelectedChestplate(piece) }
+    }
+
+    fun selectLeggings(piece: LeggingsPiece) {
+        _progress.update { it.copy(selectedLeggings = piece) }
+        viewModelScope.launch { progressStore.setSelectedLeggings(piece) }
+    }
+
+    fun selectFootings(piece: FootingsPiece) {
+        _progress.update { it.copy(selectedFootings = piece) }
+        viewModelScope.launch { progressStore.setSelectedFootings(piece) }
     }
 
     fun toggleMute() {
@@ -164,7 +306,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         physics.statusBanner = "YIELDED"
         winStreak = 0
         outcomeRecordedForBout = true
-        _hudState.value = physics.snapshotHud(false, isTournamentMode, currentTierIndex, winStreak)
+        _hudState.value = physics.snapshotHud(false, isTournamentMode, currentTierIndex, winStreak, lastBoutGoldReward)
     }
 
     // ---- Player live input hooks ----
@@ -325,11 +467,18 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             when (physics.outcome) {
                 BoutOutcome.VICTORY -> {
                     winStreak++
+                    val bossBonus = if (physics.enemy.isBoss) 150 else 0
+                    val streakBonus = (winStreak * 12).coerceAtMost(120)
+                    val goldEarned = 55 + currentLevel * 22 + physics.gapCrits * 15 + bossBonus + streakBonus
+                    lastBoutGoldReward = goldEarned
+                    _progress.update { it.copy(gold = it.gold + goldEarned) }
+                    audioEngine.play(CombatSound.CoinPurse)
                     viewModelScope.launch {
                         progressStore.recordVictory(
                             levelCleared = currentLevel,
                             streak = winStreak,
                             gapCritsEarned = physics.gapCrits,
+                            goldEarned = goldEarned,
                         )
                     }
                 }
@@ -340,7 +489,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        _hudState.value = physics.snapshotHud(isPaused, isTournamentMode, currentTierIndex, winStreak)
+        _hudState.value = physics.snapshotHud(isPaused, isTournamentMode, currentTierIndex, winStreak, lastBoutGoldReward)
         _frameCounter.value = _frameCounter.value + 1L
     }
 

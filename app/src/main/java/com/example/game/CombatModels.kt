@@ -260,7 +260,8 @@ object NodeIdx {
     const val L_FOOT = 9
     const val R_KNEE = 10
     const val R_FOOT = 11
-    const val COUNT = 12
+    const val R_SHOULDER = 12
+    const val COUNT = 13
 }
 
 data class DroppedWeapon(
@@ -274,18 +275,76 @@ data class DroppedWeapon(
     val isPlayer: Boolean,
 )
 
+enum class BloodDecalKind {
+    POOL,
+    STREAK,
+    SPLATTER,
+    FENCE_SPLAT,
+    SMEAR,
+}
+
 data class BloodDecal(
     val x: Float,
-    val radiusX: Float,
-    val radiusY: Float,
+    var radiusX: Float,
+    var radiusY: Float,
     val alpha: Float,
     val isMud: Boolean = false,
+    val depthZ: Float = 0f,
+    val kind: BloodDecalKind = BloodDecalKind.POOL,
+    val dirX: Float = 1f,
+    val seed: Int = 0,
+    val maxRadiusX: Float = radiusX,
+    val fenceY: Float = 0.55f,
+)
+
+enum class WoundKind {
+    SLASH,
+    STAB,
+    CRUSH,
+}
+
+data class BodyWound(
+    val zone: HitZone,
+    val localX: Float,
+    val localY: Float,
+    val angle: Float,
+    val size: Float,
+    val kind: WoundKind,
+)
+
+data class SeveredPart(
+    var x: Float,
+    var y: Float,
+    var vx: Float,
+    var vy: Float,
+    var angle: Float,
+    var angVel: Float,
+    val helmet: HelmetPiece,
+    val metalTintHex: Long,
+    val isHeadWithHelm: Boolean,
+    val isPlayer: Boolean,
+    val isBoss: Boolean,
+    val facing: Float,
+    var bounceCount: Int = 0,
+    var bloodTrailTimer: Float = 0f,
+)
+
+data class ScreenBloodDrop(
+    val xFrac: Float,
+    var yFrac: Float,
+    val radius: Float,
+    var alpha: Float,
+    val slideSpeed: Float,
+    val seed: Int,
 )
 
 enum class ParticleKind {
     SPARK,
     BLOOD,
+    BLOOD_MIST,
+    ARTERIAL_DROP,
     FLESH_CHUNK,
+    BONE_SHARD,
     DUST,
     WOOD,
     SHOCK_RING,
@@ -329,14 +388,18 @@ class Fighter(
     startX: Float,
     facingDir: Float,
     val enemyProfile: EnemyProfile? = null,
+    val customArmorLoadout: ArmorLoadout? = null,
 ) {
+    val armorLoadout: ArmorLoadout = customArmorLoadout
+        ?: enemyProfile?.armorLoadout
+        ?: ArmorLoadout.fromTier(tier)
     val displayName: String get() = enemyProfile?.name ?: tier.opponentName
     val rankTitle: String get() = enemyProfile?.rankTitle ?: tier.title
-    val tunicColorHex: Long get() = enemyProfile?.tunicColorHex ?: tier.tunicColorHex
-    val metalTintHex: Long get() = enemyProfile?.metalTintHex ?: tier.metalTintHex
+    val tunicColorHex: Long get() = enemyProfile?.tunicColorHex ?: armorLoadout.chestplate.tunicColorHex
+    val metalTintHex: Long get() = enemyProfile?.metalTintHex ?: armorLoadout.chestplate.metalTintHex
     val hpScale: Float get() = enemyProfile?.hpScale ?: 1f
     val damageScale: Float get() = enemyProfile?.damageScale ?: 1f
-    val poiseScale: Float get() = enemyProfile?.poiseScale ?: 1f
+    val poiseScale: Float get() = (enemyProfile?.poiseScale ?: 1f) + armorLoadout.poiseBonus
     val aiAggression: Float get() = enemyProfile?.aiAggression ?: tier.aiAggression
     val aiDefense: Float get() = enemyProfile?.aiDefense ?: tier.aiDefense
     val aiHalfSwordSkill: Float get() = enemyProfile?.aiHalfSwordSkill ?: tier.aiHalfSwordSkill
@@ -346,7 +409,7 @@ class Fighter(
 
     fun armorFor(zone: HitZone): Float {
         val bonus = enemyProfile?.armorBonus ?: 0f
-        return (tier.protectionFor(zone) + bonus).coerceIn(0f, 0.92f)
+        return (armorLoadout.protectionFor(zone) + bonus).coerceIn(0f, 0.94f)
     }
 
     var x: Float = startX
@@ -406,19 +469,48 @@ class Fighter(
     var isFallen: Boolean = false
     var isDead: Boolean = false
     var isYielded: Boolean = false
+    var isDecapitated: Boolean = false
+    var helmPoppedOff: Boolean = false
     var fallTimer: Float = 0f
+    var deathTwitchTimer: Float = 0f
+    var arterialSpurtTimer: Float = 0f
+    var arterialSpurtPhase: Float = 0f
+    var lastHitZone: HitZone = HitZone.TORSO
+    var lastHitDirX: Float = 1f
     var standUpProgress: Float = 0f
     var lastStandUpTapAge: Float = 99f
+    var groanCooldown: Float = 0f
+    var sufferGroanTimer: Float = 1.4f
     var bloodCoat: Float = 0f
     var hasDroppedWeapon: Boolean = false
-    var ragdollNodes: Array<RagdollNode> = Array(NodeIdx.COUNT) { RagdollNode(startX, 1.0f, startX, 1.0f) }
+    val wounds: MutableList<BodyWound> = mutableListOf()
+
+    // Living micro-recoil offsets per region so standing hits visibly snap the struck body part
+    var recoilHeadX: Float = 0f
+    var recoilHeadY: Float = 0f
+    var recoilTorsoX: Float = 0f
+    var recoilArmX: Float = 0f
+    var recoilLegX: Float = 0f
+    var voicePitch: Float = if (isPlayer) 1.0f else 0.92f
+
+    var ragdollNodes: Array<RagdollNode> = Array(NodeIdx.COUNT) { idx ->
+        val r = when (idx) {
+            NodeIdx.HEAD -> 0.11f
+            NodeIdx.PELVIS, NodeIdx.CHEST -> 0.09f
+            NodeIdx.L_SHOULDER, NodeIdx.R_SHOULDER -> 0.065f
+            else -> 0.055f
+        }
+        RagdollNode(startX, 1.0f, startX, 1.0f, radius = r)
+    }
     val ragdollSticks: List<RagdollStick> = listOf(
         RagdollStick(NodeIdx.PELVIS, NodeIdx.CHEST, 0.44f),
         RagdollStick(NodeIdx.CHEST, NodeIdx.HEAD, 0.30f),
-        RagdollStick(NodeIdx.CHEST, NodeIdx.L_SHOULDER, 0.14f),
+        RagdollStick(NodeIdx.CHEST, NodeIdx.L_SHOULDER, 0.13f),
+        RagdollStick(NodeIdx.CHEST, NodeIdx.R_SHOULDER, 0.13f),
+        RagdollStick(NodeIdx.L_SHOULDER, NodeIdx.R_SHOULDER, 0.22f),
         RagdollStick(NodeIdx.L_SHOULDER, NodeIdx.L_ELBOW, 0.28f),
         RagdollStick(NodeIdx.L_ELBOW, NodeIdx.L_HAND, 0.27f),
-        RagdollStick(NodeIdx.CHEST, NodeIdx.R_ELBOW, 0.30f),
+        RagdollStick(NodeIdx.R_SHOULDER, NodeIdx.R_ELBOW, 0.28f),
         RagdollStick(NodeIdx.R_ELBOW, NodeIdx.R_HAND, 0.27f),
         RagdollStick(NodeIdx.PELVIS, NodeIdx.L_KNEE, 0.42f),
         RagdollStick(NodeIdx.L_KNEE, NodeIdx.L_FOOT, 0.42f),
@@ -467,9 +559,36 @@ sealed interface CombatSound {
     data object FleshCut : CombatSound
     data object KickThud : CombatSound
     data object BodyFall : CombatSound
+    data object ArmorClankHeavy : CombatSound
     data object CrowdCheer : CombatSound
     data object Whoosh : CombatSound
     data object GripShift : CombatSound
+    data object PainGroanLight : CombatSound
+    data object PainGroanHeavy : CombatSound
+    data object PainGroanHelm : CombatSound
+    data object DeathRattle : CombatSound
+    data object EffortGrunt : CombatSound
+    data object FleshGurgle : CombatSound
+    data object BoneBreak : CombatSound
+    data object CoinPurse : CombatSound
+}
+
+@Immutable
+data class CheatState(
+    val unlocked: Boolean = false,
+    val godMode: Boolean = false,
+    val oneHitKill: Boolean = false,
+    val infiniteStamina: Boolean = false,
+    val ironBalance: Boolean = false,
+    val instantBehead: Boolean = false,
+    val superGore: Boolean = false,
+) {
+    val anyCombatActive: Boolean
+        get() = godMode || oneHitKill || infiniteStamina || ironBalance || instantBehead || superGore
+
+    companion object {
+        const val PASSWORD = "Kyuubi123"
+    }
 }
 
 @Immutable
@@ -509,6 +628,8 @@ data class CombatHudState(
     val kickReady: Boolean = true,
     val lastHitZone: HitZone? = null,
     val lastHitTime: Float = 0f,
+    val goldReward: Int = 0,
+    val cheatsActive: Boolean = false,
 )
 
 @Immutable
@@ -519,7 +640,24 @@ data class ProgressState(
     val bestStreak: Int = 0,
     val totalVictories: Int = 0,
     val totalGapCrits: Int = 0,
+    val gold: Int = 120,
+    val ownedWeapons: Set<String> = setOf(WeaponType.LONGSWORD.name),
     val selectedWeapon: WeaponType = WeaponType.LONGSWORD,
     val selectedPlayerTier: ArmorTier = ArmorTier.PEASANT,
+    val selectedHelmet: HelmetPiece = HelmetPiece.BARE_COIF,
+    val selectedChestplate: ChestplatePiece = ChestplatePiece.LINEN_SHIRT,
+    val selectedLeggings: LeggingsPiece = LeggingsPiece.WOOL_HOSE,
+    val selectedFootings: FootingsPiece = FootingsPiece.WRAPPED_BOOTS,
     val muted: Boolean = false,
-)
+) {
+    fun isWeaponOwned(weapon: WeaponType): Boolean =
+        weapon == WeaponType.LONGSWORD || ownedWeapons.contains(weapon.name)
+
+    val armorLoadout: ArmorLoadout
+        get() = ArmorLoadout(
+            helmet = selectedHelmet,
+            chestplate = selectedChestplate,
+            leggings = selectedLeggings,
+            footings = selectedFootings,
+        )
+}

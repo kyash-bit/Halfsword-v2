@@ -12,6 +12,7 @@ data class EnemyProfile(
     val rankTitle: String,
     val baseTier: ArmorTier,
     val weapon: WeaponType,
+    val armorLoadout: ArmorLoadout,
     val tunicColorHex: Long,
     val metalTintHex: Long,
     val armorBonus: Float,
@@ -27,7 +28,7 @@ data class EnemyProfile(
 
 /**
  * Deterministic generator producing handcrafted opponents for Levels 1–8 and
- * infinite scaling medieval champions for Levels 9+.
+ * infinite scaling medieval champions for Levels 9+. Every level increases difficulty.
  */
 object EnemyGenerator {
     private val titles = arrayOf(
@@ -104,44 +105,79 @@ object EnemyGenerator {
         WeaponType.SCHIAVONA,
     )
 
+    private fun pickMixedLoadout(level: Int, isBoss: Boolean, rng: Random): ArmorLoadout {
+        val helms = HelmetPiece.entries
+        val chests = ChestplatePiece.entries
+        val legs = LeggingsPiece.entries
+        val feet = FootingsPiece.entries
+
+        // Floor index climbs with level so higher-level enemies wear heavier, deadlier armor
+        val progress = ((level - 1) / 3.0f).toInt()
+        val helmMin = (if (isBoss) helms.lastIndex - 3 else (progress + 4).coerceAtMost(helms.lastIndex - 4)).coerceIn(0, helms.lastIndex)
+        val chestMin = (if (isBoss) chests.lastIndex - 3 else (progress + 3).coerceAtMost(chests.lastIndex - 4)).coerceIn(0, chests.lastIndex)
+        val legMin = (if (isBoss) legs.lastIndex - 3 else (progress + 3).coerceAtMost(legs.lastIndex - 4)).coerceIn(0, legs.lastIndex)
+        val footMin = (if (isBoss) feet.lastIndex - 3 else (progress + 3).coerceAtMost(feet.lastIndex - 4)).coerceIn(0, feet.lastIndex)
+
+        return ArmorLoadout(
+            helmet = helms[rng.nextInt(helmMin, helms.size)],
+            chestplate = chests[rng.nextInt(chestMin, chests.size)],
+            leggings = legs[rng.nextInt(legMin, legs.size)],
+            footings = feet[rng.nextInt(footMin, feet.size)],
+        )
+    }
+
     fun forLevel(level: Int): EnemyProfile {
         val safeLevel = level.coerceAtLeast(1)
         val curatedCount = ArmorTier.entries.size
 
-        // Curated handcrafted ladder for levels 1..8
+        // Monotonic per-level difficulty curve starting directly at Level 1
+        val lvlStep = safeLevel - 1
+        val isBoss = if (safeLevel <= curatedCount) safeLevel == curatedCount else safeLevel % 5 == 0
+
         if (safeLevel <= curatedCount) {
-            val tier = ArmorTier.entries[safeLevel - 1]
+            val tier = ArmorTier.entries[lvlStep]
+            val loadout = ArmorLoadout.fromTier(tier)
+            val hpScale = 1.0f + lvlStep * 0.14f + if (isBoss) 0.28f else 0f
+            val damageScale = 1.0f + lvlStep * 0.065f + if (isBoss) 0.10f else 0f
+            val poiseScale = 1.0f + lvlStep * 0.06f + if (isBoss) 0.12f else 0f
+            val armorBonus = (lvlStep * 0.015f).coerceAtMost(0.12f)
+            val aiAggression = min(0.95f, tier.aiAggression + lvlStep * 0.018f)
+            val aiDefense = min(0.94f, tier.aiDefense + lvlStep * 0.020f)
+            val aiHalfSword = min(0.95f, tier.aiHalfSwordSkill + lvlStep * 0.015f)
+            val aiReaction = 0.96f + lvlStep * 0.045f
+
             return EnemyProfile(
                 level = safeLevel,
                 name = tier.opponentName,
                 rankTitle = tier.title,
                 baseTier = tier,
                 weapon = tier.defaultEnemyWeapon,
+                armorLoadout = loadout,
                 tunicColorHex = tier.tunicColorHex,
                 metalTintHex = tier.metalTintHex,
-                armorBonus = 0f,
-                hpScale = 1f,
-                damageScale = 1f,
-                poiseScale = 1f,
-                aiAggression = tier.aiAggression,
-                aiDefense = tier.aiDefense,
-                aiHalfSwordSkill = tier.aiHalfSwordSkill,
-                aiReactionScale = 1.0f + (safeLevel - 1) * 0.03f,
-                isBoss = safeLevel == curatedCount,
+                armorBonus = armorBonus,
+                hpScale = hpScale,
+                damageScale = damageScale,
+                poiseScale = poiseScale,
+                aiAggression = aiAggression,
+                aiDefense = aiDefense,
+                aiHalfSwordSkill = aiHalfSword,
+                aiReactionScale = aiReaction,
+                isBoss = isBoss,
             )
         }
 
-        // Endless procedural champions for levels 9+
+        // Endless procedural champions for levels 9+ — strictly harder every single level
         val rng = Random(safeLevel * 7919L + 0x4B1D3L)
-        val isBoss = safeLevel % 5 == 0
         val overflow = safeLevel - curatedCount
 
-        val baseTierIndex = when {
-            isBoss -> ArmorTier.entries.lastIndex
-            rng.nextFloat() < 0.25f -> (curatedCount - 3).coerceAtLeast(2) // Occasional agile veteran
-            else -> rng.nextInt((curatedCount - 4).coerceAtLeast(0), curatedCount)
+        val baseTierIndex = if (isBoss) {
+            ArmorTier.entries.lastIndex
+        } else {
+            rng.nextInt((curatedCount - 3).coerceAtLeast(0), curatedCount)
         }
         val baseTier = ArmorTier.entries[baseTierIndex]
+        val loadout = pickMixedLoadout(safeLevel, isBoss, rng)
 
         val name = if (isBoss) {
             val first = firstNames[rng.nextInt(firstNames.size)]
@@ -170,16 +206,16 @@ object EnemyGenerator {
         val tunic = heraldicTunics[rng.nextInt(heraldicTunics.size)]
         val metal = steelTints[rng.nextInt(steelTints.size)]
 
-        // Gentle, bounded escalation so high levels feel tougher without becoming unfair
-        val armorBonus = (overflow * 0.008f + if (isBoss) 0.04f else 0f).coerceAtMost(0.12f)
-        val hpScale = (1f + overflow * 0.055f + if (isBoss) 0.35f else 0f).coerceAtMost(3.4f)
-        val damageScale = (1f + overflow * 0.022f + if (isBoss) 0.14f else 0f).coerceAtMost(1.85f)
-        val poiseScale = (1f + overflow * 0.018f + if (isBoss) 0.18f else 0f).coerceAtMost(1.65f)
+        // Continuous monotonic per-level scaling (no flat early cap!)
+        val armorBonus = (0.10f + overflow * 0.006f + if (isBoss) 0.05f else 0f).coerceAtMost(0.30f)
+        val hpScale = 1.98f + overflow * 0.14f + if (isBoss) 0.55f else 0f
+        val damageScale = 1.46f + overflow * 0.055f + if (isBoss) 0.22f else 0f
+        val poiseScale = 1.42f + overflow * 0.045f + if (isBoss) 0.20f else 0f
 
-        val aiAggression = min(0.98f, 0.78f + overflow * 0.010f + if (isBoss) 0.08f else 0f)
-        val aiDefense = min(0.96f, 0.76f + overflow * 0.010f + if (isBoss) 0.07f else 0f)
-        val aiHalfSword = min(0.98f, 0.80f + overflow * 0.008f + if (isBoss) 0.06f else 0f)
-        val aiReaction = min(1.48f, 1.18f + overflow * 0.012f + if (isBoss) 0.08f else 0f)
+        val aiAggression = min(0.99f, 0.85f + overflow * 0.008f + if (isBoss) 0.06f else 0f)
+        val aiDefense = min(0.98f, 0.82f + overflow * 0.008f + if (isBoss) 0.06f else 0f)
+        val aiHalfSword = min(0.99f, 0.84f + overflow * 0.007f + if (isBoss) 0.05f else 0f)
+        val aiReaction = min(1.95f, 1.28f + overflow * 0.018f + if (isBoss) 0.10f else 0f)
 
         return EnemyProfile(
             level = safeLevel,
@@ -187,6 +223,7 @@ object EnemyGenerator {
             rankTitle = rankTitle,
             baseTier = baseTier,
             weapon = weapon,
+            armorLoadout = loadout,
             tunicColorHex = tunic,
             metalTintHex = metal,
             armorBonus = armorBonus,

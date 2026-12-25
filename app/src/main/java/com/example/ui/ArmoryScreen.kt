@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyColumn
@@ -28,6 +29,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Paid
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -50,8 +52,13 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.game.ArenaRenderer
+import com.example.game.ArmorRenderer
 import com.example.game.ArmorTier
+import com.example.game.ChestplatePiece
 import com.example.game.EnemyGenerator
+import com.example.game.FootingsPiece
+import com.example.game.HelmetPiece
+import com.example.game.LeggingsPiece
 import com.example.game.ProgressState
 import com.example.game.WeaponCategory
 import com.example.game.WeaponType
@@ -82,11 +89,24 @@ private enum class WeaponFilter(val label: String) {
     AP("ARMOR-PEN"),
 }
 
+private enum class ArmorSubTab(val label: String) {
+    HELMETS("HELMETS"),
+    CHEST("CHEST"),
+    LEGGINGS("LEGGINGS"),
+    FOOTINGS("FOOTINGS"),
+    SETS("FULL SETS"),
+}
+
 @Composable
 fun ArmoryScreen(
     progress: ProgressState,
     onSelectWeapon: (WeaponType) -> Unit,
+    onBuyWeapon: (WeaponType) -> Boolean,
     onSelectPlayerTier: (ArmorTier) -> Unit,
+    onSelectHelmet: (HelmetPiece) -> Unit,
+    onSelectChestplate: (ChestplatePiece) -> Unit,
+    onSelectLeggings: (LeggingsPiece) -> Unit,
+    onSelectFootings: (FootingsPiece) -> Unit,
     onStartTournament: () -> Unit,
     onStartLevel: (Int) -> Unit,
     onStartBout: (ArmorTier) -> Unit,
@@ -96,6 +116,8 @@ fun ArmoryScreen(
 
     var activeTab by remember { mutableStateOf(ArmoryTab.WEAPONS) }
     var activeFilter by remember { mutableStateOf(WeaponFilter.ALL) }
+    var activeArmorTab by remember { mutableStateOf(ArmorSubTab.HELMETS) }
+    var previewWeapon by remember(progress.selectedWeapon) { mutableStateOf(progress.selectedWeapon) }
     var inspectedLevel by remember(progress.highestLevelReached) {
         mutableStateOf(progress.highestLevelReached)
     }
@@ -184,9 +206,11 @@ fun ArmoryScreen(
             ) {
                 ArmoryTab.entries.forEach { tab ->
                     val selected = tab == activeTab
+                    val totalArmorPieces = HelmetPiece.entries.size + ChestplatePiece.entries.size +
+                        LeggingsPiece.entries.size + FootingsPiece.entries.size
                     val countSuffix = when (tab) {
                         ArmoryTab.WEAPONS -> " (${WeaponType.entries.size})"
-                        ArmoryTab.ARMOR -> " (${ArmorTier.entries.size})"
+                        ArmoryTab.ARMOR -> " ($totalArmorPieces)"
                         ArmoryTab.ENDLESS -> " ∞"
                     }
                     Surface(
@@ -218,6 +242,31 @@ fun ArmoryScreen(
 
             Surface(
                 shape = RoundedCornerShape(4.dp),
+                color = IronObsidian.copy(alpha = 0.90f),
+                border = BorderStroke(1.dp, ForgedGold.copy(alpha = 0.8f)),
+                modifier = Modifier.testTag("armory_gold_badge"),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Paid,
+                        contentDescription = "Gold",
+                        tint = ForgedGold,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Text(
+                        text = "${progress.gold} G",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = ForgedGold,
+                    )
+                }
+            }
+
+            Surface(
+                shape = RoundedCornerShape(4.dp),
                 color = IronObsidian.copy(alpha = 0.85f),
                 border = BorderStroke(1.dp, ForgedGold.copy(alpha = 0.45f)),
             ) {
@@ -240,32 +289,62 @@ fun ArmoryScreen(
             // LEFT PANE: Live Inspection Showcase
             val isWeaponTab = activeTab == ArmoryTab.WEAPONS
             val isEndlessTab = activeTab == ArmoryTab.ENDLESS
+            val previewWeaponOwned = progress.isWeaponOwned(previewWeapon)
+            val canAffordPreview = progress.gold >= previewWeapon.priceGold
+            val showBuyAction = isWeaponTab && !previewWeaponOwned
             ShowcasePanel(
                 renderer = renderer,
                 frameTimeSec = frameTimeSec,
                 showFighter = !isWeaponTab,
                 previewTier = if (isEndlessTab) inspectedProfile.baseTier else progress.selectedPlayerTier,
-                previewWeapon = if (isEndlessTab) inspectedProfile.weapon else progress.selectedWeapon,
+                previewWeapon = when {
+                    isEndlessTab -> inspectedProfile.weapon
+                    isWeaponTab -> previewWeapon
+                    else -> progress.selectedWeapon
+                },
                 previewEnemy = if (isEndlessTab) inspectedProfile else null,
+                previewLoadout = if (isEndlessTab) inspectedProfile.armorLoadout else progress.armorLoadout,
                 title = when (activeTab) {
-                    ArmoryTab.WEAPONS -> progress.selectedWeapon.displayName
-                    ArmoryTab.ARMOR -> "TIER ${progress.selectedPlayerTier.tierNumber} • ${progress.selectedPlayerTier.title}"
+                    ArmoryTab.WEAPONS -> previewWeapon.displayName
+                    ArmoryTab.ARMOR -> when (activeArmorTab) {
+                        ArmorSubTab.HELMETS -> progress.selectedHelmet.displayName
+                        ArmorSubTab.CHEST -> progress.selectedChestplate.displayName
+                        ArmorSubTab.LEGGINGS -> progress.selectedLeggings.displayName
+                        ArmorSubTab.FOOTINGS -> progress.selectedFootings.displayName
+                        ArmorSubTab.SETS -> "TIER ${progress.selectedPlayerTier.tierNumber} • ${progress.selectedPlayerTier.title}"
+                    }
                     ArmoryTab.ENDLESS -> inspectedProfile.name
                 },
                 subtitle = when (activeTab) {
-                    ArmoryTab.WEAPONS -> progress.selectedWeapon.shortDesc
-                    ArmoryTab.ARMOR -> progress.selectedPlayerTier.armorDesc
+                    ArmoryTab.WEAPONS -> if (previewWeaponOwned) {
+                        previewWeapon.shortDesc
+                    } else {
+                        "LOCKED • ${previewWeapon.priceGold} G  •  ${previewWeapon.shortDesc}"
+                    }
+                    ArmoryTab.ARMOR -> "${progress.selectedHelmet.displayName} • ${progress.selectedChestplate.displayName} • ${progress.selectedFootings.displayName}"
                     ArmoryTab.ENDLESS -> "LVL ${inspectedProfile.level} • ${inspectedProfile.rankTitle} • ${inspectedProfile.weapon.displayName}"
                 },
-                ctaLabel = if (isEndlessTab) {
-                    "FIGHT LVL ${inspectedProfile.level}"
-                } else {
-                    "FIGHT LVL ${progress.highestLevelReached}"
+                ctaLabel = when {
+                    showBuyAction && canAffordPreview -> "BUY • ${previewWeapon.priceGold} G"
+                    showBuyAction -> "NEED ${previewWeapon.priceGold} G"
+                    isEndlessTab -> "FIGHT LVL ${inspectedProfile.level}"
+                    else -> "FIGHT LVL ${progress.highestLevelReached}"
                 },
-                ctaTag = "armory_fight_button",
+                ctaTag = if (showBuyAction) "armory_buy_weapon_button" else "armory_fight_button",
+                ctaEnabled = if (showBuyAction) canAffordPreview else true,
+                ctaContainerColor = if (showBuyAction) ForgedGold else Oxblood,
                 onCtaClick = {
-                    if (isEndlessTab) onStartLevel(inspectedProfile.level) else onStartTournament()
+                    when {
+                        showBuyAction -> {
+                            onBuyWeapon(previewWeapon)
+                        }
+                        isEndlessTab -> onStartLevel(inspectedProfile.level)
+                        else -> onStartTournament()
+                    }
                 },
+                secondaryCtaLabel = if (showBuyAction) "FIGHT LVL ${progress.highestLevelReached}" else null,
+                secondaryCtaTag = "armory_fight_button",
+                onSecondaryCtaClick = if (showBuyAction) onStartTournament else null,
                 modifier = Modifier
                     .weight(0.42f)
                     .fillMaxHeight(),
@@ -324,19 +403,67 @@ fun ArmoryScreen(
                             contentPadding = PaddingValues(bottom = 4.dp),
                         ) {
                             items(filteredWeapons, key = { it.name }) { weapon ->
+                                val owned = progress.isWeaponOwned(weapon)
                                 WeaponGridCard(
                                     renderer = renderer,
                                     weapon = weapon,
                                     isSelected = weapon == progress.selectedWeapon,
+                                    isPreviewed = weapon == previewWeapon,
+                                    isOwned = owned,
+                                    canAfford = progress.gold >= weapon.priceGold,
                                     tunicColorHex = progress.selectedPlayerTier.tunicColorHex,
                                     metalTintHex = progress.selectedPlayerTier.metalTintHex,
-                                    onClick = { onSelectWeapon(weapon) },
+                                    onClick = {
+                                        previewWeapon = weapon
+                                        if (owned) {
+                                            onSelectWeapon(weapon)
+                                        }
+                                    },
                                 )
                             }
                         }
                     }
 
                     ArmoryTab.ARMOR -> {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            ArmorSubTab.entries.forEach { sub ->
+                                val active = sub == activeArmorTab
+                                val subCount = when (sub) {
+                                    ArmorSubTab.HELMETS -> HelmetPiece.entries.size
+                                    ArmorSubTab.CHEST -> ChestplatePiece.entries.size
+                                    ArmorSubTab.LEGGINGS -> LeggingsPiece.entries.size
+                                    ArmorSubTab.FOOTINGS -> FootingsPiece.entries.size
+                                    ArmorSubTab.SETS -> ArmorTier.entries.size
+                                }
+                                Surface(
+                                    onClick = { activeArmorTab = sub },
+                                    shape = RoundedCornerShape(4.dp),
+                                    color = if (active) ForgedGold.copy(alpha = 0.22f) else IronCharcoal,
+                                    border = BorderStroke(1.dp, if (active) ForgedGold else IronBorder),
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .testTag("armor_subtab_${sub.name.lowercase()}"),
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier.padding(horizontal = 12.dp),
+                                    ) {
+                                        Text(
+                                            text = "${sub.label} ($subCount)",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = if (active) ForgedGold else ParchmentMuted,
+                                            maxLines = 1,
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
                         LazyVerticalGrid(
                             columns = GridCells.Fixed(2),
                             modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -344,16 +471,65 @@ fun ArmoryScreen(
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                             contentPadding = PaddingValues(bottom = 4.dp),
                         ) {
-                            items(ArmorTier.entries, key = { it.name }) { tier ->
-                                val unlocked = (tier.tierNumber - 1) <= progress.highestUnlockedTier
-                                val isSelected = tier == progress.selectedPlayerTier
-                                ArmorGridCard(
-                                    tier = tier,
-                                    isUnlocked = unlocked,
-                                    isSelected = isSelected,
-                                    onSelect = { if (unlocked) onSelectPlayerTier(tier) },
-                                    onDuel = { onStartBout(tier) },
-                                )
+                            when (activeArmorTab) {
+                                ArmorSubTab.HELMETS -> items(HelmetPiece.entries, key = { it.name }) { piece ->
+                                    ArmorPieceCard(
+                                        name = piece.displayName,
+                                        desc = piece.shortDesc,
+                                        armorValue = piece.headArmor,
+                                        weight = piece.weight,
+                                        isSelected = piece == progress.selectedHelmet,
+                                        tag = "helmet_card_${piece.name.lowercase()}",
+                                        onClick = { onSelectHelmet(piece) },
+                                        drawIcon = { with(ArmorRenderer) { drawHelmetIcon(piece) } },
+                                    )
+                                }
+                                ArmorSubTab.CHEST -> items(ChestplatePiece.entries, key = { it.name }) { piece ->
+                                    ArmorPieceCard(
+                                        name = piece.displayName,
+                                        desc = piece.shortDesc,
+                                        armorValue = piece.torsoArmor,
+                                        weight = piece.weight,
+                                        isSelected = piece == progress.selectedChestplate,
+                                        tag = "chest_card_${piece.name.lowercase()}",
+                                        onClick = { onSelectChestplate(piece) },
+                                        drawIcon = { with(ArmorRenderer) { drawChestplateIcon(piece) } },
+                                    )
+                                }
+                                ArmorSubTab.LEGGINGS -> items(LeggingsPiece.entries, key = { it.name }) { piece ->
+                                    ArmorPieceCard(
+                                        name = piece.displayName,
+                                        desc = piece.shortDesc,
+                                        armorValue = piece.legsArmor,
+                                        weight = piece.weight,
+                                        isSelected = piece == progress.selectedLeggings,
+                                        tag = "leggings_card_${piece.name.lowercase()}",
+                                        onClick = { onSelectLeggings(piece) },
+                                        drawIcon = { with(ArmorRenderer) { drawLeggingsIcon(piece) } },
+                                    )
+                                }
+                                ArmorSubTab.FOOTINGS -> items(FootingsPiece.entries, key = { it.name }) { piece ->
+                                    ArmorPieceCard(
+                                        name = piece.displayName,
+                                        desc = piece.shortDesc,
+                                        armorValue = piece.footArmor,
+                                        weight = piece.weight,
+                                        isSelected = piece == progress.selectedFootings,
+                                        tag = "footings_card_${piece.name.lowercase()}",
+                                        onClick = { onSelectFootings(piece) },
+                                        drawIcon = { with(ArmorRenderer) { drawFootingsIcon(piece) } },
+                                    )
+                                }
+                                ArmorSubTab.SETS -> items(ArmorTier.entries, key = { it.name }) { tier ->
+                                    val isSelected = tier == progress.selectedPlayerTier
+                                    ArmorGridCard(
+                                        tier = tier,
+                                        isUnlocked = true,
+                                        isSelected = isSelected,
+                                        onSelect = { onSelectPlayerTier(tier) },
+                                        onDuel = { onStartBout(tier) },
+                                    )
+                                }
                             }
                         }
                     }

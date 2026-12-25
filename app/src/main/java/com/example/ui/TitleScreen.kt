@@ -30,6 +30,9 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.Paid
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
@@ -65,6 +68,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.game.ArenaRenderer
+import com.example.game.CheatState
 import com.example.game.PhysicsEngine
 import com.example.game.ProgressState
 import com.example.ui.theme.ArterialCrimson
@@ -80,11 +84,19 @@ import com.example.ui.theme.ParchmentMuted
 @Composable
 fun TitleScreen(
     progress: ProgressState,
+    cheats: CheatState,
     onEnterLists: () -> Unit,
     onOpenArmory: () -> Unit,
     onToggleMute: () -> Unit,
+    onUnlockCheats: (String) -> Boolean,
+    onLockCheats: () -> Unit,
+    onToggleCheat: ((CheatState) -> CheatState) -> Unit,
+    onGrantGold: () -> Unit,
+    onUnlockAllWeapons: () -> Unit,
+    onSkipLevels: () -> Unit,
 ) {
     var revealed by remember { mutableStateOf(false) }
+    var showCheatsDialog by remember { mutableStateOf(false) }
     val demoEngine = remember { PhysicsEngine().apply { startDemoDuel() } }
     val demoRenderer = remember { ArenaRenderer() }
     var frameCount by remember { mutableLongStateOf(0L) }
@@ -200,6 +212,31 @@ fun TitleScreen(
                             modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
                         )
                     }
+
+                    Surface(
+                        shape = RoundedCornerShape(4.dp),
+                        color = IronObsidian.copy(alpha = 0.80f),
+                        border = BorderStroke(1.dp, ForgedGold.copy(alpha = 0.75f)),
+                        modifier = Modifier.testTag("title_gold_badge"),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Paid,
+                                contentDescription = "Gold coins",
+                                tint = ForgedGold,
+                                modifier = Modifier.size(13.dp),
+                            )
+                            Text(
+                                text = "${progress.gold} G",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ForgedGold,
+                            )
+                        }
+                    }
                 }
 
                 // Centered forged-gold title crest hovering above the arena horizon
@@ -268,23 +305,59 @@ fun TitleScreen(
                     }
                 }
 
-                // Right audio toggle
-                Surface(
-                    shape = CircleShape,
-                    color = IronObsidian.copy(alpha = 0.72f),
-                    border = BorderStroke(1.dp, IronBorder),
+                // Right utility controls: Cheats Ledger + Audio Toggle
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.align(Alignment.TopEnd),
                 ) {
-                    IconButton(
-                        onClick = onToggleMute,
-                        modifier = Modifier.testTag("title_audio_toggle"),
+                    Surface(
+                        onClick = { showCheatsDialog = true },
+                        shape = RoundedCornerShape(6.dp),
+                        color = if (cheats.anyCombatActive) Oxblood.copy(alpha = 0.88f) else IronObsidian.copy(alpha = 0.78f),
+                        border = BorderStroke(
+                            width = 1.dp,
+                            color = if (cheats.unlocked) ForgedGold else IronBorder,
+                        ),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("title_cheats_button"),
                     ) {
-                        Icon(
-                            imageVector = if (progress.muted) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
-                            contentDescription = stringResource(R.string.cd_audio_toggle),
-                            tint = if (progress.muted) ParchmentDim else ParchmentBright,
-                            modifier = Modifier.size(20.dp),
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp),
+                        ) {
+                            Icon(
+                                imageVector = if (cheats.unlocked) Icons.Default.LockOpen else Icons.Default.Lock,
+                                contentDescription = "Cheats",
+                                tint = if (cheats.unlocked) ForgedGold else ParchmentMuted,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = "CHEATS",
+                                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.2.sp),
+                                color = if (cheats.unlocked) ForgedGold else ParchmentBright,
+                            )
+                        }
+                    }
+
+                    Surface(
+                        shape = CircleShape,
+                        color = IronObsidian.copy(alpha = 0.72f),
+                        border = BorderStroke(1.dp, IronBorder),
+                    ) {
+                        IconButton(
+                            onClick = onToggleMute,
+                            modifier = Modifier.testTag("title_audio_toggle"),
+                        ) {
+                            Icon(
+                                imageVector = if (progress.muted) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
+                                contentDescription = stringResource(R.string.cd_audio_toggle),
+                                tint = if (progress.muted) ParchmentDim else ParchmentBright,
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
                     }
                 }
             }
@@ -398,6 +471,20 @@ fun TitleScreen(
                     )
                 }
             }
+        }
+
+        if (showCheatsDialog) {
+            CheatsDialog(
+                cheats = cheats,
+                inArena = false,
+                onUnlock = onUnlockCheats,
+                onLock = onLockCheats,
+                onToggleCheat = onToggleCheat,
+                onGrantGold = onGrantGold,
+                onUnlockAllWeapons = onUnlockAllWeapons,
+                onSkipLevels = onSkipLevels,
+                onDismiss = { showCheatsDialog = false },
+            )
         }
     }
 }

@@ -629,5 +629,30 @@ enum class WeaponType(
         canHalfSword = true, isTwoHandedStandard = true, hasShield = false, shieldRadius = 0f,
         bladeThickness = 0.072f, staminaCost = 0.11f, ratingReach = 4, ratingArmorPen = 5, ratingSpeed = 3,
         steelTintHex = 0xFFC2C9D2, accentHex = 0xFFC8A158, shaftTintHex = 0xFF6B4E32,
-    ),
+    );
+
+    /**
+     * Gold coin purchase price in the Armory. Only the starter Longsword is free (0g).
+     * Scaled by weapon damage, armor penetration, reach, shield bonus, and category prestige.
+     */
+    val priceGold: Int
+        get() {
+            if (this == LONGSWORD) return 0
+            val rawScore = (cutDamage * 1.15f + thrustDamage * 1.05f + bluntDamage * 1.15f) * 320f +
+                armorPen * 340f +
+                totalLength * 145f +
+                (if (hasShield) 170f else 0f) +
+                (if (isTwoHandedStandard) 65f else 0f) +
+                ratingArmorPen * 24f +
+                ratingReach * 18f
+            val catMult = when (category) {
+                WeaponCategory.DAGGERS -> 0.52f
+                WeaponCategory.BLUNT -> 0.90f
+                WeaponCategory.AXES -> 0.92f
+                WeaponCategory.SWORDS -> 1.02f
+                WeaponCategory.POLEARMS -> 1.12f
+            }
+            val rounded = (((rawScore * catMult) / 25f).toInt() * 25).coerceIn(75, 1350)
+            return rounded
+        }
 }

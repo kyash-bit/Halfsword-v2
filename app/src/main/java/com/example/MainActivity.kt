@@ -25,18 +25,31 @@ class MainActivity : ComponentActivity() {
                 val vm: GameViewModel = viewModel()
                 val screen by vm.screen.collectAsStateWithLifecycle()
                 val progress by vm.progress.collectAsStateWithLifecycle()
+                val cheats by vm.cheats.collectAsStateWithLifecycle()
 
                 when (screen) {
                     ScreenRoute.TITLE -> TitleScreen(
                         progress = progress,
+                        cheats = cheats,
                         onEnterLists = { vm.startTournamentBout() },
                         onOpenArmory = { vm.navigateTo(ScreenRoute.ARMORY) },
                         onToggleMute = { vm.toggleMute() },
+                        onUnlockCheats = { vm.tryUnlockCheats(it) },
+                        onLockCheats = { vm.lockCheats() },
+                        onToggleCheat = { vm.toggleCheat(it) },
+                        onGrantGold = { vm.grantCheatGold() },
+                        onUnlockAllWeapons = { vm.cheatUnlockAllWeapons() },
+                        onSkipLevels = { vm.cheatSkipLevels() },
                     )
                     ScreenRoute.ARMORY -> ArmoryScreen(
                         progress = progress,
                         onSelectWeapon = { vm.selectWeapon(it) },
+                        onBuyWeapon = { vm.buyWeapon(it) },
                         onSelectPlayerTier = { vm.selectPlayerTier(it) },
+                        onSelectHelmet = { vm.selectHelmet(it) },
+                        onSelectChestplate = { vm.selectChestplate(it) },
+                        onSelectLeggings = { vm.selectLeggings(it) },
+                        onSelectFootings = { vm.selectFootings(it) },
                         onStartTournament = { vm.startTournamentBout() },
                         onStartLevel = { level -> vm.startTournamentBout(level) },
                         onStartBout = { tier -> vm.startFreeBout(tier) },

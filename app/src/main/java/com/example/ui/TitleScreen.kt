@@ -101,17 +101,6 @@ fun TitleScreen(
     var frameCount by remember { mutableLongStateOf(0L) }
     var frameTimeSec by remember { mutableFloatStateOf(0f) }
 
-    val pulseTransition = rememberInfiniteTransition(label = "live_dot_pulse")
-    val dotAlpha by pulseTransition.animateFloat(
-        initialValue = 0.45f,
-        targetValue = 1.0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 700),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "live_dot_alpha",
-    )
-
     LaunchedEffect(Unit) {
         revealed = true
     }
@@ -175,28 +164,7 @@ fun TitleScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.align(Alignment.TopStart),
                 ) {
-                    Surface(
-                        shape = RoundedCornerShape(4.dp),
-                        color = IronObsidian.copy(alpha = 0.78f),
-                        border = BorderStroke(1.dp, ArterialCrimson.copy(alpha = 0.75f)),
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(7.dp)
-                                    .background(ArterialCrimson.copy(alpha = dotAlpha), CircleShape),
-                            )
-                            Text(
-                                text = "LIVE ARENA",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = ParchmentBright,
-                            )
-                        }
-                    }
+                    LiveArenaBadge(paused = showCheatsDialog)
 
                     Surface(
                         shape = RoundedCornerShape(4.dp),
@@ -485,6 +453,47 @@ fun TitleScreen(
                 onActivateCheat = onActivateCheat,
                 onClearAll = onClearAllCheats,
                 onDismiss = { showCheatsDialog = false },
+            )
+        }
+    }
+}
+
+@Composable
+private fun LiveArenaBadge(paused: Boolean) {
+    val dotAlpha = if (paused) {
+        0.7f
+    } else {
+        val pulseTransition = rememberInfiniteTransition(label = "live_dot_pulse")
+        pulseTransition.animateFloat(
+            initialValue = 0.45f,
+            targetValue = 1.0f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 700),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "live_dot_alpha",
+        ).value
+    }
+
+    Surface(
+        shape = RoundedCornerShape(4.dp),
+        color = IronObsidian.copy(alpha = 0.78f),
+        border = BorderStroke(1.dp, ArterialCrimson.copy(alpha = 0.75f)),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(7.dp)
+                    .background(ArterialCrimson.copy(alpha = dotAlpha), CircleShape),
+            )
+            Text(
+                text = "LIVE ARENA",
+                style = MaterialTheme.typography.labelSmall,
+                color = ParchmentBright,
             )
         }
     }

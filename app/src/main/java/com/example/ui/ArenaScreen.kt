@@ -126,8 +126,9 @@ fun ArenaScreen(
         }
     }
 
-    // Real-time 60fps simulation pump
-    LaunchedEffect(Unit) {
+    // Real-time 60fps simulation pump (paused while browsing Cheats so scrolling is effortless)
+    LaunchedEffect(showCheatsDialog) {
+        if (showCheatsDialog) return@LaunchedEffect
         var lastNanos = 0L
         while (true) {
             withFrameNanos { nanos ->

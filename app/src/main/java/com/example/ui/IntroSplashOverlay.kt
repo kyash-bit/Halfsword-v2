@@ -29,6 +29,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -60,6 +61,7 @@ import kotlin.math.roundToInt
 
 @Composable
 fun IntroSplashOverlay(
+    onBeginFadeOut: () -> Unit,
     onFinished: () -> Unit,
 ) {
     val containerAlpha = remember { Animatable(1f) }
@@ -70,25 +72,32 @@ fun IntroSplashOverlay(
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) {
+        // Wait for 2 rendered frames so Android window transition finishes before sliding begins
+        withFrameNanos { }
+        withFrameNanos { }
+        delay(220)
+
         // 1. Forged emblem appears in the center
-        logoAppear.animateTo(1f, tween(durationMillis = 320, easing = FastOutSlowInEasing))
+        logoAppear.animateTo(1f, tween(durationMillis = 360, easing = FastOutSlowInEasing))
+        delay(160)
 
         // 2. Simultaneously slide Logo to the LEFT & "made by Kyash" to the RIGHT
         val slideLogoJob = launch {
-            splitProgress.animateTo(1f, tween(durationMillis = 720, easing = FastOutSlowInEasing))
+            splitProgress.animateTo(1f, tween(durationMillis = 820, easing = FastOutSlowInEasing))
         }
         val textFadeJob = launch {
-            delay(120)
-            textAppear.animateTo(1f, tween(durationMillis = 560, easing = FastOutSlowInEasing))
+            delay(100)
+            textAppear.animateTo(1f, tween(durationMillis = 640, easing = FastOutSlowInEasing))
         }
         slideLogoJob.join()
         textFadeJob.join()
 
-        // 3. Subtle metallic shimmer hold
-        shimmer.animateTo(1f, tween(durationMillis = 760, easing = LinearEasing))
+        // 3. Shimmer showcase hold
+        shimmer.animateTo(1f, tween(durationMillis = 880, easing = LinearEasing))
 
-        // 4. Smoothly fade out to reveal the live main menu
-        containerAlpha.animateTo(0f, tween(durationMillis = 680, easing = FastOutSlowInEasing))
+        // 4. Mount main menu underneath & smoothly fade out splash
+        onBeginFadeOut()
+        containerAlpha.animateTo(0f, tween(durationMillis = 720, easing = FastOutSlowInEasing))
         onFinished()
     }
 
@@ -110,7 +119,8 @@ fun IntroSplashOverlay(
                 indication = null,
             ) {
                 scope.launch {
-                    containerAlpha.animateTo(0f, tween(durationMillis = 260))
+                    onBeginFadeOut()
+                    containerAlpha.animateTo(0f, tween(durationMillis = 280))
                     onFinished()
                 }
             }
@@ -129,24 +139,22 @@ fun IntroSplashOverlay(
             end = Offset(220f + shimmer.value * 240f, 120f),
         )
 
-        // Centered stage where logo glides left and "made by Kyash" glides right
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier.padding(horizontal = 24.dp),
         ) {
-            // Super cool "made by Kyash" sliding to the RIGHT
+            // Super cool "made by Kyash" sliding cleanly to the RIGHT
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
-                    .offset { IntOffset((split * 110.dp.toPx()).roundToInt(), 0) }
+                    .offset { IntOffset((split * 116.dp.toPx()).roundToInt(), 0) }
                     .alpha(textAppear.value)
                     .testTag("intro_splash_credit"),
             ) {
-                // Vertical crimson-gold forged divider bar
                 Box(
                     modifier = Modifier
                         .width(3.dp)
-                        .height(64.dp)
+                        .height(68.dp)
                         .background(
                             Brush.verticalGradient(
                                 colors = listOf(Color.Transparent, ForgedGold, ArterialCrimson, Color.Transparent),
@@ -159,7 +167,7 @@ fun IntroSplashOverlay(
                     Text(
                         text = "MADE BY",
                         style = MaterialTheme.typography.labelSmall.copy(
-                            letterSpacing = 4.2.sp,
+                            letterSpacing = 4.5.sp,
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             shadow = Shadow(
@@ -175,7 +183,7 @@ fun IntroSplashOverlay(
                         style = TextStyle(
                             fontFamily = CinzelFontFamily,
                             fontWeight = FontWeight.Bold,
-                            fontSize = 44.sp,
+                            fontSize = 46.sp,
                             letterSpacing = 3.5.sp,
                             brush = goldBrush,
                             shadow = Shadow(
@@ -209,17 +217,17 @@ fun IntroSplashOverlay(
                 }
             }
 
-            // Game Logo emblem sliding to the LEFT
+            // Game Logo emblem sliding cleanly to the LEFT
             Surface(
                 shape = CircleShape,
                 color = Oxblood,
                 border = BorderStroke(3.dp, ForgedGold),
                 shadowElevation = 16.dp,
                 modifier = Modifier
-                    .offset { IntOffset((-split * 124.dp.toPx()).roundToInt(), 0) }
+                    .offset { IntOffset((-split * 130.dp.toPx()).roundToInt(), 0) }
                     .scale(0.76f + 0.24f * logoAppear.value)
                     .alpha(logoAppear.value)
-                    .size(108.dp)
+                    .size(112.dp)
                     .testTag("intro_splash_logo"),
             ) {
                 Box(

@@ -29,6 +29,9 @@ object GoreRenderer {
     private val crimsonMid = Color(0xFF9E140E)
     private val arterialBright = Color(0xFFD92118)
     private val boneIvory = Color(0xFFEBE2CA)
+    private val tmpPath = Path()
+    private val splatterStroke = Stroke(width = 2.4f, join = StrokeJoin.Round)
+    private val shardStroke = Stroke(width = 3.2f, join = StrokeJoin.Round)
 
     fun DrawScope.drawFenceBloodSplatters(
         decals: List<BloodDecal>,
@@ -129,18 +132,18 @@ object GoreRenderer {
 
     private fun DrawScope.drawInkSplatterBlob(cx: Float, cy: Float, rx: Float, ry: Float, seed: Int, alpha: Float) {
         val points = 12
-        val path = Path()
+        tmpPath.reset()
         for (i in 0 until points) {
             val ang = (i.toFloat() / points) * (Math.PI.toFloat() * 2f)
             val wobble = 0.72f + (((seed * (i + 3) + i * 71) and 0xFF) / 255f) * 0.52f
             val px = cx + cos(ang) * rx * wobble
             val py = cy + sin(ang) * ry * wobble
-            if (i == 0) path.moveTo(px, py) else path.lineTo(px, py)
+            if (i == 0) tmpPath.moveTo(px, py) else tmpPath.lineTo(px, py)
         }
-        path.close()
+        tmpPath.close()
         // Outer dark coagulated ink border
-        drawPath(path, clotDark.copy(alpha = (alpha * 0.95f).coerceAtMost(0.98f)))
-        drawPath(path, inkColor.copy(alpha = (alpha * 0.72f).coerceAtMost(0.85f)), style = Stroke(width = 2.4f, join = StrokeJoin.Round))
+        drawPath(tmpPath, clotDark.copy(alpha = (alpha * 0.95f).coerceAtMost(0.98f)))
+        drawPath(tmpPath, inkColor.copy(alpha = (alpha * 0.72f).coerceAtMost(0.85f)), style = splatterStroke)
         // Rich venous blood body
         drawOval(
             color = crimsonMid.copy(alpha = (alpha * 0.92f).coerceAtMost(0.96f)),
@@ -386,14 +389,13 @@ object GoreRenderer {
                 val len = max(6.5f, p.size * ppu * 2.15f)
                 val thick = max(3.2f, p.size * ppu * 0.82f)
                 rotate(degrees = (p.vx * 45f + p.life * 420f), pivot = Offset(px, py)) {
-                    val shard = Path().apply {
-                        moveTo(px - len * 0.6f, py - thick * 0.4f)
-                        lineTo(px + len * 0.6f, py)
-                        lineTo(px - len * 0.4f, py + thick * 0.5f)
-                        close()
-                    }
-                    drawPath(shard, inkColor.copy(alpha = alpha * 0.92f), style = Stroke(width = 3.2f, join = StrokeJoin.Round))
-                    drawPath(shard, Color(p.colorHex).copy(alpha = alpha))
+                    tmpPath.reset()
+                    tmpPath.moveTo(px - len * 0.6f, py - thick * 0.4f)
+                    tmpPath.lineTo(px + len * 0.6f, py)
+                    tmpPath.lineTo(px - len * 0.4f, py + thick * 0.5f)
+                    tmpPath.close()
+                    drawPath(tmpPath, inkColor.copy(alpha = alpha * 0.92f), style = shardStroke)
+                    drawPath(tmpPath, Color(p.colorHex).copy(alpha = alpha))
                     // Bloody marrow end
                     drawCircle(crimsonMid.copy(alpha = alpha * 0.88f), thick * 0.42f, Offset(px - len * 0.42f, py))
                 }

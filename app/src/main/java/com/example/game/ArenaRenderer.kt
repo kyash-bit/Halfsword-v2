@@ -151,6 +151,10 @@ class ArenaRenderer {
         typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
     }
 
+    private val tmpPath = Path()
+    private val markerStroke = Stroke(width = 2.5f, join = StrokeJoin.Round)
+    private val bladeGuideStroke = Stroke(width = 2.5f)
+
     private val calloutStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
         typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
@@ -370,17 +374,16 @@ class ArenaRenderer {
             }
         }
 
-        // 12. Low-HP arterial edge vignette on player injury
+        // 13. Low-HP arterial edge vignette on player injury (fast 4-edge bars instead of per-frame RadialGradient)
         if (engine.player.hp < 0.42f || engine.player.bleedRate > 0.006f) {
             val pulse = 0.72f + sin(frameTimeSec * 5.2f) * 0.28f
             val intensity = ((0.45f - engine.player.hp).coerceAtLeast(0.08f) * 1.15f * pulse).coerceAtMost(0.55f)
-            drawRect(
-                brush = Brush.radialGradient(
-                    colors = listOf(Color.Transparent, Color(0xFF7E120E).copy(alpha = intensity)),
-                    center = Offset(w * 0.5f, h * 0.45f),
-                    radius = max(w, h) * 0.72f,
-                ),
-            )
+            val edgeCol = Color(0xFF7E120E).copy(alpha = intensity * 0.52f)
+            val rim = 16f
+            drawRect(edgeCol, Offset.Zero, Size(w, rim))
+            drawRect(edgeCol, Offset(0f, h - rim), Size(w, rim))
+            drawRect(edgeCol, Offset(0f, rim), Size(rim, (h - rim * 2f).coerceAtLeast(0f)))
+            drawRect(edgeCol, Offset(w - rim, rim), Size(rim, (h - rim * 2f).coerceAtLeast(0f)))
         }
     }
 
@@ -480,7 +483,16 @@ class ArenaRenderer {
                     drawDecapitatedNeckStump(neck, chest, f.facing, ppu, inkW, frameTimeSec)
                 }
             } else {
-                drawLimb(chest, neck, 0.132f * ppu, if (loadout.neckProtection > 0.35f) metalDark else Color(0xFF9C7A63), inkW)
+                drawDetailedNeckGorget(
+                    chest = chest,
+                    neck = neck,
+                    facing = f.facing,
+                    helmet = loadout.helmet,
+                    chestplate = loadout.chestplate,
+                    overrideMetalHex = overrideMetal,
+                    ppu = ppu,
+                    inkW = inkW,
+                )
                 if (flash > 0.2f && f.hitFlashZone == HitZone.NECK) {
                     drawCircle(Color(0xFFFF4D40).copy(alpha = 0.75f), 0.085f * ppu, neck)
                 }
@@ -514,26 +526,25 @@ class ArenaRenderer {
         // Subtle player identity arrow overhead
         if (f.isPlayer && !f.isFallen) {
             val bob = sin(frameTimeSec * 4.5f) * 0.015f * ppu
-            val markerPath = Path().apply {
-                moveTo(head.x, head.y - 0.34f * ppu + bob)
-                lineTo(head.x - 0.065f * ppu, head.y - 0.43f * ppu + bob)
-                lineTo(head.x + 0.065f * ppu, head.y - 0.43f * ppu + bob)
-                close()
-            }
-            drawPath(markerPath, Color(0xFFE5C57B))
-            drawPath(markerPath, inkColor, style = Stroke(width = 2.5f, join = StrokeJoin.Round))
+            tmpPath.reset()
+            tmpPath.moveTo(head.x, head.y - 0.34f * ppu + bob)
+            tmpPath.lineTo(head.x - 0.065f * ppu, head.y - 0.43f * ppu + bob)
+            tmpPath.lineTo(head.x + 0.065f * ppu, head.y - 0.43f * ppu + bob)
+            tmpPath.close()
+            drawPath(tmpPath, Color(0xFFE5C57B))
+            drawPath(tmpPath, inkColor, style = markerStroke)
         }
 
         // Crisp swing ribbon trail
         if (!f.isFallen && f.trail.size >= 2) {
-            val trailPath = Path()
+            tmpPath.reset()
             for (i in f.trail.indices) {
                 val s = f.trail[i]
                 val p = Offset(wx(s.tipX), wy(s.tipY))
-                if (i == 0) trailPath.moveTo(p.x, p.y) else trailPath.lineTo(p.x, p.y)
+                if (i == 0) tmpPath.moveTo(p.x, p.y) else tmpPath.lineTo(p.x, p.y)
             }
             drawPath(
-                path = trailPath,
+                path = tmpPath,
                 color = if (f.isPlayer) Color(0x66FFE2A8) else Color(0x55D5DCE4),
                 style = Stroke(width = (f.weapon.bladeThickness * ppu * 1.45f).coerceIn(5f, 16f), cap = StrokeCap.Round),
             )
@@ -626,7 +637,7 @@ class ArenaRenderer {
     private fun DrawScope.drawPlayerBladeGuide(player: Fighter, wx: (Float) -> Float, wy: (Float) -> Float, ppu: Float) {
         val tip = Offset(wx(player.tipX), wy(player.tipY))
         val targetColor = if (player.gripMode == GripMode.HALF_SWORD) Color(0xCCE5C57B) else Color(0x77EDE3CE)
-        drawCircle(targetColor, 0.05f * ppu, tip, style = Stroke(width = 2.5f))
+        drawCircle(targetColor, 0.05f * ppu, tip, style = bladeGuideStroke)
     }
 
     private fun DrawScope.drawLimb(a: Offset, b: Offset, width: Float, color: Color, inkW: Float = 4f) {

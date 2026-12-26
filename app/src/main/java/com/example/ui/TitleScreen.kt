@@ -68,6 +68,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.game.ArenaRenderer
+import com.example.game.CheatEntry
 import com.example.game.CheatState
 import com.example.game.PhysicsEngine
 import com.example.game.ProgressState
@@ -90,10 +91,8 @@ fun TitleScreen(
     onToggleMute: () -> Unit,
     onUnlockCheats: (String) -> Boolean,
     onLockCheats: () -> Unit,
-    onToggleCheat: ((CheatState) -> CheatState) -> Unit,
-    onGrantGold: () -> Unit,
-    onUnlockAllWeapons: () -> Unit,
-    onSkipLevels: () -> Unit,
+    onActivateCheat: (CheatEntry) -> String?,
+    onClearAllCheats: () -> Unit,
 ) {
     var revealed by remember { mutableStateOf(false) }
     var showCheatsDialog by remember { mutableStateOf(false) }
@@ -479,10 +478,8 @@ fun TitleScreen(
                 inArena = false,
                 onUnlock = onUnlockCheats,
                 onLock = onLockCheats,
-                onToggleCheat = onToggleCheat,
-                onGrantGold = onGrantGold,
-                onUnlockAllWeapons = onUnlockAllWeapons,
-                onSkipLevels = onSkipLevels,
+                onActivateCheat = onActivateCheat,
+                onClearAll = onClearAllCheats,
                 onDismiss = { showCheatsDialog = false },
             )
         }

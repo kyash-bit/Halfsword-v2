@@ -363,6 +363,13 @@ class ArenaRenderer {
             }
         }
 
+        // 12. Atmospheric Time & FX cheat filter overlay
+        if (!engine.isDemoMode) {
+            engine.cheats.mods.screenTintHex?.let { tintHex ->
+                drawRect(color = Color(tintHex))
+            }
+        }
+
         // 12. Low-HP arterial edge vignette on player injury
         if (engine.player.hp < 0.42f || engine.player.bleedRate > 0.006f) {
             val pulse = 0.72f + sin(frameTimeSec * 5.2f) * 0.28f

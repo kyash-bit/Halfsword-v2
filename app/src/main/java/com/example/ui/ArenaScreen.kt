@@ -467,11 +467,8 @@ fun ArenaScreen(
                 inArena = true,
                 onUnlock = { viewModel.tryUnlockCheats(it) },
                 onLock = { viewModel.lockCheats() },
-                onToggleCheat = { viewModel.toggleCheat(it) },
-                onGrantGold = { viewModel.grantCheatGold() },
-                onUnlockAllWeapons = { viewModel.cheatUnlockAllWeapons() },
-                onSkipLevels = { viewModel.cheatSkipLevels() },
-                onSlayEnemyNow = { viewModel.cheatSlayEnemyNow() },
+                onActivateCheat = { viewModel.activateCheat(it) },
+                onClearAll = { viewModel.clearAllCheats() },
                 onDismiss = { showCheatsDialog = false },
             )
         }

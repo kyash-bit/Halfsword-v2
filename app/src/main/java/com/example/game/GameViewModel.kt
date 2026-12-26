@@ -181,16 +181,24 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             selectWeapon(weapon)
             return true
         }
-        if (state.gold < weapon.priceGold) return false
+        val effectiveCost = if (_cheats.value.mods.freeShop) 0 else weapon.priceGold
+        if (state.gold < effectiveCost) return false
         _progress.update {
             it.copy(
-                gold = it.gold - weapon.priceGold,
+                gold = it.gold - effectiveCost,
                 ownedWeapons = it.ownedWeapons + weapon.name,
                 selectedWeapon = weapon,
             )
         }
         audioEngine.play(CombatSound.CoinPurse)
-        viewModelScope.launch { progressStore.purchaseWeapon(weapon) }
+        viewModelScope.launch {
+            if (effectiveCost == 0) {
+                progressStore.unlockWeapons(setOf(weapon.name))
+                progressStore.setSelectedWeapon(weapon)
+            } else {
+                progressStore.purchaseWeapon(weapon)
+            }
+        }
         return true
     }
 
@@ -217,6 +225,129 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         _cheats.value = next
         physics.cheats = next
         _hudState.update { it.copy(cheatsActive = next.anyCombatActive) }
+    }
+
+    fun activateCheat(entry: CheatEntry): String? {
+        if (!_cheats.value.unlocked) return null
+        if (entry.kind == CheatKind.TOGGLE) {
+            val cur = _cheats.value.activeIds
+            val nextIds = if (cur.contains(entry.id)) cur - entry.id else cur + entry.id
+            val next = _cheats.value.withActiveIds(nextIds)
+            _cheats.value = next
+            physics.cheats = next
+            _hudState.update { it.copy(cheatsActive = next.anyCombatActive) }
+            audioEngine.play(CombatSound.GripShift)
+            return if (nextIds.contains(entry.id)) "${entry.name.uppercase()} ON" else "${entry.name.uppercase()} OFF"
+        }
+        return executeCheatAction(entry)
+    }
+
+    fun clearAllCheats() {
+        if (!_cheats.value.unlocked) return
+        val next = _cheats.value.withActiveIds(emptySet())
+        _cheats.value = next
+        physics.cheats = next
+        _hudState.update { it.copy(cheatsActive = false) }
+    }
+
+    private fun executeCheatAction(entry: CheatEntry): String {
+        val inArena = _screen.value == ScreenRoute.ARENA
+        return when (val e = entry.effect) {
+            is CheatEffect.GrantGold -> {
+                grantCheatGold(e.amount)
+                "+${e.amount} GOLD ADDED"
+            }
+            CheatEffect.ResetGold -> {
+                _progress.update { it.copy(gold = 0) }
+                viewModelScope.launch { progressStore.setGold(0) }
+                "PURSE SET TO 0 G"
+            }
+            CheatEffect.UnlockAllWeapons -> {
+                cheatUnlockAllWeapons()
+                "ALL 48 WEAPONS UNLOCKED"
+            }
+            is CheatEffect.UnlockWeapon -> {
+                _progress.update { it.copy(ownedWeapons = it.ownedWeapons + e.weapon.name) }
+                audioEngine.play(CombatSound.SteelClashHigh)
+                viewModelScope.launch { progressStore.unlockWeapons(setOf(e.weapon.name)) }
+                "OWNED ${e.weapon.displayName.uppercase()}"
+            }
+            is CheatEffect.EquipWeapon -> {
+                _progress.update {
+                    it.copy(
+                        ownedWeapons = it.ownedWeapons + e.weapon.name,
+                        selectedWeapon = e.weapon,
+                    )
+                }
+                if (inArena) physics.player.weapon = e.weapon
+                audioEngine.play(CombatSound.SteelClashHigh)
+                viewModelScope.launch {
+                    progressStore.unlockWeapons(setOf(e.weapon.name))
+                    progressStore.setSelectedWeapon(e.weapon)
+                }
+                "EQUIPPED ${e.weapon.displayName.uppercase()}"
+            }
+            is CheatEffect.UnlockCategory -> {
+                val names = WeaponType.entries.filter { it.category == e.category }.map { it.name }.toSet()
+                _progress.update { it.copy(ownedWeapons = it.ownedWeapons + names) }
+                audioEngine.play(CombatSound.SteelClashHigh)
+                viewModelScope.launch { progressStore.unlockWeapons(names) }
+                "UNLOCKED ${e.category.name}"
+            }
+            is CheatEffect.SkipLevels -> {
+                cheatSkipLevels(e.delta)
+                "ADVANCED +${e.delta} LEVELS"
+            }
+            is CheatEffect.JumpToLevel -> {
+                _progress.update {
+                    it.copy(
+                        highestLevelReached = e.level,
+                        bestLevelCleared = max(it.bestLevelCleared, e.level - 1),
+                        highestUnlockedTier = max(it.highestUnlockedTier, (e.level - 1).coerceIn(0, ArmorTier.entries.lastIndex)),
+                    )
+                }
+                viewModelScope.launch { progressStore.setLevel(e.level) }
+                "JUMPED TO LEVEL ${e.level}"
+            }
+            CheatEffect.ResetLevel -> {
+                _progress.update {
+                    it.copy(highestLevelReached = 1, bestLevelCleared = 0, highestUnlockedTier = 0)
+                }
+                viewModelScope.launch { progressStore.resetToLevelOne() }
+                "RESET TO LEVEL 1"
+            }
+            CheatEffect.HealPlayer -> if (inArena) {
+                physics.healPlayerFull(); "PLAYER HEALED"
+            } else "ENTER ARENA TO HEAL"
+            CheatEffect.RestoreStamina -> if (inArena) {
+                physics.restorePlayerStamina(); "STAMINA RESTORED"
+            } else "ENTER ARENA FIRST"
+            CheatEffect.StandUpNow -> if (inArena) {
+                physics.standUpPlayerNow(); "STANDING UP"
+            } else "ENTER ARENA FIRST"
+            CheatEffect.SlayEnemy -> if (inArena) {
+                cheatSlayEnemyNow(); "FOE SLAIN"
+            } else "ENTER ARENA FIRST"
+            CheatEffect.StaggerEnemy -> if (inArena) {
+                physics.staggerEnemyNow(); "FOE STAGGERED"
+            } else "ENTER ARENA FIRST"
+            CheatEffect.DisarmEnemy -> if (inArena) {
+                physics.disarmEnemyNow(); "FOE DISARMED"
+            } else "ENTER ARENA FIRST"
+            CheatEffect.BleedEnemy -> if (inArena) {
+                physics.bleedEnemyNow(); "FOE BLEEDING"
+            } else "ENTER ARENA FIRST"
+            CheatEffect.CrushEnemyHelm -> if (inArena) {
+                physics.crushEnemyHelmNow(); "HELM SHATTERED"
+            } else "ENTER ARENA FIRST"
+            is CheatEffect.SetEnemyWeapon -> if (inArena) {
+                physics.setEnemyWeaponNow(e.weapon); "FOE: ${e.weapon.displayName.uppercase()}"
+            } else "ENTER ARENA FIRST"
+            is CheatEffect.SetEnemyTier -> if (inArena) {
+                physics.setEnemyTierNow(e.tier); "FOE: ${e.tier.title.uppercase()}"
+            } else "ENTER ARENA FIRST"
+            else -> entry.name.uppercase()
+        }
     }
 
     fun grantCheatGold(amount: Int = 5000) {
@@ -469,7 +600,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                     winStreak++
                     val bossBonus = if (physics.enemy.isBoss) 150 else 0
                     val streakBonus = (winStreak * 12).coerceAtMost(120)
-                    val goldEarned = 55 + currentLevel * 22 + physics.gapCrits * 15 + bossBonus + streakBonus
+                    val baseGold = 55 + currentLevel * 22 + physics.gapCrits * 15 + bossBonus + streakBonus
+                    val goldEarned = (baseGold * _cheats.value.mods.goldRewardMult).toInt().coerceAtLeast(baseGold)
                     lastBoutGoldReward = goldEarned
                     _progress.update { it.copy(gold = it.gold + goldEarned) }
                     audioEngine.play(CombatSound.CoinPurse)

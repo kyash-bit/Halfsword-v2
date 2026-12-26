@@ -115,9 +115,22 @@ class ProgressStore(private val context: Context) {
         }
     }
 
+    suspend fun setGold(amount: Int) {
+        context.ironboundDataStore.edit { prefs ->
+            prefs[Keys.GOLD] = amount.coerceIn(0, 999_999)
+        }
+    }
+
     suspend fun unlockAllWeapons() {
         context.ironboundDataStore.edit { prefs ->
             prefs[Keys.OWNED_WEAPONS] = WeaponType.entries.map { it.name }.toSet()
+        }
+    }
+
+    suspend fun unlockWeapons(weaponNames: Set<String>) {
+        context.ironboundDataStore.edit { prefs ->
+            val current = (prefs[Keys.OWNED_WEAPONS] ?: emptySet()) + WeaponType.LONGSWORD.name
+            prefs[Keys.OWNED_WEAPONS] = current + weaponNames
         }
     }
 
@@ -132,6 +145,27 @@ class ProgressStore(private val context: Context) {
             if (tierUnlock > (prefs[Keys.HIGHEST_TIER] ?: 0)) {
                 prefs[Keys.HIGHEST_TIER] = tierUnlock
             }
+        }
+    }
+
+    suspend fun setLevel(level: Int) {
+        context.ironboundDataStore.edit { prefs ->
+            val target = level.coerceAtLeast(1)
+            prefs[Keys.HIGHEST_LEVEL_REACHED] = target
+            val curBest = prefs[Keys.BEST_LEVEL_CLEARED] ?: 0
+            if (target - 1 > curBest) prefs[Keys.BEST_LEVEL_CLEARED] = target - 1
+            val tierUnlock = (target - 1).coerceIn(0, ArmorTier.entries.lastIndex)
+            if (tierUnlock > (prefs[Keys.HIGHEST_TIER] ?: 0)) {
+                prefs[Keys.HIGHEST_TIER] = tierUnlock
+            }
+        }
+    }
+
+    suspend fun resetToLevelOne() {
+        context.ironboundDataStore.edit { prefs ->
+            prefs[Keys.HIGHEST_LEVEL_REACHED] = 1
+            prefs[Keys.BEST_LEVEL_CLEARED] = 0
+            prefs[Keys.HIGHEST_TIER] = 0
         }
     }
 

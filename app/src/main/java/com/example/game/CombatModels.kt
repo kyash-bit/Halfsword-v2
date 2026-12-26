@@ -582,9 +582,28 @@ data class CheatState(
     val ironBalance: Boolean = false,
     val instantBehead: Boolean = false,
     val superGore: Boolean = false,
+    val activeIds: Set<String> = emptySet(),
+    val mods: ResolvedCheatMods = ResolvedCheatMods(),
 ) {
     val anyCombatActive: Boolean
-        get() = godMode || oneHitKill || infiniteStamina || ironBalance || instantBehead || superGore
+        get() = godMode || oneHitKill || infiniteStamina || ironBalance || instantBehead || superGore || activeIds.isNotEmpty()
+
+    val activeCount: Int
+        get() = activeIds.size
+
+    fun withActiveIds(nextIds: Set<String>): CheatState {
+        val resolved = CheatCatalog.resolve(nextIds)
+        return copy(
+            activeIds = nextIds,
+            mods = resolved,
+            godMode = resolved.godMode,
+            oneHitKill = resolved.oneHitKill,
+            infiniteStamina = resolved.infiniteStamina,
+            ironBalance = resolved.ironBalance,
+            instantBehead = resolved.instantBehead,
+            superGore = resolved.superGore,
+        )
+    }
 
     companion object {
         const val PASSWORD = "Kyuubi123"

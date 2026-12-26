@@ -36,10 +36,8 @@ class MainActivity : ComponentActivity() {
                         onToggleMute = { vm.toggleMute() },
                         onUnlockCheats = { vm.tryUnlockCheats(it) },
                         onLockCheats = { vm.lockCheats() },
-                        onToggleCheat = { vm.toggleCheat(it) },
-                        onGrantGold = { vm.grantCheatGold() },
-                        onUnlockAllWeapons = { vm.cheatUnlockAllWeapons() },
-                        onSkipLevels = { vm.cheatSkipLevels() },
+                        onActivateCheat = { vm.activateCheat(it) },
+                        onClearAllCheats = { vm.clearAllCheats() },
                     )
                     ScreenRoute.ARMORY -> ArmoryScreen(
                         progress = progress,

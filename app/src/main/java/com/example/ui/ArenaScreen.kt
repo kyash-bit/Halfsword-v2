@@ -100,9 +100,7 @@ fun ArenaScreen(
     val hud by viewModel.hudState.collectAsStateWithLifecycle()
     val progress by viewModel.progress.collectAsStateWithLifecycle()
     val cheats by viewModel.cheats.collectAsStateWithLifecycle()
-    val frameCount by viewModel.frameCounter.collectAsStateWithLifecycle()
     val hapticEvent by viewModel.hapticEvent.collectAsStateWithLifecycle()
-
     val renderer = remember { ArenaRenderer() }
     val density = LocalDensity.current.density
     val haptics = LocalHapticFeedback.current
@@ -147,32 +145,13 @@ fun ArenaScreen(
             .fillMaxSize()
             .background(IronObsidian),
     ) {
-        // Live physics combat canvas + direct blade drag surface (100% coded 3D perspective arena)
-        Canvas(
-            modifier = Modifier
-                .fillMaxSize()
-                .pointerInput(Unit) {
-                    detectTapGestures(
-                        onDoubleTap = { viewModel.onBladeQuickThrust() },
-                    )
-                }
-                .pointerInput(Unit) {
-                    detectDragGestures(
-                        onDragStart = { /* blade immediately tracks delta */ },
-                        onDragEnd = { viewModel.onBladeRelease() },
-                        onDragCancel = { viewModel.onBladeRelease() },
-                        onDrag = { change, dragAmount ->
-                            change.consume()
-                            viewModel.onBladeDragDelta(dragAmount.x, dragAmount.y, density)
-                        },
-                    )
-                },
-        ) {
-            // Observe frameCount so Canvas redraws every physics tick
-            val _tick = frameCount
-            with(renderer) {
-                renderScene(viewModel.physics, frameTimeSec + (_tick * 0f))
-            }
+        if (!showCheatsDialog) {
+            ArenaCombatCanvas(
+                viewModel = viewModel,
+                renderer = renderer,
+                density = density,
+                getFrameTimeSec = { frameTimeSec },
+            )
         }
 
         // Full-screen tap-anywhere stand-up spam zone (under top HUD so pause/audio stay accessible)
@@ -1039,5 +1018,40 @@ private fun BoutStat(label: String, value: String) {
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(text = value, style = MaterialTheme.typography.titleMedium, color = ParchmentBright)
         Text(text = label, style = MaterialTheme.typography.labelSmall, color = ParchmentDim)
+    }
+}
+
+@Composable
+private fun ArenaCombatCanvas(
+    viewModel: GameViewModel,
+    renderer: ArenaRenderer,
+    density: Float,
+    getFrameTimeSec: () -> Float,
+) {
+    val frameCount by viewModel.frameCounter.collectAsStateWithLifecycle()
+    Canvas(
+        modifier = Modifier
+            .fillMaxSize()
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onDoubleTap = { viewModel.onBladeQuickThrust() },
+                )
+            }
+            .pointerInput(Unit) {
+                detectDragGestures(
+                    onDragStart = { /* blade immediately tracks delta */ },
+                    onDragEnd = { viewModel.onBladeRelease() },
+                    onDragCancel = { viewModel.onBladeRelease() },
+                    onDrag = { change, dragAmount ->
+                        change.consume()
+                        viewModel.onBladeDragDelta(dragAmount.x, dragAmount.y, density)
+                    },
+                )
+            },
+    ) {
+        val _tick = frameCount
+        with(renderer) {
+            renderScene(viewModel.physics, getFrameTimeSec() + (_tick * 0f))
+        }
     }
 }

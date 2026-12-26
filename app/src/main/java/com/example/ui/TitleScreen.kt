@@ -107,16 +107,21 @@ fun TitleScreen(
 
     LaunchedEffect(showCheatsDialog) {
         if (showCheatsDialog) return@LaunchedEffect
-        var lastNanos = 0L
+        var lastStepNanos = 0L
         while (true) {
             withFrameNanos { nanos ->
-                if (lastNanos != 0L) {
-                    val dt = ((nanos - lastNanos) / 1_000_000_000.0).toFloat().coerceIn(0f, 0.05f)
-                    frameTimeSec += dt
-                    demoEngine.stepDemoFrame(dt)
-                    frameCount++
+                if (lastStepNanos == 0L) {
+                    lastStepNanos = nanos
+                } else {
+                    val elapsed = nanos - lastStepNanos
+                    if (elapsed >= 30_000_000L) {
+                        val dt = (elapsed / 1_000_000_000.0).toFloat().coerceIn(0f, 0.05f)
+                        frameTimeSec += dt
+                        demoEngine.stepDemoFrame(dt)
+                        frameCount++
+                        lastStepNanos = nanos
+                    }
                 }
-                lastNanos = nanos
             }
         }
     }
@@ -126,28 +131,30 @@ fun TitleScreen(
             .fillMaxSize()
             .background(IronObsidian),
     ) {
-        // Live coded 3D perspective arena with 2 autonomous AI knights fighting in real time
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val _tick = frameCount
-            with(demoRenderer) {
-                renderScene(demoEngine, frameTimeSec + (_tick * 0f))
+        if (!showCheatsDialog) {
+            // Live coded 3D perspective arena with 2 autonomous AI knights fighting in real time
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                val _tick = frameCount
+                with(demoRenderer) {
+                    renderScene(demoEngine, frameTimeSec + (_tick * 0f))
+                }
             }
-        }
 
-        // Open-center atmospheric scrims: keep the live sword fight crystal clear in the middle
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(
-                    Brush.verticalGradient(
-                        0.0f to IronObsidian.copy(alpha = 0.80f),
-                        0.28f to IronObsidian.copy(alpha = 0.24f),
-                        0.68f to Color.Transparent,
-                        0.82f to IronObsidian.copy(alpha = 0.56f),
-                        1.0f to IronObsidian.copy(alpha = 0.92f),
+            // Open-center atmospheric scrims: keep the live sword fight crystal clear in the middle
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            0.0f to IronObsidian.copy(alpha = 0.80f),
+                            0.28f to IronObsidian.copy(alpha = 0.24f),
+                            0.68f to Color.Transparent,
+                            0.82f to IronObsidian.copy(alpha = 0.56f),
+                            1.0f to IronObsidian.copy(alpha = 0.92f),
+                        ),
                     ),
-                ),
-        )
+            )
+        }
 
         Column(
             modifier = Modifier

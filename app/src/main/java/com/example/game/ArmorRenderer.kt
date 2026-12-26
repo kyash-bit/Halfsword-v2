@@ -37,12 +37,32 @@ internal object ArmorRenderer {
     private val stroke15 = Stroke(width = 1.5f, join = StrokeJoin.Round, cap = StrokeCap.Round)
     private val stroke20 = Stroke(width = 2.0f, join = StrokeJoin.Round, cap = StrokeCap.Round)
     private val strokeMail = Stroke(width = 1.35f)
+    private val strokeCache = HashMap<Int, Stroke>(24)
+
+    private fun cachedStroke(width: Float, join: StrokeJoin = StrokeJoin.Round, cap: StrokeCap = StrokeCap.Round): Stroke {
+        val q = (width * 4f).toInt().coerceIn(2, 200)
+        val key = (q shl 2) or (if (join == StrokeJoin.Round) 1 else 0) or (if (cap == StrokeCap.Round) 2 else 0)
+        return strokeCache[key] ?: Stroke(width = q * 0.25f, join = join, cap = cap).also { strokeCache[key] = it }
+    }
 
     private val fluteOffsets = floatArrayOf(-0.30f, -0.15f, 0f, 0.15f, 0.30f)
     private val brigRows = floatArrayOf(-0.30f, -0.13f, 0.04f, 0.21f)
     private val gambCols = floatArrayOf(-0.28f, -0.09f, 0.09f, 0.28f)
+    private val gambRows = floatArrayOf(-0.24f, -0.02f, 0.20f)
+    private val jerkinRivets = floatArrayOf(-0.28f, -0.05f, 0.16f)
+    private val brigCols = floatArrayOf(-0.28f, 0f, 0.28f)
+    private val plateCols = floatArrayOf(-0.31f, -0.10f, 0.10f, 0.31f)
+    private val tassetSides = floatArrayOf(-0.27f, 0.27f)
+    private val splintOffsets = floatArrayOf(-0.24f, 0.02f, 0.26f)
+    private val leatherGreaveStraps = floatArrayOf(-0.22f, 0.04f, 0.28f)
+    private val wrappedBootFolds = floatArrayOf(0.05f, 0.30f, 0.55f)
+    private val paddedCapQuilts = floatArrayOf(-0.42f, -0.06f, 0.30f)
+    private val spangenRivets = floatArrayOf(-0.68f, 0f, 0.68f)
     private val sabatonLames = floatArrayOf(0.14f, 0.32f, 0.50f, 0.68f, 0.84f)
     private val greatHelmBreath = floatArrayOf(0.06f, 0.28f, 0.50f, 0.72f)
+    private val sugarloafBreath = floatArrayOf(0.24f, 0.52f, 0.78f)
+    private val execMaskRivets = floatArrayOf(-0.68f, 0.24f, 0.58f)
+    private val houndBreathX = floatArrayOf(0.86f, 1.06f, 1.26f)
     private val maxFlutes = floatArrayOf(-0.52f, -0.22f, 0.08f, 0.36f)
     private val bellowsSlits = floatArrayOf(0.12f, 0.28f, 0.44f, 0.60f)
 
@@ -100,16 +120,9 @@ internal object ArmorRenderer {
             for (rx in 0 until cols) {
                 val x = cx - halfW + (rx + 0.35f) * stepX + stagger
                 if (x > cx + halfW - r * 0.4f) continue
-                drawCircle(inkColor.copy(alpha = inkAlpha), r, Offset(x, y), style = strokeMail)
-                drawArc(
-                    mailHi.copy(alpha = 0.65f),
-                    startAngle = 200f,
-                    sweepAngle = 140f,
-                    useCenter = false,
-                    topLeft = Offset(x - r, y - r),
-                    size = Size(r * 2f, r * 2f),
-                    style = strokeMail,
-                )
+                val center = Offset(x, y)
+                drawCircle(inkColor.copy(alpha = inkAlpha), r, center, style = strokeMail)
+                drawCircle(mailHi.copy(alpha = 0.68f), (r * 0.36f).coerceAtLeast(1.0f), Offset(x - r * 0.18f, y - r * 0.18f))
             }
         }
     }
@@ -185,7 +198,7 @@ internal object ArmorRenderer {
             cap = StrokeCap.Round,
         )
 
-        drawPath(tmpPath, inkColor, style = Stroke(width = inkW, join = StrokeJoin.Round, cap = StrokeCap.Round))
+        drawPath(tmpPath, inkColor, style = cachedStroke(inkW))
     }
 
     fun DrawScope.drawDetailedCape(
@@ -226,7 +239,7 @@ internal object ArmorRenderer {
         if (chestplate.torsoArmor >= 0.72f) {
             drawLine(trim, Offset(p2x, p2y), Offset(p3x - facing * 0.20f * ppu, p3y + 0.02f * ppu), strokeWidth = (0.020f * ppu).coerceAtLeast(2f))
         }
-        drawPath(tmpPath, inkColor, style = Stroke(width = inkW, join = StrokeJoin.Round))
+        drawPath(tmpPath, inkColor, style = cachedStroke(inkW))
     }
 
     fun DrawScope.drawDetailedNeckGorget(
@@ -276,7 +289,7 @@ internal object ArmorRenderer {
                 // Articulated neck lames + roped upper collar rim
                 drawLine(inkColor.copy(alpha = 0.72f), Offset(mid.x - w * 0.68f, mid.y), Offset(mid.x + w * 0.68f, mid.y), strokeWidth = (0.014f * ppu).coerceAtLeast(1.4f))
                 drawLine(accent, Offset(mid.x - w * 0.58f, mid.y - neckLen * 0.54f), Offset(mid.x + w * 0.58f, mid.y - neckLen * 0.54f), strokeWidth = (0.020f * ppu).coerceAtLeast(1.8f))
-                drawPath(tmpPath, inkColor, style = Stroke(width = inkW * 0.85f, join = StrokeJoin.Round))
+                drawPath(tmpPath, inkColor, style = cachedStroke(inkW * 0.85f))
                 drawRivet(Offset(mid.x + facing * w * 0.45f, mid.y + neckLen * 0.30f), 0.014f * ppu, accent)
             }
         }
@@ -338,7 +351,7 @@ internal object ArmorRenderer {
                     drawStrap(Offset(tMid.x - thighAvgW * 0.46f, tMid.y - tLen * 0.14f), Offset(tMid.x + thighAvgW * 0.46f, tMid.y - tLen * 0.14f), 0.024f * ppu, 0.72f, accent, inkW * 0.5f)
                 }
                 LegVisual.SPLINTED_CUISSES -> {
-                    for (xOff in listOf(-0.24f, 0.02f, 0.26f)) {
+                    for (xOff in splintOffsets) {
                         drawLine(inkColor, Offset(tMid.x + thighAvgW * xOff, tMid.y - tLen * 0.40f), Offset(tMid.x + thighAvgW * xOff, tMid.y + tLen * 0.40f), strokeWidth = 0.028f * ppu)
                         drawLine(metalHi, Offset(tMid.x + thighAvgW * xOff, tMid.y - tLen * 0.40f), Offset(tMid.x + thighAvgW * xOff, tMid.y + tLen * 0.40f), strokeWidth = 0.018f * ppu)
                     }
@@ -428,7 +441,7 @@ internal object ArmorRenderer {
                     drawRivet(Offset(sMid.x, sMid.y + sLen * 0.40f), 0.012f * ppu, accent)
                 }
                 leggings.visual == LegVisual.LEATHER_GREAVES -> {
-                    for (yOff in listOf(-0.22f, 0.04f, 0.28f)) {
+                    for (yOff in leatherGreaveStraps) {
                         drawStrap(Offset(sMid.x - shinAvgW * 0.44f, sMid.y + sLen * yOff), Offset(sMid.x + shinAvgW * 0.44f, sMid.y + sLen * yOff), 0.022f * ppu, 0.70f, accent, inkW * 0.45f)
                     }
                 }
@@ -454,7 +467,7 @@ internal object ArmorRenderer {
                 tmpPath.close()
                 drawPath(tmpPath, metalDk)
                 drawLine(metalHi.copy(alpha = 0.75f), Offset(knee.x - facing * kr * 0.75f, knee.y), Offset(knee.x - facing * kr * 1.38f, knee.y), strokeWidth = (0.014f * ppu).coerceAtLeast(1.4f))
-                drawPath(tmpPath, inkColor, style = Stroke(inkW * 0.75f, join = StrokeJoin.Round))
+                drawPath(tmpPath, inkColor, style = cachedStroke(inkW * 0.75f))
             }
             // Upper & lower articulated knee lames
             drawArc(metalDk, 190f, 160f, true, Offset(knee.x - kr * 0.92f, knee.y - kr * 1.25f), Size(kr * 1.84f, kr * 0.9f))
@@ -466,7 +479,7 @@ internal object ArmorRenderer {
             drawArc(metalHi, if (facing > 0) -75f else 105f, 150f, true, Offset(knee.x - kr * 0.72f, knee.y - kr * 0.72f), Size(kr * 1.44f, kr * 1.44f))
             drawRivet(knee, kr * 0.24f, accent)
             if (leggings.visual == LegVisual.ROYAL_GILDED_LEGS || leggings.visual == LegVisual.FLUTED_LEG_PLATE) {
-                drawCircle(accent, kr * 0.95f, knee, style = Stroke(width = (0.016f * ppu).coerceAtLeast(1.8f)))
+                drawCircle(accent, kr * 0.95f, knee, style = cachedStroke((0.016f * ppu).coerceAtLeast(1.8f)))
             }
         }
 
@@ -531,7 +544,7 @@ internal object ArmorRenderer {
 
         when (footings.visual) {
             FootVisual.WRAPPED_BOOTS -> {
-                for (f in listOf(0.05f, 0.30f, 0.55f)) {
+                for (f in wrappedBootFolds) {
                     drawLine(accent, Offset(foot.x + facing * toeLen * (f - 0.12f), foot.y - footH * 0.46f), Offset(foot.x + facing * toeLen * f, foot.y + footH * 0.38f), strokeWidth = 0.020f * ppu)
                 }
             }
@@ -567,7 +580,7 @@ internal object ArmorRenderer {
             else -> Unit
         }
 
-        drawPath(tmpPath, inkColor, style = Stroke(width = inkW * 0.9f, join = StrokeJoin.Round))
+        drawPath(tmpPath, inkColor, style = cachedStroke(inkW * 0.9f))
 
         // Detailed brass rowel spurs with heel strap & star wheel
         if (footings.visual == FootVisual.SPURRED_SABATONS || footings.visual == FootVisual.ROYAL_GILDED_BOOTS || footings.visual == FootVisual.BUCKLED_RIDING || footings.visual == FootVisual.POULAINE_SABATONS) {
@@ -670,7 +683,7 @@ internal object ArmorRenderer {
                     for (x in gambCols) {
                         drawLine(inkColor.copy(alpha = 0.52f), Offset(mid.x + chestW * x, topY + 4f), Offset(mid.x + waistW * x, botY - 6f), strokeWidth = 2.0f)
                     }
-                    for (y in listOf(-0.24f, -0.02f, 0.20f)) {
+                    for (y in gambRows) {
                         drawLine(inkColor.copy(alpha = 0.36f), Offset(mid.x - waistW * 0.46f, mid.y + torsoH * y), Offset(mid.x + waistW * 0.46f, mid.y + torsoH * y), strokeWidth = 1.8f)
                     }
                     drawRivet(Offset(mid.x + facing * chestW * 0.28f, topY + torsoH * 0.10f), 0.014f * ppu, accent)
@@ -679,7 +692,7 @@ internal object ArmorRenderer {
                     // Molded panel seam + cross baldric harness + brass ring & studs
                     drawLine(inkColor.copy(alpha = 0.5f), Offset(mid.x, topY + 4f), Offset(mid.x, waistY), strokeWidth = 2.0f)
                     drawStrap(Offset(mid.x - chestW * 0.42f, topY + 4f), Offset(mid.x + waistW * 0.44f, waistY), 0.040f * ppu, 0.52f, accent, inkW * 0.5f)
-                    for (ry in listOf(-0.28f, -0.05f, 0.16f)) {
+                    for (ry in jerkinRivets) {
                         drawRivet(Offset(mid.x - waistW * 0.26f, mid.y + torsoH * ry), 0.015f * ppu, accent)
                         drawRivet(Offset(mid.x + waistW * 0.26f, mid.y + torsoH * ry), 0.015f * ppu, accent)
                     }
@@ -694,7 +707,7 @@ internal object ArmorRenderer {
                     for (ry in brigRows) {
                         val y = mid.y + torsoH * ry
                         drawLine(inkColor.copy(alpha = 0.52f), Offset(mid.x - waistW * 0.46f, y), Offset(mid.x + waistW * 0.46f, y), strokeWidth = 1.8f)
-                        for (rx in listOf(-0.28f, 0f, 0.28f)) {
+                        for (rx in brigCols) {
                             val cx = mid.x + waistW * rx
                             drawRivet(Offset(cx - 0.018f * ppu, y - 0.014f * ppu), 0.009f * ppu, accent)
                             drawRivet(Offset(cx + 0.018f * ppu, y - 0.014f * ppu), 0.009f * ppu, accent)
@@ -703,7 +716,7 @@ internal object ArmorRenderer {
                     }
                 }
                 ChestVisual.COAT_OF_PLATES -> {
-                    for (rx in listOf(-0.31f, -0.10f, 0.10f, 0.31f)) {
+                    for (rx in plateCols) {
                         drawRect(metalDk, Offset(mid.x + waistW * rx - 0.032f * ppu, mid.y - torsoH * 0.38f), Size(0.064f * ppu, torsoH * 0.56f))
                         drawRect(inkColor, Offset(mid.x + waistW * rx - 0.032f * ppu, mid.y - torsoH * 0.38f), Size(0.064f * ppu, torsoH * 0.56f), style = stroke15)
                         drawRivet(Offset(mid.x + waistW * rx, mid.y - torsoH * 0.26f), 0.011f * ppu, accent)
@@ -769,7 +782,7 @@ internal object ArmorRenderer {
                     }
 
                     // Articulated hinged Tasset plates hanging over upper thighs
-                    for (side in listOf(-0.27f, 0.27f)) {
+                    for (side in tassetSides) {
                         val tx = mid.x + hipW * side
                         val tw = 0.135f * ppu
                         val th = 0.130f * ppu
@@ -792,7 +805,7 @@ internal object ArmorRenderer {
             }
 
             // Heavy torso outline + leather sword belt + sculpted buckle
-            drawPath(tmpPath, inkColor, style = Stroke(width = inkW, join = StrokeJoin.Round))
+            drawPath(tmpPath, inkColor, style = cachedStroke(inkW))
             drawStrap(
                 Offset(mid.x - waistW * 0.54f, waistY + torsoH * 0.04f),
                 Offset(mid.x + waistW * 0.54f, waistY + torsoH * 0.04f),
@@ -889,7 +902,7 @@ internal object ArmorRenderer {
                 tmpPath.lineTo(elbow.x - facing * er * 0.5f, elbow.y + er * 0.72f)
                 tmpPath.close()
                 drawPath(tmpPath, metalDk)
-                drawPath(tmpPath, inkColor, style = Stroke(inkW * 0.7f, join = StrokeJoin.Round))
+                drawPath(tmpPath, inkColor, style = cachedStroke(inkW * 0.7f))
             }
             drawCircle(inkColor, er + inkW * 0.5f, elbow)
             drawCircle(metal, er, elbow)
@@ -968,7 +981,7 @@ internal object ArmorRenderer {
             drawPath(tmpPath, plumeCol)
             drawLine(plumeDk, Offset(head.x - facing * r * 0.25f, head.y - r * 0.94f), Offset(head.x - facing * r * 1.86f, head.y - r * 0.72f), strokeWidth = 2.6f, cap = StrokeCap.Round)
             drawLine(plumeHi, Offset(head.x - facing * r * 0.30f, head.y - r * 1.10f), Offset(head.x - facing * r * 1.56f, head.y - r * 1.38f), strokeWidth = 2.0f, cap = StrokeCap.Round)
-            drawPath(tmpPath, inkColor, style = Stroke(width = inkW * 0.82f, join = StrokeJoin.Round))
+            drawPath(tmpPath, inkColor, style = cachedStroke(inkW * 0.82f))
         }
 
         fun drawFace(offsetY: Float = 0f, hasBeard: Boolean = true) {
@@ -984,21 +997,22 @@ internal object ArmorRenderer {
             drawCircle(inkColor, r * 0.11f, Offset(head.x + facing * r * 0.44f, head.y + offsetY - r * 0.02f))
         }
 
+        val inkStroke = cachedStroke(inkW)
         when (helmet.visual) {
             HelmetVisual.BARE_COIF -> {
                 drawFace()
                 drawArc(cloth, if (facing > 0) 115f else -65f, 190f, true, Offset(head.x - r, head.y - r * 1.05f), Size(r * 2f, r * 2.08f))
                 drawArc(clothDk, if (facing > 0) 140f else -40f, 110f, true, Offset(head.x - r * 0.95f, head.y - r * 0.98f), Size(r * 1.9f, r * 1.96f))
-                drawArc(inkColor, if (facing > 0) 115f else -65f, 190f, false, Offset(head.x - r, head.y - r * 1.05f), Size(r * 2f, r * 2.08f), style = Stroke(inkW))
+                drawArc(inkColor, if (facing > 0) 115f else -65f, 190f, false, Offset(head.x - r, head.y - r * 1.05f), Size(r * 2f, r * 2.08f), style = inkStroke)
             }
             HelmetVisual.PADDED_CAP -> {
                 drawFace()
                 drawArc(cloth, 145f, 250f, true, Offset(head.x - r * 1.04f, head.y - r * 1.12f), Size(r * 2.08f, r * 1.98f))
-                for (qx in listOf(-0.42f, -0.06f, 0.30f)) {
+                for (qx in paddedCapQuilts) {
                     drawLine(inkColor.copy(alpha = 0.65f), Offset(head.x + r * qx, head.y - r * 1.04f), Offset(head.x + r * qx, head.y - r * 0.28f), strokeWidth = 1.9f)
                 }
                 drawLine(leatherDark, Offset(head.x - r * 0.35f, head.y + r * 0.16f), Offset(head.x - r * 0.12f, head.y + r * 0.88f), strokeWidth = 0.024f * ppu)
-                drawArc(inkColor, 145f, 250f, false, Offset(head.x - r * 1.04f, head.y - r * 1.12f), Size(r * 2.08f, r * 1.98f), style = Stroke(inkW))
+                drawArc(inkColor, 145f, 250f, false, Offset(head.x - r * 1.04f, head.y - r * 1.12f), Size(r * 2.08f, r * 1.98f), style = inkStroke)
             }
             HelmetVisual.LEATHER_SPANGEN -> {
                 drawFace(offsetY = r * 0.08f)
@@ -1006,17 +1020,17 @@ internal object ArmorRenderer {
                 drawArc(metal, 200f, 140f, true, Offset(head.x - r * 0.94f, head.y - r * 1.02f), Size(r * 1.88f, r * 1.82f))
                 drawLine(accent, Offset(head.x - r * 1.04f, head.y - r * 0.08f), Offset(head.x + r * 1.04f, head.y - r * 0.08f), strokeWidth = 0.036f * ppu)
                 drawLine(accent, Offset(head.x, head.y - r * 1.10f), Offset(head.x, head.y - r * 0.08f), strokeWidth = 0.030f * ppu)
-                for (rx in listOf(-0.68f, 0f, 0.68f)) {
+                for (rx in spangenRivets) {
                     drawRivet(Offset(head.x + r * rx, head.y - r * 0.08f), r * 0.075f, accent)
                 }
-                drawArc(inkColor, 175f, 190f, true, Offset(head.x - r * 1.04f, head.y - r * 1.10f), Size(r * 2.08f, r * 1.98f), style = Stroke(inkW))
+                drawArc(inkColor, 175f, 190f, true, Offset(head.x - r * 1.04f, head.y - r * 1.10f), Size(r * 2.08f, r * 1.98f), style = inkStroke)
             }
             HelmetVisual.KETTLE_HELM -> {
                 drawFace(offsetY = r * 0.10f)
                 drawArc(metalDk, 180f, 180f, true, Offset(head.x - r * 1.04f, head.y - r * 1.12f), Size(r * 2.08f, r * 1.92f))
                 drawArc(metal, if (facing > 0) 200f else 180f, 140f, true, Offset(head.x - r * 0.92f, head.y - r * 1.04f), Size(r * 1.84f, r * 1.76f))
                 drawLine(metalHi, Offset(head.x + facing * r * 0.15f, head.y - r * 1.10f), Offset(head.x + facing * r * 0.42f, head.y - r * 0.14f), strokeWidth = 0.026f * ppu, cap = StrokeCap.Round)
-                drawArc(inkColor, 180f, 180f, true, Offset(head.x - r * 1.04f, head.y - r * 1.12f), Size(r * 2.08f, r * 1.92f), style = Stroke(inkW))
+                drawArc(inkColor, 180f, 180f, true, Offset(head.x - r * 1.04f, head.y - r * 1.12f), Size(r * 2.08f, r * 1.92f), style = inkStroke)
                 // Beveled carinated steel brim + rivets
                 drawLine(inkColor, Offset(head.x - r * 1.60f, head.y - r * 0.08f), Offset(head.x + r * 1.60f, head.y - r * 0.08f), strokeWidth = 0.078f * ppu + inkW * 1.3f, cap = StrokeCap.Round)
                 drawLine(metalHi, Offset(head.x - r * 1.52f, head.y - r * 0.08f), Offset(head.x + r * 1.52f, head.y - r * 0.08f), strokeWidth = 0.056f * ppu, cap = StrokeCap.Round)
@@ -1027,12 +1041,12 @@ internal object ArmorRenderer {
                 // Draped mail aventail curtain under cheek & chin
                 drawRect(mailBase, Offset(head.x - r * 0.96f, head.y + r * 0.08f), Size(r * 1.92f, r * 0.90f))
                 drawMailGrid(head.x, head.y + r * 0.52f, r * 0.84f, r * 0.36f, 0.015f * ppu, cols = 6, rows = 3)
-                drawRect(inkColor, Offset(head.x - r * 0.96f, head.y + r * 0.08f), Size(r * 1.92f, r * 0.90f), style = Stroke(inkW))
+                drawRect(inkColor, Offset(head.x - r * 0.96f, head.y + r * 0.08f), Size(r * 1.92f, r * 0.90f), style = inkStroke)
                 drawFace(offsetY = r * 0.10f, hasBeard = false)
                 drawArc(metalDk, 180f, 180f, true, Offset(head.x - r * 1.08f, head.y - r * 1.24f), Size(r * 2.16f, r * 2.10f))
                 drawArc(metal, 195f, 145f, true, Offset(head.x - r * 0.96f, head.y - r * 1.16f), Size(r * 1.92f, r * 1.94f))
                 drawLine(metalHi, Offset(head.x, head.y - r * 1.22f), Offset(head.x + facing * r * 0.34f, head.y - r * 0.12f), strokeWidth = 0.032f * ppu, cap = StrokeCap.Round)
-                drawArc(inkColor, 180f, 180f, true, Offset(head.x - r * 1.08f, head.y - r * 1.24f), Size(r * 2.16f, r * 2.10f), style = Stroke(inkW))
+                drawArc(inkColor, 180f, 180f, true, Offset(head.x - r * 1.08f, head.y - r * 1.24f), Size(r * 2.16f, r * 2.10f), style = inkStroke)
                 drawLine(inkColor, Offset(head.x - r * 1.66f, head.y - r * 0.08f), Offset(head.x + r * 1.66f, head.y - r * 0.08f), strokeWidth = 0.078f * ppu + inkW * 1.3f, cap = StrokeCap.Round)
                 drawLine(accent, Offset(head.x - r * 1.56f, head.y - r * 0.08f), Offset(head.x + r * 1.56f, head.y - r * 0.08f), strokeWidth = 0.044f * ppu, cap = StrokeCap.Round)
             }
@@ -1047,7 +1061,7 @@ internal object ArmorRenderer {
                 drawLine(metal, Offset(head.x + facing * r * 0.18f, head.y - r * 1.10f), Offset(head.x + facing * r * 0.56f, head.y - r * 0.12f), strokeWidth = 0.088f * ppu, cap = StrokeCap.Round)
                 drawLine(metalHi, Offset(head.x + facing * r * 0.08f, head.y - r * 1.30f), Offset(head.x + facing * r * 0.42f, head.y - r * 0.14f), strokeWidth = 0.028f * ppu, cap = StrokeCap.Round)
                 drawLine(accent, Offset(head.x - r * 1.02f, head.y - r * 0.08f), Offset(head.x + r * 1.02f, head.y - r * 0.08f), strokeWidth = 0.036f * ppu)
-                drawPath(tmpPath, inkColor, style = Stroke(inkW, join = StrokeJoin.Round))
+                drawPath(tmpPath, inkColor, style = inkStroke)
                 drawRivet(Offset(head.x - facing * r * 0.12f, head.y - r * 1.48f), r * 0.09f, accent)
                 // Beveled nasal bar
                 drawLine(inkColor, Offset(head.x + facing * r * 0.72f, head.y - r * 0.12f), Offset(head.x + facing * r * 0.80f, head.y + r * 0.58f), strokeWidth = 0.048f * ppu + inkW)
@@ -1063,7 +1077,7 @@ internal object ArmorRenderer {
                 drawPath(tmpPath, metal)
                 drawLine(metalDk, Offset(head.x - facing * r * 0.62f, head.y - r * 0.72f), Offset(head.x - facing * r * 0.64f, head.y + r * 0.78f), strokeWidth = 0.082f * ppu, cap = StrokeCap.Round)
                 drawLine(metalHi, Offset(head.x - facing * r * 0.25f, head.y - r * 0.98f), Offset(head.x + facing * r * 0.65f, head.y - r * 0.36f), strokeWidth = 0.036f * ppu, cap = StrokeCap.Round)
-                drawPath(tmpPath, inkColor, style = Stroke(inkW, join = StrokeJoin.Round))
+                drawPath(tmpPath, inkColor, style = inkStroke)
                 // T-visor opening with shadowed eye depth
                 drawLine(inkColor, Offset(head.x + facing * r * 0.14f, head.y - r * 0.10f), Offset(head.x + facing * r * 0.98f, head.y - r * 0.08f), strokeWidth = 0.060f * ppu)
                 drawLine(inkColor, Offset(head.x + facing * r * 0.58f, head.y - r * 0.10f), Offset(head.x + facing * r * 0.58f, head.y + r * 0.82f), strokeWidth = 0.062f * ppu)
@@ -1085,7 +1099,7 @@ internal object ArmorRenderer {
                 drawLine(crossCol, Offset(head.x - r * 1.00f, head.y - r * 0.12f), Offset(head.x + r * 1.00f, head.y - r * 0.12f), strokeWidth = 0.052f * ppu)
                 drawRivet(Offset(head.x + facing * r * 0.42f, head.y - r * 0.68f), r * 0.068f, accent)
                 drawRivet(Offset(head.x + facing * r * 0.42f, head.y + r * 0.72f), r * 0.068f, accent)
-                drawPath(tmpPath, inkColor, style = Stroke(inkW, join = StrokeJoin.Round))
+                drawPath(tmpPath, inkColor, style = inkStroke)
                 drawLine(inkColor, Offset(head.x - facing * r * 0.08f, head.y - r * 0.12f), Offset(head.x + facing * r * 1.00f, head.y - r * 0.12f), strokeWidth = 0.050f * ppu)
                 for (bx in greatHelmBreath) {
                     drawCircle(inkColor, r * 0.062f, Offset(head.x + facing * r * bx, head.y + r * 0.30f))
@@ -1103,9 +1117,9 @@ internal object ArmorRenderer {
                 drawPath(tmpPath, metal)
                 drawLine(metalDk, Offset(head.x - facing * r * 0.62f, head.y - r * 0.45f), Offset(head.x - facing * r * 0.66f, head.y + r * 0.84f), strokeWidth = 0.09f * ppu)
                 drawLine(accent, Offset(head.x + facing * r * 0.12f, head.y - r * 1.38f), Offset(head.x + facing * r * 0.48f, head.y + r * 0.88f), strokeWidth = 0.044f * ppu)
-                drawPath(tmpPath, inkColor, style = Stroke(inkW, join = StrokeJoin.Round))
+                drawPath(tmpPath, inkColor, style = inkStroke)
                 drawLine(inkColor, Offset(head.x + facing * r * 0.06f, head.y - r * 0.14f), Offset(head.x + facing * r * 0.98f, head.y - r * 0.10f), strokeWidth = 0.048f * ppu)
-                for (bx in listOf(0.24f, 0.52f, 0.78f)) {
+                for (bx in sugarloafBreath) {
                     drawCircle(inkColor, r * 0.062f, Offset(head.x + facing * r * bx, head.y + r * 0.36f))
                 }
             }
@@ -1121,7 +1135,7 @@ internal object ArmorRenderer {
                     drawPath(tmpPath, metalDk)
                     drawLine(metal, Offset(head.x + facing * r * 0.55f, head.y + r * 0.22f), Offset(head.x + facing * r * 0.45f, head.y + r * 0.88f), strokeWidth = 0.045f * ppu)
                     drawLine(inkColor, Offset(head.x - facing * r * 0.40f, head.y + r * 0.54f), Offset(head.x + facing * r * 1.00f, head.y + r * 0.54f), strokeWidth = 1.8f)
-                    drawPath(tmpPath, inkColor, style = Stroke(inkW, join = StrokeJoin.Round))
+                    drawPath(tmpPath, inkColor, style = inkStroke)
                     drawRivet(Offset(head.x - facing * r * 0.20f, head.y + r * 0.36f), r * 0.07f, accent)
                 }
                 // Swept sallet skull with 3-lame lobster tail & medial comb ridge
@@ -1137,7 +1151,7 @@ internal object ArmorRenderer {
                 // Articulated lobster tail lame lines
                 drawLine(inkColor.copy(alpha = 0.75f), Offset(head.x - facing * r * 1.35f, head.y + r * 0.34f), Offset(head.x - facing * r * 0.82f, head.y - r * 0.12f), strokeWidth = 1.8f)
                 drawLine(inkColor.copy(alpha = 0.75f), Offset(head.x - facing * r * 1.05f, head.y + r * 0.32f), Offset(head.x - facing * r * 0.62f, head.y - r * 0.18f), strokeWidth = 1.8f)
-                drawPath(tmpPath, inkColor, style = Stroke(inkW, join = StrokeJoin.Round))
+                drawPath(tmpPath, inkColor, style = inkStroke)
                 drawLine(inkColor, Offset(head.x + facing * r * 0.18f, head.y - r * 0.06f), Offset(head.x + facing * r * 1.16f, head.y - r * 0.02f), strokeWidth = 0.044f * ppu, cap = StrokeCap.Square)
                 if (helmet.visual == HelmetVisual.GOTHIC_SALLET) {
                     drawLine(accent, Offset(head.x - facing * r * 1.54f, head.y + r * 0.34f), Offset(head.x + facing * r * 0.52f, head.y + r * 0.34f), strokeWidth = 0.022f * ppu)
@@ -1152,10 +1166,10 @@ internal object ArmorRenderer {
                 tmpPath.close()
                 drawPath(tmpPath, metal)
                 drawLine(metalDk, Offset(head.x - facing * r * 0.62f, head.y - r * 0.68f), Offset(head.x - facing * r * 0.64f, head.y + r * 0.84f), strokeWidth = 0.09f * ppu)
-                drawPath(tmpPath, inkColor, style = Stroke(inkW, join = StrokeJoin.Round))
+                drawPath(tmpPath, inkColor, style = inkStroke)
                 drawLine(accent, Offset(head.x + facing * r * 0.18f, head.y - r * 0.12f), Offset(head.x + facing * r * 0.98f, head.y - r * 0.10f), strokeWidth = 0.056f * ppu)
                 drawLine(inkColor, Offset(head.x + facing * r * 0.20f, head.y - r * 0.12f), Offset(head.x + facing * r * 0.94f, head.y - r * 0.10f), strokeWidth = 0.028f * ppu)
-                for (ry in listOf(-0.68f, 0.24f, 0.58f)) {
+                for (ry in execMaskRivets) {
                     drawRivet(Offset(head.x + facing * r * 0.06f, head.y + r * ry), r * 0.08f, metalHi)
                 }
             }
@@ -1163,7 +1177,7 @@ internal object ArmorRenderer {
                 // Detailed mail aventail + leather vervelle strip
                 drawRect(mailBase, Offset(head.x - r * 0.94f, head.y + r * 0.34f), Size(r * 1.88f, r * 0.64f))
                 drawMailGrid(head.x, head.y + r * 0.64f, r * 0.82f, r * 0.24f, 0.014f * ppu, cols = 6, rows = 2)
-                drawRect(inkColor, Offset(head.x - r * 0.94f, head.y + r * 0.34f), Size(r * 1.88f, r * 0.64f), style = Stroke(inkW * 0.85f))
+                drawRect(inkColor, Offset(head.x - r * 0.94f, head.y + r * 0.34f), Size(r * 1.88f, r * 0.64f), style = cachedStroke(inkW * 0.85f))
 
                 val snout = if (helmet.visual == HelmetVisual.HOUNDSKULL) 1.74f else 1.46f
                 tmpPath.reset()
@@ -1176,10 +1190,10 @@ internal object ArmorRenderer {
                 drawPath(tmpPath, metal)
                 drawLine(metalDk, Offset(head.x - facing * r * 0.56f, head.y - r * 0.86f), Offset(head.x - facing * r * 0.60f, head.y + r * 0.56f), strokeWidth = 0.082f * ppu)
                 drawLine(metalHi, Offset(head.x - facing * r * 0.18f, head.y - r * 0.98f), Offset(head.x + facing * r * (snout * 0.74f), head.y + r * 0.08f), strokeWidth = 0.036f * ppu, cap = StrokeCap.Round)
-                drawPath(tmpPath, inkColor, style = Stroke(inkW, join = StrokeJoin.Round))
+                drawPath(tmpPath, inkColor, style = inkStroke)
                 // Eye slit + snout breathing perforations + brass hinge pivot stud
                 drawLine(inkColor, Offset(head.x + facing * r * 0.28f, head.y - r * 0.20f), Offset(head.x + facing * r * 1.24f, head.y - r * 0.06f), strokeWidth = 0.044f * ppu)
-                for (vx in listOf(0.86f, 1.06f, 1.26f)) {
+                for (vx in houndBreathX) {
                     drawCircle(inkColor, r * 0.048f, Offset(head.x + facing * r * vx, head.y + r * 0.22f))
                 }
                 drawRivet(Offset(head.x - facing * r * 0.16f, head.y - r * 0.06f), r * 0.13f, accent)
@@ -1205,7 +1219,7 @@ internal object ArmorRenderer {
                     drawLine(metalHi, Offset(head.x - facing * r * 0.28f, head.y - r * 0.92f), Offset(head.x + facing * r * 0.70f, head.y - r * 0.38f), strokeWidth = 0.038f * ppu, cap = StrokeCap.Round)
                     drawLine(inkColor.copy(alpha = 0.55f), Offset(head.x + facing * r * 0.14f, head.y + r * 0.14f), Offset(head.x + facing * r * 0.08f, head.y + r * 0.84f), strokeWidth = 1.8f)
                 }
-                drawPath(tmpPath, inkColor, style = Stroke(inkW, join = StrokeJoin.Round))
+                drawPath(tmpPath, inkColor, style = inkStroke)
                 drawLine(inkColor, Offset(head.x + facing * r * 0.24f, head.y - r * 0.10f), Offset(head.x + facing * r * 1.24f, head.y - r * 0.04f), strokeWidth = 0.046f * ppu)
                 // Back-of-head ornamental rondel disc + hinge rivet
                 drawRivet(Offset(head.x - facing * r * 0.82f, head.y + r * 0.18f), r * 0.17f, accent)
@@ -1221,7 +1235,7 @@ internal object ArmorRenderer {
                 tmpPath.lineTo(head.x - facing * r * 0.92f, head.y - r * 0.72f)
                 tmpPath.close()
                 drawPath(tmpPath, accent)
-                drawPath(tmpPath, inkColor, style = Stroke(inkW * 0.8f, join = StrokeJoin.Round))
+                drawPath(tmpPath, inkColor, style = cachedStroke(inkW * 0.8f))
 
                 tmpPath.reset()
                 tmpPath.moveTo(head.x - facing * r * 1.00f, head.y + r * 0.92f)
@@ -1233,7 +1247,7 @@ internal object ArmorRenderer {
                 drawPath(tmpPath, metal)
                 drawLine(metalDk, Offset(head.x - facing * r * 0.62f, head.y - r * 0.72f), Offset(head.x - facing * r * 0.66f, head.y + r * 0.82f), strokeWidth = 0.088f * ppu)
                 drawLine(accent, Offset(head.x + facing * r * 0.12f, head.y - r * 1.12f), Offset(head.x + facing * r * 0.72f, head.y + r * 0.86f), strokeWidth = 0.044f * ppu)
-                drawPath(tmpPath, inkColor, style = Stroke(inkW, join = StrokeJoin.Round))
+                drawPath(tmpPath, inkColor, style = inkStroke)
                 drawLine(inkColor, Offset(head.x + facing * r * 0.24f, head.y - r * 0.12f), Offset(head.x + facing * r * 1.26f, head.y - r * 0.06f), strokeWidth = 0.046f * ppu)
 
                 // Sculpted 3-point royal gold coronet
@@ -1247,7 +1261,7 @@ internal object ArmorRenderer {
                 tmpPath.lineTo(head.x + r * 0.92f, head.y - r * 0.56f)
                 tmpPath.close()
                 drawPath(tmpPath, accent)
-                drawPath(tmpPath, inkColor, style = Stroke(inkW * 0.7f, join = StrokeJoin.Round))
+                drawPath(tmpPath, inkColor, style = cachedStroke(inkW * 0.7f))
                 drawCircle(Color(0xFFD92118), r * 0.075f, Offset(head.x, head.y - r * 0.78f))
             }
         }

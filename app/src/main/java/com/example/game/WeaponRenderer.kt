@@ -23,31 +23,104 @@ internal object WeaponRenderer {
         alpha = color.alpha,
     )
 
-    private class WeaponFrame(
-        val pommel: Offset,
-        val tip: Offset,
-        val bladeStart: Offset,
-        val bladeStartFrac: Float,
-        val ppu: Float,
-        val dx: Float,
-        val dy: Float,
-        val len: Float,
-        val ux: Float,
-        val uy: Float,
-        val nx: Float,
-        val ny: Float,
-        val thick: Float,
-        val inkW: Float,
-        val steel: Color,
-        val steelDark: Color,
-        val steelEdge: Color,
-        val accent: Color,
-        val accentDark: Color,
-        val wood: Color,
-        val woodLight: Color,
-    ) {
-        val inkStroke = Stroke(width = inkW, join = StrokeJoin.Round, cap = StrokeCap.Round)
-        val thinInkStroke = Stroke(width = max(1.1f, inkW * 0.58f), join = StrokeJoin.Round, cap = StrokeCap.Round)
+    private val tmpPath = Path()
+    private val tmpPath2 = Path()
+    private val tmpPath3 = Path()
+    private val strokeCache = HashMap<Int, Stroke>(24)
+    private val stroke3 = Stroke(width = 3f)
+    private val stroke15 = Stroke(width = 1.5f)
+    private val stroke16 = Stroke(width = 1.6f)
+
+    private fun cachedStroke(width: Float, cap: StrokeCap = StrokeCap.Round, join: StrokeJoin = StrokeJoin.Round): Stroke {
+        val q = (width * 4f).toInt().coerceIn(2, 240)
+        val key = (q shl 2) or (if (join == StrokeJoin.Round) 1 else 0) or (if (cap == StrokeCap.Round) 2 else 0)
+        return strokeCache[key] ?: Stroke(width = q * 0.25f, cap = cap, join = join).also { strokeCache[key] = it }
+    }
+
+    private val sideSigns = floatArrayOf(-1f, 1f)
+    private val hammerProngOffsets = floatArrayOf(-0.028f, 0.028f)
+    private val maulRivetOffsets = floatArrayOf(-0.05f, 0f, 0.05f)
+    private val guisarmeSpikeOffsets = floatArrayOf(0.10f, 0.24f)
+    private val voulgeBandFracs = floatArrayOf(0.70f, 0.80f)
+    private val poleaxeSpikeOffsets = floatArrayOf(-0.025f, 0.025f)
+    private val goedendagStudOffsets = floatArrayOf(-0.032f, 0f, 0.032f)
+    private val roundShieldPlanks = floatArrayOf(-0.45f, 0f, 0.45f)
+
+    private val flambergeLeftX = FloatArray(15)
+    private val flambergeLeftY = FloatArray(15)
+    private val flambergeRightX = FloatArray(15)
+    private val flambergeRightY = FloatArray(15)
+
+    private class WeaponFrame {
+        var pommel: Offset = Offset.Zero
+        var tip: Offset = Offset.Zero
+        var bladeStart: Offset = Offset.Zero
+        var bladeStartFrac: Float = 0f
+        var ppu: Float = 1f
+        var dx: Float = 0f
+        var dy: Float = 0f
+        var len: Float = 1f
+        var ux: Float = 1f
+        var uy: Float = 0f
+        var nx: Float = 0f
+        var ny: Float = 1f
+        var thick: Float = 1f
+        var inkW: Float = 2f
+        var steel: Color = Color.Gray
+        var steelDark: Color = Color.DarkGray
+        var steelEdge: Color = Color.LightGray
+        var accent: Color = Color.Yellow
+        var accentDark: Color = Color.Yellow
+        var wood: Color = Color.Black
+        var woodLight: Color = Color.Black
+        var inkStroke: Stroke = stroke3
+
+        fun set(
+            pommel: Offset,
+            tip: Offset,
+            bladeStart: Offset,
+            bladeStartFrac: Float,
+            ppu: Float,
+            dx: Float,
+            dy: Float,
+            len: Float,
+            ux: Float,
+            uy: Float,
+            nx: Float,
+            ny: Float,
+            thick: Float,
+            inkW: Float,
+            steel: Color,
+            steelDark: Color,
+            steelEdge: Color,
+            accent: Color,
+            accentDark: Color,
+            wood: Color,
+            woodLight: Color,
+        ) {
+            this.pommel = pommel
+            this.tip = tip
+            this.bladeStart = bladeStart
+            this.bladeStartFrac = bladeStartFrac
+            this.ppu = ppu
+            this.dx = dx
+            this.dy = dy
+            this.len = len
+            this.ux = ux
+            this.uy = uy
+            this.nx = nx
+            this.ny = ny
+            this.thick = thick
+            this.inkW = inkW
+            this.steel = steel
+            this.steelDark = steelDark
+            this.steelEdge = steelEdge
+            this.accent = accent
+            this.accentDark = accentDark
+            this.wood = wood
+            this.woodLight = woodLight
+            this.inkStroke = cachedStroke(inkW)
+        }
 
         fun pt(frac: Float, latPpu: Float = 0f): Offset = Offset(
             pommel.x + dx * frac + nx * latPpu * ppu,
@@ -59,6 +132,8 @@ internal object WeaponRenderer {
             origin.y + uy * alongPpu * ppu + ny * latPpu * ppu,
         )
     }
+
+    private val reusableFrame = WeaponFrame()
 
     fun DrawScope.drawDetailedWeapon(
         weapon: WeaponType,
@@ -80,7 +155,8 @@ internal object WeaponRenderer {
         val accent = Color(weapon.accentHex)
         val wood = Color(weapon.shaftTintHex)
 
-        val f = WeaponFrame(
+        val f = reusableFrame
+        f.set(
             pommel = pommel,
             tip = tip,
             bladeStart = bladeStart,
@@ -163,8 +239,8 @@ internal object WeaponRenderer {
         // Gold half-sword grip ring
         if (isHalfSword) {
             val midGrip = f.pt(weapon.halfSwordGripFrac)
-            drawCircle(Color(0x9CE5C57B), 0.076f * ppu, midGrip, style = Stroke(width = 3f))
-            drawCircle(inkColor.copy(alpha = 0.45f), 0.088f * ppu, midGrip, style = Stroke(width = 1.5f))
+            drawCircle(Color(0x9CE5C57B), 0.076f * ppu, midGrip, style = stroke3)
+            drawCircle(inkColor.copy(alpha = 0.45f), 0.088f * ppu, midGrip, style = stroke15)
         }
     }
 
@@ -237,20 +313,14 @@ internal object WeaponRenderer {
                 )
             }
             // Brass retaining rings
-            for (ringP in listOf(wa, wb)) {
-                drawLine(
-                    f.accent,
-                    Offset(ringP.x - f.nx * w * 0.62f, ringP.y - f.ny * w * 0.62f),
-                    Offset(ringP.x + f.nx * w * 0.62f, ringP.y + f.ny * w * 0.62f),
-                    strokeWidth = max(2f, f.ppu * 0.014f),
-                )
-            }
+            drawLine(f.accent, Offset(wa.x - f.nx * w * 0.62f, wa.y - f.ny * w * 0.62f), Offset(wa.x + f.nx * w * 0.62f, wa.y + f.ny * w * 0.62f), strokeWidth = max(2f, f.ppu * 0.014f))
+            drawLine(f.accent, Offset(wb.x - f.nx * w * 0.62f, wb.y - f.ny * w * 0.62f), Offset(wb.x + f.nx * w * 0.62f, wb.y + f.ny * w * 0.62f), strokeWidth = max(2f, f.ppu * 0.014f))
         }
         // Riveted iron langets anchoring head to shaft
         if (langetFracEnd > langetFracStart) {
             val la = f.pt(langetFracStart)
             val lb = f.pt(langetFracEnd)
-            for (side in listOf(-1f, 1f)) {
+            for (side in sideSigns) {
                 val off = w * 0.44f * side
                 drawLine(
                     color = f.steelDark,
@@ -282,13 +352,12 @@ internal object WeaponRenderer {
         // Bottom ferrule / spike cap
         if (buttSpike) {
             val capEnd = Offset(a.x - f.ux * 0.05f * f.ppu, a.y - f.uy * 0.05f * f.ppu)
-            val spk = Path().apply {
-                moveTo(a.x + f.nx * w * 0.56f, a.y + f.ny * w * 0.56f)
-                lineTo(capEnd.x, capEnd.y)
-                lineTo(a.x - f.nx * w * 0.56f, a.y - f.ny * w * 0.56f)
-                close()
-            }
-            inkPath(f, spk, f.steelDark)
+            tmpPath.reset()
+            tmpPath.moveTo(a.x + f.nx * w * 0.56f, a.y + f.ny * w * 0.56f)
+            tmpPath.lineTo(capEnd.x, capEnd.y)
+            tmpPath.lineTo(a.x - f.nx * w * 0.56f, a.y - f.ny * w * 0.56f)
+            tmpPath.close()
+            inkPath(f, tmpPath, f.steelDark)
         } else {
             drawCircle(inkColor, w * 0.62f + f.inkW * 0.6f, a)
             drawCircle(f.accent, w * 0.56f, a)
@@ -335,15 +404,14 @@ internal object WeaponRenderer {
             }
             1 -> {
                 // Faceted pear / scent-stopper pommel
-                val p = Path().apply {
-                    moveTo(c.x - f.ux * r * 1.25f, c.y - f.uy * r * 1.25f)
-                    lineTo(c.x + f.nx * r * 0.82f, c.y + f.ny * r * 0.82f)
-                    lineTo(c.x + f.ux * r * 0.95f + f.nx * r * 0.45f, c.y + f.uy * r * 0.95f + f.ny * r * 0.45f)
-                    lineTo(c.x + f.ux * r * 0.95f - f.nx * r * 0.45f, c.y + f.uy * r * 0.95f - f.ny * r * 0.45f)
-                    lineTo(c.x - f.nx * r * 0.82f, c.y - f.ny * r * 0.82f)
-                    close()
-                }
-                inkPath(f, p, f.steel)
+                tmpPath.reset()
+                tmpPath.moveTo(c.x - f.ux * r * 1.25f, c.y - f.uy * r * 1.25f)
+                tmpPath.lineTo(c.x + f.nx * r * 0.82f, c.y + f.ny * r * 0.82f)
+                tmpPath.lineTo(c.x + f.ux * r * 0.95f + f.nx * r * 0.45f, c.y + f.uy * r * 0.95f + f.ny * r * 0.45f)
+                tmpPath.lineTo(c.x + f.ux * r * 0.95f - f.nx * r * 0.45f, c.y + f.uy * r * 0.95f - f.ny * r * 0.45f)
+                tmpPath.lineTo(c.x - f.nx * r * 0.82f, c.y - f.ny * r * 0.82f)
+                tmpPath.close()
+                inkPath(f, tmpPath, f.steel)
                 drawLine(f.steelEdge, f.rel(c, -0.02f, 0.008f), f.rel(c, 0.02f, 0.005f), max(1.2f, r * 0.25f))
             }
             2 -> {
@@ -355,14 +423,13 @@ internal object WeaponRenderer {
             }
             else -> {
                 // Heavy fishtail / flared disc pommel
-                val p = Path().apply {
-                    moveTo(c.x - f.ux * r * 0.9f + f.nx * r * 1.1f, c.y - f.uy * r * 0.9f + f.ny * r * 1.1f)
-                    lineTo(c.x + f.ux * r * 0.9f + f.nx * r * 0.5f, c.y + f.uy * r * 0.9f + f.ny * r * 0.5f)
-                    lineTo(c.x + f.ux * r * 0.9f - f.nx * r * 0.5f, c.y + f.uy * r * 0.9f - f.ny * r * 0.5f)
-                    lineTo(c.x - f.ux * r * 0.9f - f.nx * r * 1.1f, c.y - f.uy * r * 0.9f - f.ny * r * 1.1f)
-                    close()
-                }
-                inkPath(f, p, f.accent)
+                tmpPath.reset()
+                tmpPath.moveTo(c.x - f.ux * r * 0.9f + f.nx * r * 1.1f, c.y - f.uy * r * 0.9f + f.ny * r * 1.1f)
+                tmpPath.lineTo(c.x + f.ux * r * 0.9f + f.nx * r * 0.5f, c.y + f.uy * r * 0.9f + f.ny * r * 0.5f)
+                tmpPath.lineTo(c.x + f.ux * r * 0.9f - f.nx * r * 0.5f, c.y + f.uy * r * 0.9f - f.ny * r * 0.5f)
+                tmpPath.lineTo(c.x - f.ux * r * 0.9f - f.nx * r * 1.1f, c.y - f.uy * r * 0.9f - f.ny * r * 1.1f)
+                tmpPath.close()
+                inkPath(f, tmpPath, f.accent)
             }
         }
     }
@@ -382,34 +449,31 @@ internal object WeaponRenderer {
         val baseBot = Offset(bs.x - f.nx * baseHalfW, bs.y - f.ny * baseHalfW)
 
         // Dark lower bevel
-        val lower = Path().apply {
-            moveTo(bs.x, bs.y)
-            lineTo(t.x, t.y)
-            lineTo(tipBot.x, tipBot.y)
-            lineTo(baseBot.x, baseBot.y)
-            close()
-        }
-        drawPath(lower, f.steelDark)
+        tmpPath.reset()
+        tmpPath.moveTo(bs.x, bs.y)
+        tmpPath.lineTo(t.x, t.y)
+        tmpPath.lineTo(tipBot.x, tipBot.y)
+        tmpPath.lineTo(baseBot.x, baseBot.y)
+        tmpPath.close()
+        drawPath(tmpPath, f.steelDark)
 
         // Bright upper bevel
-        val upper = Path().apply {
-            moveTo(bs.x, bs.y)
-            lineTo(baseTop.x, baseTop.y)
-            lineTo(tipTop.x, tipTop.y)
-            lineTo(t.x, t.y)
-            close()
-        }
-        drawPath(upper, f.steel)
+        tmpPath2.reset()
+        tmpPath2.moveTo(bs.x, bs.y)
+        tmpPath2.lineTo(baseTop.x, baseTop.y)
+        tmpPath2.lineTo(tipTop.x, tipTop.y)
+        tmpPath2.lineTo(t.x, t.y)
+        tmpPath2.close()
+        drawPath(tmpPath2, f.steel)
 
         // Outer bold ink contour
-        val full = Path().apply {
-            moveTo(baseTop.x, baseTop.y)
-            lineTo(tipTop.x, tipTop.y)
-            if (tipHalfW > 1f) lineTo(tipBot.x, tipBot.y)
-            lineTo(baseBot.x, baseBot.y)
-            close()
-        }
-        drawPath(full, inkColor, style = f.inkStroke)
+        tmpPath3.reset()
+        tmpPath3.moveTo(baseTop.x, baseTop.y)
+        tmpPath3.lineTo(tipTop.x, tipTop.y)
+        if (tipHalfW > 1f) tmpPath3.lineTo(tipBot.x, tipBot.y)
+        tmpPath3.lineTo(baseBot.x, baseBot.y)
+        tmpPath3.close()
+        drawPath(tmpPath3, inkColor, style = f.inkStroke)
 
         // Central recessed fuller groove + highlight lip
         if (fullerFrac > 0.08f) {
@@ -507,7 +571,7 @@ internal object WeaponRenderer {
             max(4f, 0.034f * f.ppu),
         )
         // Quillon finials
-        for (side in listOf(-1f, 1f)) {
+        for (side in sideSigns) {
             val q = Offset(f.bladeStart.x + f.nx * g * side, f.bladeStart.y + f.ny * g * side)
             drawCircle(inkColor, max(3f, 0.022f * f.ppu) + f.inkW * 0.6f, q)
             drawCircle(f.accentDark, max(2.5f, 0.020f * f.ppu), q)
@@ -531,17 +595,15 @@ internal object WeaponRenderer {
             max(3.6f, 0.028f * f.ppu),
         )
         // Knuckle bow ring
-        drawCircle(f.steelDark, 0.044f * f.ppu, f.rel(f.bladeStart, 0.04f, 0.04f), style = Stroke(width = max(2f, f.ppu * 0.014f)))
+        drawCircle(f.steelDark, 0.044f * f.ppu, f.rel(f.bladeStart, 0.04f, 0.04f), style = cachedStroke(max(2f, f.ppu * 0.014f)))
     }
 
     private fun DrawScope.drawGreatsword(f: WeaponFrame, wavy: Boolean) {
         drawLeatherGrip(f, f.pommel, f.bladeStart, 0.042f)
         drawPommel(f, 1, max(6f, f.thick * 0.92f))
         if (wavy) {
-            // Flame-undulating Flamberge blade
+            // Flame-undulating Flamberge blade (zero allocations)
             val steps = 14
-            val leftPts = ArrayList<Offset>(steps + 1)
-            val rightPts = ArrayList<Offset>(steps + 1)
             for (i in 0..steps) {
                 val t = i.toFloat() / steps
                 val cx = f.bladeStart.x + (f.tip.x - f.bladeStart.x) * t
@@ -549,16 +611,17 @@ internal object WeaponRenderer {
                 val taper = (1f - t * 0.85f).coerceAtLeast(0.08f)
                 val wave = if (i in 1 until steps) sin(t * PI * 6.0).toFloat() * 0.022f * f.ppu * taper else 0f
                 val hw = f.thick * 0.72f * taper
-                leftPts.add(Offset(cx + f.nx * (hw + wave), cy + f.ny * (hw + wave)))
-                rightPts.add(Offset(cx - f.nx * (hw - wave), cy - f.ny * (hw - wave)))
+                flambergeLeftX[i] = cx + f.nx * (hw + wave)
+                flambergeLeftY[i] = cy + f.ny * (hw + wave)
+                flambergeRightX[i] = cx - f.nx * (hw - wave)
+                flambergeRightY[i] = cy - f.ny * (hw - wave)
             }
-            val p = Path().apply {
-                moveTo(leftPts[0].x, leftPts[0].y)
-                for (i in 1..steps) lineTo(leftPts[i].x, leftPts[i].y)
-                for (i in steps downTo 0) lineTo(rightPts[i].x, rightPts[i].y)
-                close()
-            }
-            inkPath(f, p, f.steel)
+            tmpPath.reset()
+            tmpPath.moveTo(flambergeLeftX[0], flambergeLeftY[0])
+            for (i in 1..steps) tmpPath.lineTo(flambergeLeftX[i], flambergeLeftY[i])
+            for (i in steps downTo 0) tmpPath.lineTo(flambergeRightX[i], flambergeRightY[i])
+            tmpPath.close()
+            inkPath(f, tmpPath, f.steel)
             drawLine(f.steelDark, f.bladeStart, f.tip, strokeWidth = max(1.8f, f.thick * 0.24f))
         } else {
             drawTwoToneBlade(f, baseHalfW = f.thick * 0.74f, fullerFrac = 0.68f, etchTicks = true)
@@ -574,13 +637,15 @@ internal object WeaponRenderer {
             Offset(f.bladeStart.x - f.nx * g, f.bladeStart.y - f.ny * g),
             max(4.5f, 0.038f * f.ppu),
         )
-        for (side in listOf(-1f, 1f)) {
+        val ringInkStroke = cachedStroke(max(3f, f.ppu * 0.022f))
+        val ringGoldStroke = cachedStroke(max(1.6f, f.ppu * 0.012f))
+        for (side in sideSigns) {
             val ringCenter = Offset(f.bladeStart.x + f.nx * 0.055f * f.ppu * side, f.bladeStart.y + f.ny * 0.055f * f.ppu * side)
-            drawCircle(inkColor, 0.045f * f.ppu, ringCenter, style = Stroke(width = max(3f, f.ppu * 0.022f)))
-            drawCircle(f.accent, 0.045f * f.ppu, ringCenter, style = Stroke(width = max(1.6f, f.ppu * 0.012f)))
+            drawCircle(inkColor, 0.045f * f.ppu, ringCenter, style = ringInkStroke)
+            drawCircle(f.accent, 0.045f * f.ppu, ringCenter, style = ringGoldStroke)
         }
         // Pariershaken parrying lugs above ricasso
-        for (side in listOf(-1f, 1f)) {
+        for (side in sideSigns) {
             val lugEnd = f.rel(ricEnd, 0.045f, 0.12f * side)
             inkLine(f, f.accent, ricEnd, lugEnd, max(3.2f, 0.024f * f.ppu))
         }
@@ -591,7 +656,7 @@ internal object WeaponRenderer {
         drawPommel(f, 0, max(6f, f.thick * 0.96f))
         drawTwoToneBlade(f, baseHalfW = f.thick * 0.72f, fullerFrac = 0.62f, etchTicks = true)
         // Iconic down-angled V-shaped Highland guard with quatrefoil terminals
-        for (side in listOf(-1f, 1f)) {
+        for (side in sideSigns) {
             val qTip = f.rel(f.bladeStart, 0.11f, 0.165f * side)
             inkLine(f, f.accent, f.bladeStart, qTip, max(4f, 0.030f * f.ppu))
             for (k in 0 until 4) {
@@ -610,7 +675,7 @@ internal object WeaponRenderer {
         drawTwoToneBlade(f, baseHalfW = f.thick * 0.76f, tipHalfW = f.thick * 0.58f, fullerFrac = 0.74f, etchTicks = true)
         // Justice wheel emblem near tip
         val emblem = f.pt(0.84f)
-        drawCircle(f.accent, f.thick * 0.24f, emblem, style = Stroke(width = max(1.6f, f.ppu * 0.010f)))
+        drawCircle(f.accent, f.thick * 0.24f, emblem, style = cachedStroke(max(1.6f, f.ppu * 0.010f)))
         val g = 0.145f * f.ppu
         inkLine(
             f, f.accent,
@@ -630,13 +695,12 @@ internal object WeaponRenderer {
         drawPommel(f, 3, max(4.8f, f.thick * 0.65f))
         // Curved single-edged blade
         val mid = Offset((f.bladeStart.x + f.tip.x) * 0.5f, (f.bladeStart.y + f.tip.y) * 0.5f)
-        val p = Path().apply {
-            moveTo(f.bladeStart.x - f.nx * f.thick * 0.45f, f.bladeStart.y - f.ny * f.thick * 0.45f)
-            quadraticTo(mid.x + f.nx * f.ppu * curve, mid.y + f.ny * f.ppu * curve, f.tip.x, f.tip.y)
-            quadraticTo(mid.x - f.nx * f.thick * 0.96f, mid.y - f.ny * f.thick * 0.96f, f.bladeStart.x + f.nx * f.thick * 0.58f, f.bladeStart.y + f.ny * f.thick * 0.58f)
-            close()
-        }
-        inkPath(f, p, f.steel)
+        tmpPath.reset()
+        tmpPath.moveTo(f.bladeStart.x - f.nx * f.thick * 0.45f, f.bladeStart.y - f.ny * f.thick * 0.45f)
+        tmpPath.quadraticTo(mid.x + f.nx * f.ppu * curve, mid.y + f.ny * f.ppu * curve, f.tip.x, f.tip.y)
+        tmpPath.quadraticTo(mid.x - f.nx * f.thick * 0.96f, mid.y - f.ny * f.thick * 0.96f, f.bladeStart.x + f.nx * f.thick * 0.58f, f.bladeStart.y + f.ny * f.thick * 0.58f)
+        tmpPath.close()
+        inkPath(f, tmpPath, f.steel)
         drawLine(f.steelEdge, f.bladeStart, f.tip, strokeWidth = max(1.5f, f.thick * 0.22f))
         // Guard + German side nagel nail
         val g = (if (isGross) 0.115f else 0.13f) * f.ppu
@@ -654,14 +718,13 @@ internal object WeaponRenderer {
         drawLeatherGrip(f, f.pommel, f.bladeStart, 0.036f)
         drawPommel(f, 0, max(5f, f.thick * 0.65f))
         val swell = f.pt(0.76f)
-        val p = Path().apply {
-            moveTo(f.bladeStart.x - f.nx * f.thick * 0.34f, f.bladeStart.y - f.ny * f.thick * 0.34f)
-            lineTo(swell.x - f.nx * f.thick * 0.42f, swell.y - f.ny * f.thick * 0.42f)
-            lineTo(f.tip.x, f.tip.y)
-            quadraticTo(swell.x + f.nx * f.thick * 1.18f, swell.y + f.ny * f.thick * 1.18f, f.bladeStart.x + f.nx * f.thick * 0.42f, f.bladeStart.y + f.ny * f.thick * 0.42f)
-            close()
-        }
-        inkPath(f, p, f.steel)
+        tmpPath.reset()
+        tmpPath.moveTo(f.bladeStart.x - f.nx * f.thick * 0.34f, f.bladeStart.y - f.ny * f.thick * 0.34f)
+        tmpPath.lineTo(swell.x - f.nx * f.thick * 0.42f, swell.y - f.ny * f.thick * 0.42f)
+        tmpPath.lineTo(f.tip.x, f.tip.y)
+        tmpPath.quadraticTo(swell.x + f.nx * f.thick * 1.18f, swell.y + f.ny * f.thick * 1.18f, f.bladeStart.x + f.nx * f.thick * 0.42f, f.bladeStart.y + f.ny * f.thick * 0.42f)
+        tmpPath.close()
+        inkPath(f, tmpPath, f.steel)
         drawLine(f.steelEdge, f.rel(f.bladeStart, 0.05f, 0.022f), f.rel(swell, 0.02f, 0.056f), max(1.6f, f.thick * 0.16f))
         val g = 0.11f * f.ppu
         inkLine(
@@ -674,21 +737,20 @@ internal object WeaponRenderer {
 
     private fun DrawScope.drawDusack(f: WeaponFrame) {
         // Curved integral hand-guard loop
-        val loop = Path().apply {
-            moveTo(f.pommel.x, f.pommel.y)
-            quadraticTo(f.rel(f.pommel, 0.10f, -0.10f).x, f.rel(f.pommel, 0.10f, -0.10f).y, f.bladeStart.x, f.bladeStart.y)
-        }
-        drawPath(loop, inkColor, style = Stroke(width = 0.042f * f.ppu, cap = StrokeCap.Round))
-        drawPath(loop, f.steelDark, style = Stroke(width = 0.026f * f.ppu, cap = StrokeCap.Round))
+        tmpPath.reset()
+        tmpPath.moveTo(f.pommel.x, f.pommel.y)
+        val loopCtrl = f.rel(f.pommel, 0.10f, -0.10f)
+        tmpPath.quadraticTo(loopCtrl.x, loopCtrl.y, f.bladeStart.x, f.bladeStart.y)
+        drawPath(tmpPath, inkColor, style = cachedStroke(0.042f * f.ppu))
+        drawPath(tmpPath, f.steelDark, style = cachedStroke(0.026f * f.ppu))
         drawLeatherGrip(f, f.pommel, f.bladeStart, 0.034f)
         val mid = Offset((f.bladeStart.x + f.tip.x) * 0.5f, (f.bladeStart.y + f.tip.y) * 0.5f)
-        val blade = Path().apply {
-            moveTo(f.bladeStart.x - f.nx * f.thick * 0.36f, f.bladeStart.y - f.ny * f.thick * 0.36f)
-            quadraticTo(mid.x + f.nx * 0.10f * f.ppu, mid.y + f.ny * 0.10f * f.ppu, f.tip.x, f.tip.y)
-            quadraticTo(mid.x - f.nx * f.thick * 0.85f, mid.y - f.ny * f.thick * 0.85f, f.bladeStart.x + f.nx * f.thick * 0.54f, f.bladeStart.y + f.ny * f.thick * 0.54f)
-            close()
-        }
-        inkPath(f, blade, f.steel)
+        tmpPath2.reset()
+        tmpPath2.moveTo(f.bladeStart.x - f.nx * f.thick * 0.36f, f.bladeStart.y - f.ny * f.thick * 0.36f)
+        tmpPath2.quadraticTo(mid.x + f.nx * 0.10f * f.ppu, mid.y + f.ny * 0.10f * f.ppu, f.tip.x, f.tip.y)
+        tmpPath2.quadraticTo(mid.x - f.nx * f.thick * 0.85f, mid.y - f.ny * f.thick * 0.85f, f.bladeStart.x + f.nx * f.thick * 0.54f, f.bladeStart.y + f.ny * f.thick * 0.54f)
+        tmpPath2.close()
+        inkPath(f, tmpPath2, f.steel)
     }
 
     private fun DrawScope.drawCinquedea(f: WeaponFrame) {
@@ -696,13 +758,13 @@ internal object WeaponRenderer {
         drawPommel(f, 3, max(4.6f, f.thick * 0.55f))
         // Extra wide triangular blade with twin parallel fullers
         drawTwoToneBlade(f, baseHalfW = f.thick * 0.92f, fullerFrac = 0.0f, etchTicks = true)
-        for (side in listOf(-1f, 1f)) {
+        for (side in sideSigns) {
             val fa = f.rel(f.bladeStart, 0.04f, 0.024f * side)
             val fb = f.rel(f.pt(0.72f), 0f, 0.008f * side)
             drawLine(inkColor.copy(alpha = 0.45f), fa, fb, strokeWidth = max(1.6f, f.thick * 0.18f), cap = StrokeCap.Round)
         }
         // Arched Italian renaissance guard
-        for (side in listOf(-1f, 1f)) {
+        for (side in sideSigns) {
             inkLine(f, f.accent, f.bladeStart, f.rel(f.bladeStart, 0.06f, 0.10f * side), max(3.6f, 0.028f * f.ppu))
         }
     }
@@ -712,10 +774,12 @@ internal object WeaponRenderer {
         drawPommel(f, 3, max(5.2f, f.thick * 0.72f))
         drawTwoToneBlade(f, baseHalfW = f.thick * 0.72f, fullerFrac = 0.65f, etchTicks = true)
         // Iconic figure-8 S-guard
-        for (side in listOf(-1f, 1f)) {
+        val katzInkStroke = cachedStroke(max(4.2f, 0.028f * f.ppu))
+        val katzGoldStroke = cachedStroke(max(2.2f, 0.016f * f.ppu))
+        for (side in sideSigns) {
             val rc = Offset(f.bladeStart.x + f.nx * 0.068f * f.ppu * side, f.bladeStart.y + f.ny * 0.068f * f.ppu * side)
-            drawCircle(inkColor, 0.048f * f.ppu, rc, style = Stroke(width = max(4.2f, 0.028f * f.ppu)))
-            drawCircle(f.accent, 0.048f * f.ppu, rc, style = Stroke(width = max(2.2f, 0.016f * f.ppu)))
+            drawCircle(inkColor, 0.048f * f.ppu, rc, style = katzInkStroke)
+            drawCircle(f.accent, 0.048f * f.ppu, rc, style = katzGoldStroke)
         }
     }
 
@@ -726,13 +790,14 @@ internal object WeaponRenderer {
         // Ornate swept hilt knuckle-bow + dual side rings
         val g = 0.125f * f.ppu
         inkLine(f, f.steel, Offset(f.bladeStart.x + f.nx * g, f.bladeStart.y + f.ny * g), Offset(f.bladeStart.x - f.nx * g, f.bladeStart.y - f.ny * g), max(3f, 0.024f * f.ppu))
-        val bow = Path().apply {
-            moveTo(f.pommel.x - f.nx * 0.02f * f.ppu, f.pommel.y - f.ny * 0.02f * f.ppu)
-            quadraticTo(f.rel(f.pommel, 0.10f, -0.105f).x, f.rel(f.pommel, 0.10f, -0.105f).y, f.rel(f.bladeStart, 0f, -0.09f).x, f.rel(f.bladeStart, 0f, -0.09f).y)
-        }
-        drawPath(bow, inkColor, style = Stroke(width = max(4.5f, 0.028f * f.ppu), cap = StrokeCap.Round))
-        drawPath(bow, f.steel, style = Stroke(width = max(2.4f, 0.016f * f.ppu), cap = StrokeCap.Round))
-        drawCircle(f.accent, 0.048f * f.ppu, f.rel(f.bladeStart, 0.055f, 0.02f), style = Stroke(width = max(2.0f, 0.012f * f.ppu)))
+        tmpPath.reset()
+        tmpPath.moveTo(f.pommel.x - f.nx * 0.02f * f.ppu, f.pommel.y - f.ny * 0.02f * f.ppu)
+        val bowCtrl = f.rel(f.pommel, 0.10f, -0.105f)
+        val bowEnd = f.rel(f.bladeStart, 0f, -0.09f)
+        tmpPath.quadraticTo(bowCtrl.x, bowCtrl.y, bowEnd.x, bowEnd.y)
+        drawPath(tmpPath, inkColor, style = cachedStroke(max(4.5f, 0.028f * f.ppu)))
+        drawPath(tmpPath, f.steel, style = cachedStroke(max(2.4f, 0.016f * f.ppu)))
+        drawCircle(f.accent, 0.048f * f.ppu, f.rel(f.bladeStart, 0.055f, 0.02f), style = cachedStroke(max(2.0f, 0.012f * f.ppu)))
     }
 
     private fun DrawScope.drawSchiavona(f: WeaponFrame) {
@@ -742,8 +807,8 @@ internal object WeaponRenderer {
         // Venetian lattice basket hilt
         val basketCenter = Offset((f.pommel.x + f.bladeStart.x) * 0.5f, (f.pommel.y + f.bladeStart.y) * 0.5f)
         val br = 0.072f * f.ppu
-        drawCircle(inkColor, br + f.inkW * 0.6f, basketCenter, style = Stroke(width = max(4f, 0.024f * f.ppu)))
-        drawCircle(f.accent, br, basketCenter, style = Stroke(width = max(2f, 0.014f * f.ppu)))
+        drawCircle(inkColor, br + f.inkW * 0.6f, basketCenter, style = cachedStroke(max(4f, 0.024f * f.ppu)))
+        drawCircle(f.accent, br, basketCenter, style = cachedStroke(max(2f, 0.014f * f.ppu)))
         for (i in -1..1) {
             val lat = i * 0.036f
             drawLine(f.steel, f.rel(f.pommel, 0.02f, lat), f.rel(f.bladeStart, -0.01f, lat * 1.4f), max(1.8f, 0.012f * f.ppu))
@@ -757,21 +822,17 @@ internal object WeaponRenderer {
     private fun DrawScope.drawRondelDagger(f: WeaponFrame) {
         drawLeatherGrip(f, f.pommel, f.bladeStart, 0.028f)
         drawTwoToneBlade(f, baseHalfW = f.thick * 0.72f, fullerFrac = 0.0f)
-        for (disc in listOf(f.pommel, f.bladeStart)) {
-            inkLine(
-                f, f.accent,
-                Offset(disc.x + f.nx * 0.056f * f.ppu, disc.y + f.ny * 0.056f * f.ppu),
-                Offset(disc.x - f.nx * 0.056f * f.ppu, disc.y - f.ny * 0.056f * f.ppu),
-                max(4.5f, 0.030f * f.ppu),
-            )
-        }
+        val discSpan = 0.056f * f.ppu
+        val discW = max(4.5f, 0.030f * f.ppu)
+        inkLine(f, f.accent, Offset(f.pommel.x + f.nx * discSpan, f.pommel.y + f.ny * discSpan), Offset(f.pommel.x - f.nx * discSpan, f.pommel.y - f.ny * discSpan), discW)
+        inkLine(f, f.accent, Offset(f.bladeStart.x + f.nx * discSpan, f.bladeStart.y + f.ny * discSpan), Offset(f.bladeStart.x - f.nx * discSpan, f.bladeStart.y - f.ny * discSpan), discW)
     }
 
     private fun DrawScope.drawBollockDagger(f: WeaponFrame) {
         drawLeatherGrip(f, f.pommel, f.bladeStart, 0.030f, darkWood = true)
         drawPommel(f, 0, max(3.6f, f.thick * 0.72f))
         drawTwoToneBlade(f, baseHalfW = f.thick * 0.72f, fullerFrac = 0.42f)
-        for (side in listOf(-1f, 1f)) {
+        for (side in sideSigns) {
             val lobe = Offset(f.bladeStart.x + f.nx * 0.034f * f.ppu * side, f.bladeStart.y + f.ny * 0.034f * f.ppu * side)
             drawCircle(inkColor, 0.028f * f.ppu + f.inkW * 0.6f, lobe)
             drawCircle(f.wood, 0.026f * f.ppu, lobe)
@@ -785,14 +846,9 @@ internal object WeaponRenderer {
         }
         drawTwoToneBlade(f, baseHalfW = f.thick * 0.74f, fullerFrac = 0.55f)
         // H-shaped guard and pommel bars
-        for (bar in listOf(f.pommel to 0.064f, f.bladeStart to 0.078f)) {
-            inkLine(
-                f, f.steelDark,
-                Offset(bar.first.x + f.nx * bar.second * f.ppu, bar.first.y + f.ny * bar.second * f.ppu),
-                Offset(bar.first.x - f.nx * bar.second * f.ppu, bar.first.y - f.ny * bar.second * f.ppu),
-                max(4f, 0.028f * f.ppu),
-            )
-        }
+        val barW = max(4f, 0.028f * f.ppu)
+        inkLine(f, f.steelDark, Offset(f.pommel.x + f.nx * 0.064f * f.ppu, f.pommel.y + f.ny * 0.064f * f.ppu), Offset(f.pommel.x - f.nx * 0.064f * f.ppu, f.pommel.y - f.ny * 0.064f * f.ppu), barW)
+        inkLine(f, f.steelDark, Offset(f.bladeStart.x + f.nx * 0.078f * f.ppu, f.bladeStart.y + f.ny * 0.078f * f.ppu), Offset(f.bladeStart.x - f.nx * 0.078f * f.ppu, f.bladeStart.y - f.ny * 0.078f * f.ppu), barW)
     }
 
     private fun DrawScope.drawMainGauche(f: WeaponFrame) {
@@ -800,13 +856,13 @@ internal object WeaponRenderer {
         drawPommel(f, 1, max(3.6f, f.thick * 0.90f))
         drawTwoToneBlade(f, baseHalfW = f.thick * 0.68f, fullerFrac = 0.36f)
         // Deep sail guard + long quillons
-        val sail = Path().apply {
-            moveTo(f.pommel.x - f.nx * 0.04f * f.ppu, f.pommel.y - f.ny * 0.04f * f.ppu)
-            quadraticTo(f.rel(f.bladeStart, -0.05f, -0.10f).x, f.rel(f.bladeStart, -0.05f, -0.10f).y, f.bladeStart.x - f.nx * 0.08f * f.ppu, f.bladeStart.y - f.ny * 0.08f * f.ppu)
-            lineTo(f.bladeStart.x + f.nx * 0.02f * f.ppu, f.bladeStart.y + f.ny * 0.02f * f.ppu)
-            close()
-        }
-        inkPath(f, sail, f.steelDark)
+        tmpPath.reset()
+        tmpPath.moveTo(f.pommel.x - f.nx * 0.04f * f.ppu, f.pommel.y - f.ny * 0.04f * f.ppu)
+        val sailCtrl = f.rel(f.bladeStart, -0.05f, -0.10f)
+        tmpPath.quadraticTo(sailCtrl.x, sailCtrl.y, f.bladeStart.x - f.nx * 0.08f * f.ppu, f.bladeStart.y - f.ny * 0.08f * f.ppu)
+        tmpPath.lineTo(f.bladeStart.x + f.nx * 0.02f * f.ppu, f.bladeStart.y + f.ny * 0.02f * f.ppu)
+        tmpPath.close()
+        inkPath(f, tmpPath, f.steelDark)
         inkLine(f, f.steel, Offset(f.bladeStart.x + f.nx * 0.11f * f.ppu, f.bladeStart.y + f.ny * 0.11f * f.ppu), Offset(f.bladeStart.x - f.nx * 0.11f * f.ppu, f.bladeStart.y - f.ny * 0.11f * f.ppu), max(3f, 0.020f * f.ppu))
     }
 
@@ -814,9 +870,10 @@ internal object WeaponRenderer {
         drawLeatherGrip(f, f.pommel, f.bladeStart, 0.024f)
         drawTwoToneBlade(f, baseHalfW = f.thick * 0.72f, fullerFrac = 0.0f)
         drawLine(Color.White.copy(alpha = 0.85f), f.bladeStart, f.tip, strokeWidth = max(1.2f, f.thick * 0.25f))
-        for (disc in listOf(f.pommel, f.bladeStart)) {
-            inkLine(f, f.accent, Offset(disc.x + f.nx * 0.045f * f.ppu, disc.y + f.ny * 0.045f * f.ppu), Offset(disc.x - f.nx * 0.045f * f.ppu, disc.y - f.ny * 0.045f * f.ppu), max(3.6f, 0.022f * f.ppu))
-        }
+        val span = 0.045f * f.ppu
+        val w = max(3.6f, 0.022f * f.ppu)
+        inkLine(f, f.accent, Offset(f.pommel.x + f.nx * span, f.pommel.y + f.ny * span), Offset(f.pommel.x - f.nx * span, f.pommel.y - f.ny * span), w)
+        inkLine(f, f.accent, Offset(f.bladeStart.x + f.nx * span, f.bladeStart.y + f.ny * span), Offset(f.bladeStart.x - f.nx * span, f.bladeStart.y - f.ny * span), w)
     }
 
     // =========================================================================
@@ -832,13 +889,12 @@ internal object WeaponRenderer {
         val mc = f.pt(0.84f)
         val r = f.thick * 0.88f
         // Central iron finial spike
-        val cap = Path().apply {
-            moveTo(mc.x + f.nx * r * 0.36f, mc.y + f.ny * r * 0.36f)
-            lineTo(f.tip.x, f.tip.y)
-            lineTo(mc.x - f.nx * r * 0.36f, mc.y - f.ny * r * 0.36f)
-            close()
-        }
-        inkPath(f, cap, f.steel)
+        tmpPath.reset()
+        tmpPath.moveTo(mc.x + f.nx * r * 0.36f, mc.y + f.ny * r * 0.36f)
+        tmpPath.lineTo(f.tip.x, f.tip.y)
+        tmpPath.lineTo(mc.x - f.nx * r * 0.36f, mc.y - f.ny * r * 0.36f)
+        tmpPath.close()
+        inkPath(f, tmpPath, f.steel)
         drawCircle(inkColor, r + f.inkW * 0.85f, mc)
         drawCircle(f.steelDark, r, mc)
         for (a in 0 until flanges) {
@@ -854,25 +910,24 @@ internal object WeaponRenderer {
         val mc = f.pt(0.84f)
         val r = f.thick * 0.90f
         // Top thrust nail spike
-        val topSpike = Path().apply {
-            moveTo(mc.x + f.nx * 0.026f * f.ppu, mc.y + f.ny * 0.026f * f.ppu)
-            lineTo(f.tip.x + f.ux * 0.04f * f.ppu, f.tip.y + f.uy * 0.04f * f.ppu)
-            lineTo(mc.x - f.nx * 0.026f * f.ppu, mc.y - f.ny * 0.026f * f.ppu)
-            close()
-        }
-        inkPath(f, topSpike, f.steel)
+        tmpPath.reset()
+        tmpPath.moveTo(mc.x + f.nx * 0.026f * f.ppu, mc.y + f.ny * 0.026f * f.ppu)
+        tmpPath.lineTo(f.tip.x + f.ux * 0.04f * f.ppu, f.tip.y + f.uy * 0.04f * f.ppu)
+        tmpPath.lineTo(mc.x - f.nx * 0.026f * f.ppu, mc.y - f.ny * 0.026f * f.ppu)
+        tmpPath.close()
+        inkPath(f, tmpPath, f.steel)
         // Iron-banded spiked hardwood head
         for (a in 0 until 8) {
             val ang = a * (PI * 2.0 / 8.0).toFloat()
             val sEnd = Offset(mc.x + cos(ang) * r * 1.38f, mc.y + sin(ang) * r * 1.38f)
             val sL = Offset(mc.x + cos(ang + 0.25f) * r * 0.78f, mc.y + sin(ang + 0.25f) * r * 0.78f)
             val sR = Offset(mc.x + cos(ang - 0.25f) * r * 0.78f, mc.y + sin(ang - 0.25f) * r * 0.78f)
-            val sp = Path().apply { moveTo(sL.x, sL.y); lineTo(sEnd.x, sEnd.y); lineTo(sR.x, sR.y); close() }
-            inkPath(f, sp, f.steelEdge)
+            tmpPath.reset(); tmpPath.moveTo(sL.x, sL.y); tmpPath.lineTo(sEnd.x, sEnd.y); tmpPath.lineTo(sR.x, sR.y); tmpPath.close()
+            inkPath(f, tmpPath, f.steelEdge)
         }
         drawCircle(inkColor, r + f.inkW * 0.85f, mc)
         drawCircle(f.wood, r, mc)
-        drawCircle(f.steelDark, r * 0.88f, mc, style = Stroke(width = max(2.2f, 0.018f * f.ppu)))
+        drawCircle(f.steelDark, r * 0.88f, mc, style = cachedStroke(max(2.2f, 0.018f * f.ppu)))
         drawCircle(f.steel, r * 0.32f, mc)
     }
 
@@ -888,7 +943,7 @@ internal object WeaponRenderer {
             val sag = sin(t * PI).toFloat() * -0.032f * f.ppu
             val cur = Offset(shaftEnd.x + (ball.x - shaftEnd.x) * t + f.nx * sag, shaftEnd.y + (ball.y - shaftEnd.y) * t + f.ny * sag)
             inkLine(f, f.steel, prev, cur, max(3f, 0.018f * f.ppu))
-            drawCircle(f.accentDark, max(2f, 0.012f * f.ppu), cur, style = Stroke(width = 1.6f))
+            drawCircle(f.accentDark, max(2f, 0.012f * f.ppu), cur, style = stroke16)
             prev = cur
         }
         val r = f.thick * 0.72f
@@ -907,7 +962,7 @@ internal object WeaponRenderer {
         drawWoodShaft(f, f.pommel, hinge, 0.044f, langetFracStart = 0.58f, langetFracEnd = 0.68f, buttSpike = true, leatherWrapFrac = 0.34f)
         // Heavy iron chain ring
         drawCircle(inkColor, 0.030f * f.ppu + f.inkW * 0.6f, hinge)
-        drawCircle(f.steel, 0.028f * f.ppu, hinge, style = Stroke(width = max(3f, 0.018f * f.ppu)))
+        drawCircle(f.steel, 0.028f * f.ppu, hinge, style = cachedStroke(max(3f, 0.018f * f.ppu)))
         // Hinged iron-bound swinging beater bar
         val beaterEnd = f.pt(0.98f, -0.09f)
         inkLine(f, f.wood, hinge, beaterEnd, 0.056f * f.ppu, StrokeCap.Round)
@@ -931,26 +986,29 @@ internal object WeaponRenderer {
         )
         val hc = f.pt(headFrac)
         // Top thrust spike
-        val sp = Path().apply {
-            moveTo(hc.x + f.nx * 0.032f * f.ppu, hc.y + f.ny * 0.032f * f.ppu)
-            lineTo(f.tip.x, f.tip.y)
-            lineTo(hc.x - f.nx * 0.032f * f.ppu, hc.y - f.ny * 0.032f * f.ppu)
-            close()
-        }
-        inkPath(f, sp, f.steelEdge)
+        tmpPath.reset()
+        tmpPath.moveTo(hc.x + f.nx * 0.032f * f.ppu, hc.y + f.ny * 0.032f * f.ppu)
+        tmpPath.lineTo(f.tip.x, f.tip.y)
+        tmpPath.lineTo(hc.x - f.nx * 0.032f * f.ppu, hc.y - f.ny * 0.032f * f.ppu)
+        tmpPath.close()
+        inkPath(f, tmpPath, f.steelEdge)
         // Rear curved armor-punching crow's beak
-        val beak = Path().apply {
-            moveTo(f.rel(hc, 0.03f, -0.02f).x, f.rel(hc, 0.03f, -0.02f).y)
-            quadraticTo(f.rel(hc, 0.01f, -0.16f).x, f.rel(hc, 0.01f, -0.16f).y, f.rel(hc, -0.045f, -0.24f).x, f.rel(hc, -0.045f, -0.24f).y)
-            quadraticTo(f.rel(hc, -0.035f, -0.12f).x, f.rel(hc, -0.035f, -0.12f).y, f.rel(hc, -0.032f, -0.02f).x, f.rel(hc, -0.032f, -0.02f).y)
-            close()
-        }
-        inkPath(f, beak, f.steel)
+        val bkA = f.rel(hc, 0.03f, -0.02f)
+        val bkB = f.rel(hc, 0.01f, -0.16f)
+        val bkC = f.rel(hc, -0.045f, -0.24f)
+        val bkD = f.rel(hc, -0.035f, -0.12f)
+        val bkE = f.rel(hc, -0.032f, -0.02f)
+        tmpPath.reset()
+        tmpPath.moveTo(bkA.x, bkA.y)
+        tmpPath.quadraticTo(bkB.x, bkB.y, bkC.x, bkC.y)
+        tmpPath.quadraticTo(bkD.x, bkD.y, bkE.x, bkE.y)
+        tmpPath.close()
+        inkPath(f, tmpPath, f.steel)
         // Hammer face
         val hFaceEnd = f.rel(hc, 0f, 0.155f)
         inkLine(f, f.steelDark, hc, hFaceEnd, 0.076f * f.ppu, StrokeCap.Square)
         if (fourProng) {
-            for (o in listOf(-0.028f, 0.028f)) {
+            for (o in hammerProngOffsets) {
                 val pStart = f.rel(hFaceEnd, o, 0f)
                 val pEnd = f.rel(hFaceEnd, o * 1.15f, 0.048f)
                 inkLine(f, f.steelEdge, pStart, pEnd, max(2.2f, 0.016f * f.ppu))
@@ -967,14 +1025,13 @@ internal object WeaponRenderer {
         val topR = f.rel(hc, 0.095f, 0.19f)
         val botR = f.rel(hc, -0.095f, 0.19f)
         val botL = f.rel(hc, -0.095f, -0.19f)
-        val block = Path().apply {
-            moveTo(topL.x, topL.y); lineTo(topR.x, topR.y); lineTo(botR.x, botR.y); lineTo(botL.x, botL.y); close()
-        }
-        inkPath(f, block, f.wood)
+        tmpPath.reset()
+        tmpPath.moveTo(topL.x, topL.y); tmpPath.lineTo(topR.x, topR.y); tmpPath.lineTo(botR.x, botR.y); tmpPath.lineTo(botL.x, botL.y); tmpPath.close()
+        inkPath(f, tmpPath, f.wood)
         // Heavy riveted iron bands clamping both striking faces
-        for (side in listOf(-1f, 1f)) {
+        for (side in sideSigns) {
             inkLine(f, f.steelDark, f.rel(hc, 0.098f, 0.16f * side), f.rel(hc, -0.098f, 0.16f * side), 0.050f * f.ppu, StrokeCap.Square)
-            for (r in listOf(-0.05f, 0f, 0.05f)) {
+            for (r in maulRivetOffsets) {
                 drawCircle(f.steelEdge, max(1.6f, 0.011f * f.ppu), f.rel(hc, r, 0.16f * side))
             }
         }
@@ -1002,25 +1059,25 @@ internal object WeaponRenderer {
             steelShaft = steelShaft,
         )
         if (hasRearFluke) {
-            val fluke = Path().apply {
-                moveTo(f.rel(hc, 0.025f, -0.02f).x, f.rel(hc, 0.025f, -0.02f).y)
-                lineTo(f.rel(hc, -0.01f, -0.18f).x, f.rel(hc, -0.01f, -0.18f).y)
-                lineTo(f.rel(hc, -0.035f, -0.02f).x, f.rel(hc, -0.035f, -0.02f).y)
-                close()
-            }
-            inkPath(f, fluke, f.steel)
+            val fA = f.rel(hc, 0.025f, -0.02f)
+            val fB = f.rel(hc, -0.01f, -0.18f)
+            val fC = f.rel(hc, -0.035f, -0.02f)
+            tmpPath.reset()
+            tmpPath.moveTo(fA.x, fA.y); tmpPath.lineTo(fB.x, fB.y); tmpPath.lineTo(fC.x, fC.y); tmpPath.close()
+            inkPath(f, tmpPath, f.steel)
         }
-        val beard = Path().apply {
-            moveTo(f.rel(hc, -0.05f * scale, 0f).x, f.rel(hc, -0.05f * scale, 0f).y)
-            lineTo(f.rel(hc, 0.12f * scale, 0.24f * scale).x, f.rel(hc, 0.12f * scale, 0.24f * scale).y)
-            quadraticTo(
-                f.rel(hc, -0.04f * scale, 0.30f * scale).x, f.rel(hc, -0.04f * scale, 0.30f * scale).y,
-                f.rel(hc, -0.22f * scale, 0.16f * scale).x, f.rel(hc, -0.22f * scale, 0.16f * scale).y,
-            )
-            lineTo(f.rel(hc, -0.10f * scale, 0f).x, f.rel(hc, -0.10f * scale, 0f).y)
-            close()
-        }
-        inkPath(f, beard, f.steel)
+        val bA = f.rel(hc, -0.05f * scale, 0f)
+        val bB = f.rel(hc, 0.12f * scale, 0.24f * scale)
+        val bC = f.rel(hc, -0.04f * scale, 0.30f * scale)
+        val bD = f.rel(hc, -0.22f * scale, 0.16f * scale)
+        val bE = f.rel(hc, -0.10f * scale, 0f)
+        tmpPath.reset()
+        tmpPath.moveTo(bA.x, bA.y)
+        tmpPath.lineTo(bB.x, bB.y)
+        tmpPath.quadraticTo(bC.x, bC.y, bD.x, bD.y)
+        tmpPath.lineTo(bE.x, bE.y)
+        tmpPath.close()
+        inkPath(f, tmpPath, f.steel)
         drawLine(f.steelEdge, f.rel(hc, 0.10f * scale, 0.225f * scale), f.rel(hc, -0.18f * scale, 0.165f * scale), max(2.2f, 0.018f * f.ppu))
         drawCircle(f.accent, max(2.2f, 0.016f * f.ppu), hc)
     }
@@ -1028,14 +1085,20 @@ internal object WeaponRenderer {
     private fun DrawScope.drawDaneAxe(f: WeaponFrame) {
         val hc = f.pt(0.84f)
         drawWoodShaft(f, f.pommel, f.pt(0.94f), 0.044f, langetFracStart = 0.66f, langetFracEnd = 0.80f, buttSpike = true, leatherWrapFrac = 0.36f)
-        val crescent = Path().apply {
-            moveTo(f.rel(hc, 0.04f, 0f).x, f.rel(hc, 0.04f, 0f).y)
-            quadraticTo(f.rel(hc, 0.12f, 0.18f).x, f.rel(hc, 0.12f, 0.18f).y, f.rel(hc, 0.22f, 0.27f).x, f.rel(hc, 0.22f, 0.27f).y)
-            quadraticTo(f.rel(hc, -0.02f, 0.33f).x, f.rel(hc, -0.02f, 0.33f).y, f.rel(hc, -0.24f, 0.22f).x, f.rel(hc, -0.24f, 0.22f).y)
-            quadraticTo(f.rel(hc, -0.10f, 0.12f).x, f.rel(hc, -0.10f, 0.12f).y, f.rel(hc, -0.06f, 0f).x, f.rel(hc, -0.06f, 0f).y)
-            close()
-        }
-        inkPath(f, crescent, f.steel)
+        val d0 = f.rel(hc, 0.04f, 0f)
+        val d1 = f.rel(hc, 0.12f, 0.18f)
+        val d2 = f.rel(hc, 0.22f, 0.27f)
+        val d3 = f.rel(hc, -0.02f, 0.33f)
+        val d4 = f.rel(hc, -0.24f, 0.22f)
+        val d5 = f.rel(hc, -0.10f, 0.12f)
+        val d6 = f.rel(hc, -0.06f, 0f)
+        tmpPath.reset()
+        tmpPath.moveTo(d0.x, d0.y)
+        tmpPath.quadraticTo(d1.x, d1.y, d2.x, d2.y)
+        tmpPath.quadraticTo(d3.x, d3.y, d4.x, d4.y)
+        tmpPath.quadraticTo(d5.x, d5.y, d6.x, d6.y)
+        tmpPath.close()
+        inkPath(f, tmpPath, f.steel)
         drawLine(f.steelEdge, f.rel(hc, 0.19f, 0.255f), f.rel(hc, -0.21f, 0.21f), max(2.4f, 0.018f * f.ppu))
         drawCircle(f.accent, 0.018f * f.ppu, f.rel(hc, 0.02f, 0.08f))
     }
@@ -1046,21 +1109,26 @@ internal object WeaponRenderer {
         val b = f.tip
         // Rear curved climbing hook
         val hk = f.pt(0.76f)
-        val hook = Path().apply {
-            moveTo(hk.x, hk.y)
-            quadraticTo(f.rel(hk, -0.02f, -0.14f).x, f.rel(hk, -0.02f, -0.14f).y, f.rel(hk, -0.14f, -0.18f).x, f.rel(hk, -0.14f, -0.18f).y)
-            quadraticTo(f.rel(hk, -0.06f, -0.08f).x, f.rel(hk, -0.06f, -0.08f).y, f.rel(hk, -0.05f, 0f).x, f.rel(hk, -0.05f, 0f).y)
-            close()
-        }
-        inkPath(f, hook, f.steelDark)
-        val blade = Path().apply {
-            moveTo(a.x, a.y)
-            lineTo(f.rel(a, 0.10f, 0.17f).x, f.rel(a, 0.10f, 0.17f).y)
-            quadraticTo(f.rel(f.pt(0.84f), 0.02f, 0.22f).x, f.rel(f.pt(0.84f), 0.02f, 0.22f).y, b.x, b.y)
-            lineTo(f.pt(0.90f).x, f.pt(0.90f).y)
-            close()
-        }
-        inkPath(f, blade, f.steel)
+        val h1 = f.rel(hk, -0.02f, -0.14f)
+        val h2 = f.rel(hk, -0.14f, -0.18f)
+        val h3 = f.rel(hk, -0.06f, -0.08f)
+        val h4 = f.rel(hk, -0.05f, 0f)
+        tmpPath.reset()
+        tmpPath.moveTo(hk.x, hk.y)
+        tmpPath.quadraticTo(h1.x, h1.y, h2.x, h2.y)
+        tmpPath.quadraticTo(h3.x, h3.y, h4.x, h4.y)
+        tmpPath.close()
+        inkPath(f, tmpPath, f.steelDark)
+        val b1 = f.rel(a, 0.10f, 0.17f)
+        val b2 = f.rel(f.pt(0.84f), 0.02f, 0.22f)
+        val b3 = f.pt(0.90f)
+        tmpPath.reset()
+        tmpPath.moveTo(a.x, a.y)
+        tmpPath.lineTo(b1.x, b1.y)
+        tmpPath.quadraticTo(b2.x, b2.y, b.x, b.y)
+        tmpPath.lineTo(b3.x, b3.y)
+        tmpPath.close()
+        inkPath(f, tmpPath, f.steel)
         drawLine(f.steelEdge, f.rel(a, 0.10f, 0.16f), b, max(2f, 0.016f * f.ppu))
     }
 
@@ -1069,29 +1137,35 @@ internal object WeaponRenderer {
         val pBot = f.pt(0.58f)
         val pMid = f.pt(0.76f)
         val pTop = f.tip
-        val moon = Path().apply {
-            moveTo(pBot.x, pBot.y)
-            quadraticTo(f.rel(pBot, 0.12f, 0.14f).x, f.rel(pBot, 0.12f, 0.14f).y, f.rel(pMid, 0.02f, 0.24f).x, f.rel(pMid, 0.02f, 0.24f).y)
-            quadraticTo(f.rel(pTop, -0.10f, 0.19f).x, f.rel(pTop, -0.10f, 0.19f).y, pTop.x, pTop.y)
-            lineTo(f.pt(0.82f).x, f.pt(0.82f).y)
-            quadraticTo(f.rel(pMid, -0.02f, 0.08f).x, f.rel(pMid, -0.02f, 0.08f).y, pBot.x, pBot.y)
-            close()
-        }
-        inkPath(f, moon, f.steel)
+        val m1 = f.rel(pBot, 0.12f, 0.14f)
+        val m2 = f.rel(pMid, 0.02f, 0.24f)
+        val m3 = f.rel(pTop, -0.10f, 0.19f)
+        val m4 = f.pt(0.82f)
+        val m5 = f.rel(pMid, -0.02f, 0.08f)
+        tmpPath.reset()
+        tmpPath.moveTo(pBot.x, pBot.y)
+        tmpPath.quadraticTo(m1.x, m1.y, m2.x, m2.y)
+        tmpPath.quadraticTo(m3.x, m3.y, pTop.x, pTop.y)
+        tmpPath.lineTo(m4.x, m4.y)
+        tmpPath.quadraticTo(m5.x, m5.y, pBot.x, pBot.y)
+        tmpPath.close()
+        inkPath(f, tmpPath, f.steel)
         drawLine(f.steelEdge, f.rel(pMid, 0f, 0.22f), pTop, max(2.2f, 0.018f * f.ppu))
     }
 
     private fun DrawScope.drawWoodsmanAxe(f: WeaponFrame) {
         drawWoodShaft(f, f.pommel, f.pt(0.92f), 0.046f, langetFracStart = 0.70f, langetFracEnd = 0.80f, buttSpike = false, leatherWrapFrac = 0.20f)
         val hc = f.pt(0.82f)
-        val wedge = Path().apply {
-            moveTo(f.rel(hc, 0.04f, -0.06f).x, f.rel(hc, 0.04f, -0.06f).y)
-            lineTo(f.rel(hc, 0.09f, 0.22f).x, f.rel(hc, 0.09f, 0.22f).y)
-            quadraticTo(f.rel(hc, 0f, 0.25f).x, f.rel(hc, 0f, 0.25f).y, f.rel(hc, -0.11f, 0.22f).x, f.rel(hc, -0.11f, 0.22f).y)
-            lineTo(f.rel(hc, -0.05f, -0.06f).x, f.rel(hc, -0.05f, -0.06f).y)
-            close()
-        }
-        inkPath(f, wedge, f.steelDark)
+        val w0 = f.rel(hc, 0.04f, -0.06f)
+        val w1 = f.rel(hc, 0.09f, 0.22f)
+        val w2 = f.rel(hc, 0f, 0.25f)
+        val w3 = f.rel(hc, -0.11f, 0.22f)
+        val w4 = f.rel(hc, -0.05f, -0.06f)
+        tmpPath.reset()
+        tmpPath.moveTo(w0.x, w0.y); tmpPath.lineTo(w1.x, w1.y)
+        tmpPath.quadraticTo(w2.x, w2.y, w3.x, w3.y)
+        tmpPath.lineTo(w4.x, w4.y); tmpPath.close()
+        inkPath(f, tmpPath, f.steelDark)
         drawLine(f.steelEdge, f.rel(hc, 0.075f, 0.21f), f.rel(hc, -0.095f, 0.21f), max(2.4f, 0.020f * f.ppu))
     }
 
@@ -1116,14 +1190,12 @@ internal object WeaponRenderer {
     private fun DrawScope.drawPartisan(f: WeaponFrame) {
         drawWoodShaft(f, f.pommel, f.bladeStart, 0.040f, langetFracStart = 0.60f, langetFracEnd = f.bladeStartFrac, buttSpike = true, leatherWrapFrac = 0.38f)
         // Winged ceremonial flanking blades
-        for (side in listOf(-1f, 1f)) {
-            val wing = Path().apply {
-                moveTo(f.bladeStart.x, f.bladeStart.y)
-                lineTo(f.rel(f.bladeStart, 0.11f, 0.125f * side).x, f.rel(f.bladeStart, 0.11f, 0.125f * side).y)
-                lineTo(f.rel(f.bladeStart, 0.16f, 0.028f * side).x, f.rel(f.bladeStart, 0.16f, 0.028f * side).y)
-                close()
-            }
-            inkPath(f, wing, f.steel)
+        for (side in sideSigns) {
+            val w1 = f.rel(f.bladeStart, 0.11f, 0.125f * side)
+            val w2 = f.rel(f.bladeStart, 0.16f, 0.028f * side)
+            tmpPath.reset()
+            tmpPath.moveTo(f.bladeStart.x, f.bladeStart.y); tmpPath.lineTo(w1.x, w1.y); tmpPath.lineTo(w2.x, w2.y); tmpPath.close()
+            inkPath(f, tmpPath, f.steel)
         }
         drawTwoToneBlade(f, baseHalfW = 0.056f * f.ppu, fullerFrac = 0.62f, etchTicks = true)
         drawTassel(f, f.pt(f.bladeStartFrac - 0.03f), Color(0xFFB3241D))
@@ -1132,14 +1204,17 @@ internal object WeaponRenderer {
     private fun DrawScope.drawRanseur(f: WeaponFrame) {
         drawWoodShaft(f, f.pommel, f.bladeStart, 0.040f, langetFracStart = 0.60f, langetFracEnd = f.bladeStartFrac, buttSpike = true, leatherWrapFrac = 0.38f)
         // Twin upward-swept fork prongs flanking the central pike
-        for (side in listOf(-1f, 1f)) {
-            val prong = Path().apply {
-                moveTo(f.bladeStart.x, f.bladeStart.y)
-                quadraticTo(f.rel(f.bladeStart, 0.04f, 0.13f * side).x, f.rel(f.bladeStart, 0.04f, 0.13f * side).y, f.rel(f.bladeStart, 0.22f, 0.14f * side).x, f.rel(f.bladeStart, 0.22f, 0.14f * side).y)
-                quadraticTo(f.rel(f.bladeStart, 0.08f, 0.07f * side).x, f.rel(f.bladeStart, 0.08f, 0.07f * side).y, f.rel(f.bladeStart, 0.06f, 0.02f * side).x, f.rel(f.bladeStart, 0.06f, 0.02f * side).y)
-                close()
-            }
-            inkPath(f, prong, f.steelDark)
+        for (side in sideSigns) {
+            val p1 = f.rel(f.bladeStart, 0.04f, 0.13f * side)
+            val p2 = f.rel(f.bladeStart, 0.22f, 0.14f * side)
+            val p3 = f.rel(f.bladeStart, 0.08f, 0.07f * side)
+            val p4 = f.rel(f.bladeStart, 0.06f, 0.02f * side)
+            tmpPath.reset()
+            tmpPath.moveTo(f.bladeStart.x, f.bladeStart.y)
+            tmpPath.quadraticTo(p1.x, p1.y, p2.x, p2.y)
+            tmpPath.quadraticTo(p3.x, p3.y, p4.x, p4.y)
+            tmpPath.close()
+            inkPath(f, tmpPath, f.steelDark)
         }
         drawTwoToneBlade(f, baseHalfW = 0.040f * f.ppu, fullerFrac = 0.50f)
         drawTassel(f, f.pt(f.bladeStartFrac - 0.03f), f.accent)
@@ -1147,24 +1222,25 @@ internal object WeaponRenderer {
 
     private fun DrawScope.drawBillhook(f: WeaponFrame, refined: Boolean) {
         drawWoodShaft(f, f.pommel, f.bladeStart, 0.044f, langetFracStart = 0.56f, langetFracEnd = f.bladeStartFrac, buttSpike = true, leatherWrapFrac = 0.34f)
-        val hook = Path().apply {
-            moveTo(f.bladeStart.x - f.nx * 0.04f * f.ppu, f.bladeStart.y - f.ny * 0.04f * f.ppu)
-            lineTo(f.rel(f.bladeStart, 0.28f, 0.02f).x, f.rel(f.bladeStart, 0.28f, 0.02f).y)
-            quadraticTo(f.rel(f.tip, 0.01f, 0.18f).x, f.rel(f.tip, 0.01f, 0.18f).y, f.tip.x, f.tip.y)
-            lineTo(f.rel(f.bladeStart, 0.15f, -0.07f).x, f.rel(f.bladeStart, 0.15f, -0.07f).y)
-            close()
-        }
-        inkPath(f, hook, f.steel)
+        val h1 = f.rel(f.bladeStart, 0.28f, 0.02f)
+        val h2 = f.rel(f.tip, 0.01f, 0.18f)
+        val h3 = f.rel(f.bladeStart, 0.15f, -0.07f)
+        tmpPath.reset()
+        tmpPath.moveTo(f.bladeStart.x - f.nx * 0.04f * f.ppu, f.bladeStart.y - f.ny * 0.04f * f.ppu)
+        tmpPath.lineTo(h1.x, h1.y)
+        tmpPath.quadraticTo(h2.x, h2.y, f.tip.x, f.tip.y)
+        tmpPath.lineTo(h3.x, h3.y)
+        tmpPath.close()
+        inkPath(f, tmpPath, f.steel)
         if (refined) {
             // Twin rear armor-catching spikes of the Guisarme
-            for (o in listOf(0.10f, 0.24f)) {
-                val sp = Path().apply {
-                    moveTo(f.rel(f.bladeStart, o + 0.03f, -0.02f).x, f.rel(f.bladeStart, o + 0.03f, -0.02f).y)
-                    lineTo(f.rel(f.bladeStart, o + 0.02f, -0.17f).x, f.rel(f.bladeStart, o + 0.02f, -0.17f).y)
-                    lineTo(f.rel(f.bladeStart, o - 0.02f, -0.02f).x, f.rel(f.bladeStart, o - 0.02f, -0.02f).y)
-                    close()
-                }
-                inkPath(f, sp, f.steelEdge)
+            for (o in guisarmeSpikeOffsets) {
+                val s0 = f.rel(f.bladeStart, o + 0.03f, -0.02f)
+                val s1 = f.rel(f.bladeStart, o + 0.02f, -0.17f)
+                val s2 = f.rel(f.bladeStart, o - 0.02f, -0.02f)
+                tmpPath.reset()
+                tmpPath.moveTo(s0.x, s0.y); tmpPath.lineTo(s1.x, s1.y); tmpPath.lineTo(s2.x, s2.y); tmpPath.close()
+                inkPath(f, tmpPath, f.steelEdge)
             }
             drawTassel(f, f.pt(f.bladeStartFrac - 0.04f))
         }
@@ -1173,38 +1249,34 @@ internal object WeaponRenderer {
     private fun DrawScope.drawGlaive(f: WeaponFrame) {
         drawWoodShaft(f, f.pommel, f.bladeStart, 0.044f, langetFracStart = 0.56f, langetFracEnd = f.bladeStartFrac, buttSpike = true, leatherWrapFrac = 0.36f)
         val mid = Offset((f.bladeStart.x + f.tip.x) * 0.5f, (f.bladeStart.y + f.tip.y) * 0.5f)
-        val blade = Path().apply {
-            moveTo(f.bladeStart.x - f.nx * 0.032f * f.ppu, f.bladeStart.y - f.ny * 0.032f * f.ppu)
-            quadraticTo(mid.x - f.nx * 0.055f * f.ppu, mid.y - f.ny * 0.055f * f.ppu, f.tip.x, f.tip.y)
-            quadraticTo(mid.x + f.nx * 0.14f * f.ppu, mid.y + f.ny * 0.14f * f.ppu, f.bladeStart.x + f.nx * 0.068f * f.ppu, f.bladeStart.y + f.ny * 0.068f * f.ppu)
-            close()
-        }
-        inkPath(f, blade, f.steel)
+        tmpPath.reset()
+        tmpPath.moveTo(f.bladeStart.x - f.nx * 0.032f * f.ppu, f.bladeStart.y - f.ny * 0.032f * f.ppu)
+        tmpPath.quadraticTo(mid.x - f.nx * 0.055f * f.ppu, mid.y - f.ny * 0.055f * f.ppu, f.tip.x, f.tip.y)
+        tmpPath.quadraticTo(mid.x + f.nx * 0.14f * f.ppu, mid.y + f.ny * 0.14f * f.ppu, f.bladeStart.x + f.nx * 0.068f * f.ppu, f.bladeStart.y + f.ny * 0.068f * f.ppu)
+        tmpPath.close()
+        inkPath(f, tmpPath, f.steel)
         drawLine(f.steelEdge, f.rel(f.bladeStart, 0.05f, 0.06f), f.tip, max(2f, 0.015f * f.ppu))
         // Rear dorsal hook spike
-        val lug = Path().apply {
-            moveTo(f.rel(f.bladeStart, 0.12f, -0.02f).x, f.rel(f.bladeStart, 0.12f, -0.02f).y)
-            lineTo(f.rel(f.bladeStart, 0.10f, -0.14f).x, f.rel(f.bladeStart, 0.10f, -0.14f).y)
-            lineTo(f.rel(f.bladeStart, 0.06f, -0.02f).x, f.rel(f.bladeStart, 0.06f, -0.02f).y)
-            close()
-        }
-        inkPath(f, lug, f.steelDark)
+        val l0 = f.rel(f.bladeStart, 0.12f, -0.02f)
+        val l1 = f.rel(f.bladeStart, 0.10f, -0.14f)
+        val l2 = f.rel(f.bladeStart, 0.06f, -0.02f)
+        tmpPath.reset()
+        tmpPath.moveTo(l0.x, l0.y); tmpPath.lineTo(l1.x, l1.y); tmpPath.lineTo(l2.x, l2.y); tmpPath.close()
+        inkPath(f, tmpPath, f.steelDark)
         drawTassel(f, f.pt(f.bladeStartFrac - 0.02f), Color(0xFFA6201A))
     }
 
     private fun DrawScope.drawVoulge(f: WeaponFrame) {
         drawWoodShaft(f, f.pommel, f.pt(0.84f), 0.048f, langetFracStart = 0.56f, langetFracEnd = 0.70f, buttSpike = true, leatherWrapFrac = 0.32f)
-        val cleaver = Path().apply {
-            moveTo(f.bladeStart.x, f.bladeStart.y)
-            lineTo(f.rel(f.bladeStart, 0.06f, 0.18f).x, f.rel(f.bladeStart, 0.06f, 0.18f).y)
-            lineTo(f.rel(f.pt(0.90f), 0f, 0.16f).x, f.rel(f.pt(0.90f), 0f, 0.16f).y)
-            lineTo(f.tip.x, f.tip.y)
-            lineTo(f.pt(0.84f).x, f.pt(0.84f).y)
-            close()
-        }
-        inkPath(f, cleaver, f.steel)
+        val c1 = f.rel(f.bladeStart, 0.06f, 0.18f)
+        val c2 = f.rel(f.pt(0.90f), 0f, 0.16f)
+        val c3 = f.pt(0.84f)
+        tmpPath.reset()
+        tmpPath.moveTo(f.bladeStart.x, f.bladeStart.y)
+        tmpPath.lineTo(c1.x, c1.y); tmpPath.lineTo(c2.x, c2.y); tmpPath.lineTo(f.tip.x, f.tip.y); tmpPath.lineTo(c3.x, c3.y); tmpPath.close()
+        inkPath(f, tmpPath, f.steel)
         drawLine(f.steelEdge, f.rel(f.bladeStart, 0.06f, 0.17f), f.rel(f.pt(0.90f), 0f, 0.15f), max(2.2f, 0.018f * f.ppu))
-        for (rf in listOf(0.70f, 0.80f)) {
+        for (rf in voulgeBandFracs) {
             val rp = f.pt(rf)
             inkLine(f, f.steelDark, Offset(rp.x - f.nx * 0.045f * f.ppu, rp.y - f.ny * 0.045f * f.ppu), Offset(rp.x + f.nx * 0.045f * f.ppu, rp.y + f.ny * 0.045f * f.ppu), max(3f, 0.022f * f.ppu))
         }
@@ -1214,30 +1286,29 @@ internal object WeaponRenderer {
         val hc = f.pt(0.76f)
         drawWoodShaft(f, f.pommel, hc, 0.044f, langetFracStart = 0.58f, langetFracEnd = 0.74f, buttSpike = true, leatherWrapFrac = 0.36f)
         // Top pike
-        val pike = Path().apply {
-            moveTo(hc.x + f.nx * 0.042f * f.ppu, hc.y + f.ny * 0.042f * f.ppu)
-            lineTo(f.tip.x, f.tip.y)
-            lineTo(hc.x - f.nx * 0.042f * f.ppu, hc.y - f.ny * 0.042f * f.ppu)
-            close()
-        }
-        inkPath(f, pike, f.steelEdge)
+        tmpPath.reset()
+        tmpPath.moveTo(hc.x + f.nx * 0.042f * f.ppu, hc.y + f.ny * 0.042f * f.ppu)
+        tmpPath.lineTo(f.tip.x, f.tip.y)
+        tmpPath.lineTo(hc.x - f.nx * 0.042f * f.ppu, hc.y - f.ny * 0.042f * f.ppu)
+        tmpPath.close()
+        inkPath(f, tmpPath, f.steelEdge)
         // Sweeping broad axe head
-        val axe = Path().apply {
-            moveTo(f.rel(hc, -0.06f, 0f).x, f.rel(hc, -0.06f, 0f).y)
-            lineTo(f.rel(hc, 0.14f, 0.23f).x, f.rel(hc, 0.14f, 0.23f).y)
-            quadraticTo(f.rel(hc, 0f, 0.26f).x, f.rel(hc, 0f, 0.26f).y, f.rel(hc, -0.15f, 0.21f).x, f.rel(hc, -0.15f, 0.21f).y)
-            close()
-        }
-        inkPath(f, axe, f.steel)
+        val a0 = f.rel(hc, -0.06f, 0f)
+        val a1 = f.rel(hc, 0.14f, 0.23f)
+        val a2 = f.rel(hc, 0f, 0.26f)
+        val a3 = f.rel(hc, -0.15f, 0.21f)
+        tmpPath.reset()
+        tmpPath.moveTo(a0.x, a0.y); tmpPath.lineTo(a1.x, a1.y)
+        tmpPath.quadraticTo(a2.x, a2.y, a3.x, a3.y); tmpPath.close()
+        inkPath(f, tmpPath, f.steel)
         drawLine(f.steelEdge, f.rel(hc, 0.12f, 0.215f), f.rel(hc, -0.13f, 0.20f), max(2.2f, 0.016f * f.ppu))
         // Rear curved beak
-        val hook = Path().apply {
-            moveTo(f.rel(hc, 0.04f, -0.02f).x, f.rel(hc, 0.04f, -0.02f).y)
-            lineTo(f.rel(hc, -0.06f, -0.19f).x, f.rel(hc, -0.06f, -0.19f).y)
-            lineTo(f.rel(hc, -0.04f, -0.02f).x, f.rel(hc, -0.04f, -0.02f).y)
-            close()
-        }
-        inkPath(f, hook, f.steelDark)
+        val k0 = f.rel(hc, 0.04f, -0.02f)
+        val k1 = f.rel(hc, -0.06f, -0.19f)
+        val k2 = f.rel(hc, -0.04f, -0.02f)
+        tmpPath.reset()
+        tmpPath.moveTo(k0.x, k0.y); tmpPath.lineTo(k1.x, k1.y); tmpPath.lineTo(k2.x, k2.y); tmpPath.close()
+        inkPath(f, tmpPath, f.steelDark)
         drawTassel(f, f.pt(0.68f))
     }
 
@@ -1245,24 +1316,24 @@ internal object WeaponRenderer {
         val hc = f.pt(0.80f)
         drawWoodShaft(f, f.pommel, hc, 0.046f, langetFracStart = 0.60f, langetFracEnd = 0.78f, buttSpike = true, leatherWrapFrac = 0.36f)
         // Top diamond spike
-        val spike = Path().apply {
-            moveTo(hc.x + f.nx * 0.036f * f.ppu, hc.y + f.ny * 0.036f * f.ppu)
-            lineTo(f.tip.x, f.tip.y)
-            lineTo(hc.x - f.nx * 0.036f * f.ppu, hc.y - f.ny * 0.036f * f.ppu)
-            close()
-        }
-        inkPath(f, spike, f.steelEdge)
+        tmpPath.reset()
+        tmpPath.moveTo(hc.x + f.nx * 0.036f * f.ppu, hc.y + f.ny * 0.036f * f.ppu)
+        tmpPath.lineTo(f.tip.x, f.tip.y)
+        tmpPath.lineTo(hc.x - f.nx * 0.036f * f.ppu, hc.y - f.ny * 0.036f * f.ppu)
+        tmpPath.close()
+        inkPath(f, tmpPath, f.steelEdge)
         // Front crescent axe blade
-        val axe = Path().apply {
-            moveTo(f.rel(hc, -0.08f, 0f).x, f.rel(hc, -0.08f, 0f).y)
-            lineTo(f.rel(hc, 0.11f, 0.20f).x, f.rel(hc, 0.11f, 0.20f).y)
-            quadraticTo(f.rel(hc, 0f, 0.24f).x, f.rel(hc, 0f, 0.24f).y, f.rel(hc, -0.11f, 0.16f).x, f.rel(hc, -0.11f, 0.16f).y)
-            close()
-        }
-        inkPath(f, axe, f.steel)
+        val p0 = f.rel(hc, -0.08f, 0f)
+        val p1 = f.rel(hc, 0.11f, 0.20f)
+        val p2 = f.rel(hc, 0f, 0.24f)
+        val p3 = f.rel(hc, -0.11f, 0.16f)
+        tmpPath.reset()
+        tmpPath.moveTo(p0.x, p0.y); tmpPath.lineTo(p1.x, p1.y)
+        tmpPath.quadraticTo(p2.x, p2.y, p3.x, p3.y); tmpPath.close()
+        inkPath(f, tmpPath, f.steel)
         // Rear spiked hammer block
         inkLine(f, f.steelDark, hc, f.rel(hc, 0f, -0.145f), 0.072f * f.ppu, StrokeCap.Square)
-        for (k in listOf(-0.025f, 0.025f)) {
+        for (k in poleaxeSpikeOffsets) {
             drawCircle(f.steelEdge, max(1.6f, 0.012f * f.ppu), f.rel(hc, k, -0.165f))
         }
         drawCircle(f.accent, max(2.6f, 0.020f * f.ppu), hc)
@@ -1272,27 +1343,24 @@ internal object WeaponRenderer {
     private fun DrawScope.drawGoedendag(f: WeaponFrame) {
         val collar = f.pt(0.76f)
         // Tapering heavy Flemish oak club body
-        val club = Path().apply {
-            moveTo(f.rel(f.pommel, 0f, 0.026f).x, f.rel(f.pommel, 0f, 0.026f).y)
-            lineTo(f.rel(collar, 0f, 0.056f).x, f.rel(collar, 0f, 0.056f).y)
-            lineTo(f.rel(collar, 0f, -0.056f).x, f.rel(collar, 0f, -0.056f).y)
-            lineTo(f.rel(f.pommel, 0f, -0.026f).x, f.rel(f.pommel, 0f, -0.026f).y)
-            close()
-        }
-        inkPath(f, club, f.wood)
+        val c0 = f.rel(f.pommel, 0f, 0.026f)
+        val c1 = f.rel(collar, 0f, 0.056f)
+        val c2 = f.rel(collar, 0f, -0.056f)
+        val c3 = f.rel(f.pommel, 0f, -0.026f)
+        tmpPath.reset()
+        tmpPath.moveTo(c0.x, c0.y); tmpPath.lineTo(c1.x, c1.y); tmpPath.lineTo(c2.x, c2.y); tmpPath.lineTo(c3.x, c3.y); tmpPath.close()
+        inkPath(f, tmpPath, f.wood)
         // Heavy riveted iron collar ferrule
         inkLine(f, f.steelDark, f.rel(collar, 0f, -0.062f), f.rel(collar, 0f, 0.062f), 0.052f * f.ppu, StrokeCap.Square)
-        for (s in listOf(-0.032f, 0f, 0.032f)) {
+        for (s in goedendagStudOffsets) {
             drawCircle(f.accent, max(1.6f, 0.012f * f.ppu), f.rel(collar, 0f, s))
         }
         // Thick armor-piercing steel spike emerging from the collar
-        val sp = Path().apply {
-            moveTo(f.rel(collar, 0.02f, 0.030f).x, f.rel(collar, 0.02f, 0.030f).y)
-            lineTo(f.tip.x, f.tip.y)
-            lineTo(f.rel(collar, 0.02f, -0.030f).x, f.rel(collar, 0.02f, -0.030f).y)
-            close()
-        }
-        inkPath(f, sp, f.steelEdge)
+        val s0 = f.rel(collar, 0.02f, 0.030f)
+        val s1 = f.rel(collar, 0.02f, -0.030f)
+        tmpPath.reset()
+        tmpPath.moveTo(s0.x, s0.y); tmpPath.lineTo(f.tip.x, f.tip.y); tmpPath.lineTo(s1.x, s1.y); tmpPath.close()
+        inkPath(f, tmpPath, f.steelEdge)
     }
 
     // =========================================================================
@@ -1310,30 +1378,29 @@ internal object WeaponRenderer {
         val inkW = (0.018f * ppu).coerceIn(2.2f, 4.6f)
         when (weapon.shieldStyle) {
             ShieldStyle.HEATER -> {
-                val heater = Path().apply {
-                    moveTo(pos.x - r * 0.85f, pos.y - r * 0.95f)
-                    lineTo(pos.x + r * 0.85f, pos.y - r * 0.95f)
-                    lineTo(pos.x + r * 0.80f, pos.y + r * 0.05f)
-                    quadraticTo(pos.x + r * 0.60f, pos.y + r * 0.85f, pos.x, pos.y + r * 1.15f)
-                    quadraticTo(pos.x - r * 0.60f, pos.y + r * 0.85f, pos.x - r * 0.80f, pos.y + r * 0.05f)
-                    close()
-                }
-                drawPath(heater, Color(tunicColorHex))
+                tmpPath.reset()
+                tmpPath.moveTo(pos.x - r * 0.85f, pos.y - r * 0.95f)
+                tmpPath.lineTo(pos.x + r * 0.85f, pos.y - r * 0.95f)
+                tmpPath.lineTo(pos.x + r * 0.80f, pos.y + r * 0.05f)
+                tmpPath.quadraticTo(pos.x + r * 0.60f, pos.y + r * 0.85f, pos.x, pos.y + r * 1.15f)
+                tmpPath.quadraticTo(pos.x - r * 0.60f, pos.y + r * 0.85f, pos.x - r * 0.80f, pos.y + r * 0.05f)
+                tmpPath.close()
+                drawPath(tmpPath, Color(tunicColorHex))
                 // Heraldic gold cross + central iron rivet boss
                 drawLine(Color(0xFFD6AE5A), Offset(pos.x - r * 0.76f, pos.y - r * 0.22f), Offset(pos.x + r * 0.76f, pos.y - r * 0.22f), strokeWidth = r * 0.20f)
                 drawLine(Color(0xFFD6AE5A), Offset(pos.x, pos.y - r * 0.90f), Offset(pos.x, pos.y + r * 0.96f), strokeWidth = r * 0.16f)
-                drawPath(heater, metal, style = Stroke(width = max(4f, r * 0.20f), join = StrokeJoin.Round))
-                drawPath(heater, inkColor, style = Stroke(width = inkW, join = StrokeJoin.Round))
+                drawPath(tmpPath, metal, style = cachedStroke(max(4f, r * 0.20f)))
+                drawPath(tmpPath, inkColor, style = cachedStroke(inkW))
             }
             ShieldStyle.ROUND -> {
                 drawCircle(inkColor, r + inkW, pos)
                 drawCircle(Color(tunicColorHex), r, pos)
                 // Vertical timber plank seams
-                for (px in listOf(-0.45f, 0f, 0.45f)) {
+                for (px in roundShieldPlanks) {
                     val halfY = kotlin.math.sqrt((1f - px * px).coerceAtLeast(0f)) * r * 0.96f
                     drawLine(inkColor.copy(alpha = 0.26f), Offset(pos.x + r * px, pos.y - halfY), Offset(pos.x + r * px, pos.y + halfY), strokeWidth = max(1.2f, r * 0.05f))
                 }
-                drawCircle(metal, r, pos, style = Stroke(width = max(4f, r * 0.18f)))
+                drawCircle(metal, r, pos, style = cachedStroke(max(4f, r * 0.18f)))
                 for (i in 0 until 8) {
                     val ang = i * (PI * 2.0 / 8.0).toFloat()
                     drawCircle(Color(0xFFD6AE5A), max(1.8f, r * 0.055f), Offset(pos.x + cos(ang) * r * 0.88f, pos.y + sin(ang) * r * 0.88f))
@@ -1346,7 +1413,7 @@ internal object WeaponRenderer {
                 // Ribbed steel Buckler
                 drawCircle(inkColor, r + inkW, pos)
                 drawCircle(shade(metal, 0.80f), r, pos)
-                drawCircle(metal, r * 0.72f, pos, style = Stroke(width = max(2f, r * 0.14f)))
+                drawCircle(metal, r * 0.72f, pos, style = cachedStroke(max(2f, r * 0.14f)))
                 drawCircle(inkColor, r * 0.34f + inkW * 0.5f, pos)
                 drawCircle(Color(0xFFD6AE5A), r * 0.30f, pos)
                 drawCircle(Color(0xFFF6F9FC).copy(alpha = 0.75f), r * 0.10f, Offset(pos.x - r * 0.07f, pos.y - r * 0.07f))

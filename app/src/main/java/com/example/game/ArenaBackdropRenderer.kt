@@ -1134,7 +1134,7 @@ internal object ArenaBackdropRenderer {
                         strokeWidth = (1.6f * ads).coerceAtMost(3.5f),
                     )
                     drawLine(topHighlight, Offset(ax, ay + 1.5f), Offset(bx, by + 1.5f), strokeWidth = (2.4f * ads).coerceAtMost(5.2f))
-                    drawPath(tmpPath, inkColor.copy(alpha = 0.90f), style = Stroke(width = (2.1f * ads).coerceIn(2f, 4.6f), join = StrokeJoin.Round))
+                    drawPath(tmpPath, inkColor.copy(alpha = 0.90f), style = strokeFenceBanner)
                 }
 
                 val aTop = aty + (aby - aty) * 0.20f
@@ -1183,7 +1183,7 @@ internal object ArenaBackdropRenderer {
                 tmpPath.lineTo(postLeft + pw + strokeW * 0.35f, pty)
                 tmpPath.close()
                 drawPath(tmpPath, woodHi)
-                drawPath(tmpPath, inkColor, style = Stroke(width = strokeW * 0.72f, join = StrokeJoin.Round))
+                drawPath(tmpPath, inkColor, style = strokeBanner)
 
                 drawCircle(ironCol, (pw * 0.14f).coerceAtLeast(2f), Offset(pbx, pty + ph * 0.24f))
                 drawCircle(ironCol, (pw * 0.14f).coerceAtLeast(2f), Offset(pbx, pty + ph * 0.68f))

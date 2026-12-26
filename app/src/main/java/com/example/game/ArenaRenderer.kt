@@ -154,6 +154,8 @@ class ArenaRenderer {
     private val tmpPath = Path()
     private val markerStroke = Stroke(width = 2.5f, join = StrokeJoin.Round)
     private val bladeGuideStroke = Stroke(width = 2.5f)
+    private val shockStrokeHeavy = Stroke(width = 4.2f)
+    private val shockStrokeLight = Stroke(width = 2.4f)
 
     private val calloutStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
@@ -317,7 +319,7 @@ class ArenaRenderer {
                         color = Color(p.colorHex).copy(alpha = alpha * 0.75f),
                         radius = rad,
                         center = Offset(px, py),
-                        style = Stroke(width = max(2f, 5f * alpha)),
+                        style = if (alpha > 0.5f) shockStrokeHeavy else shockStrokeLight,
                     )
                 }
             }

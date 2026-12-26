@@ -1,10 +1,14 @@
 package com.example.ui
 
+import android.graphics.Paint
+import android.graphics.Typeface
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -58,17 +62,21 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
@@ -104,25 +112,17 @@ private val CheatGreenActionBorder = Color(0x8838B064)
 private val CheatRedActionBorder = Color(0x88C8322B)
 private val CheatAmberActionBorder = Color(0x88E59F3C)
 
-// System SansSerif avoids heavy TTF glyph shaping across 1,000 micro-buttons during fast scroll
-private val CheatTitleIdleStyle = TextStyle(
-    fontFamily = FontFamily.SansSerif,
-    fontSize = 9.5.sp,
-    lineHeight = 11.sp,
-    fontWeight = FontWeight.Medium,
-    color = ParchmentMuted,
-)
-private val CheatTitleActiveStyle = TextStyle(
-    fontFamily = FontFamily.SansSerif,
-    fontSize = 9.5.sp,
-    lineHeight = 11.sp,
-    fontWeight = FontWeight.Bold,
-    color = ParchmentBright,
-)
 private val CheatCellStroke = Stroke(width = 1.5f)
 private val CheatActiveStroke = Stroke(width = 2.4f)
 
 private const val CHEATS_PER_ROW = 5
+
+private class CheatRowPaints(
+    val idlePaint: Paint,
+    val activePaint: Paint,
+    val textBaselineOffset: Float,
+    val ellipsisW: Float,
+)
 
 @Composable
 fun CheatsDialog(
@@ -164,6 +164,7 @@ fun CheatsDialog(
         }
         list.chunked(CHEATS_PER_ROW)
     }
+    val totalShown = remember(filteredRows) { filteredRows.sumOf { it.size } }
 
     fun attemptUnlock() {
         if (onUnlock(passwordInput)) {
@@ -178,7 +179,7 @@ fun CheatsDialog(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xE60B0908))
+            .background(Color(0xFF0B0908))
             .windowInsetsPadding(WindowInsets.safeDrawing)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
@@ -235,7 +236,7 @@ fun CheatsDialog(
                     activeOnly = activeOnly,
                     statusNotice = statusNotice,
                     filteredRows = filteredRows,
-                    totalShown = filteredRows.sumOf { it.size },
+                    totalShown = totalShown,
                     onSelectCategory = { selectedCategory = it },
                     onSearchChange = { searchQuery = it },
                     onToggleActiveOnly = { activeOnly = !activeOnly },
@@ -415,6 +416,25 @@ private fun UnlockedLedgerView(
     onDismiss: () -> Unit,
 ) {
     val listState = rememberLazyListState()
+    val density = LocalDensity.current
+    val rowPaints = remember(density) {
+        val pxSize = with(density) { 9.5.sp.toPx() }
+        val idle = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = ParchmentMuted.toArgb()
+            textSize = pxSize
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+        }
+        val active = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = ParchmentBright.toArgb()
+            textSize = pxSize
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+        val fm = idle.fontMetrics
+        val baselineOff = -(fm.ascent + fm.descent) * 0.5f
+        val ellW = active.measureText("…")
+        CheatRowPaints(idle, active, baselineOff, ellW)
+    }
+
     LaunchedEffect(selectedCategory, searchQuery, activeOnly) {
         listState.scrollToItem(0)
     }
@@ -629,25 +649,19 @@ private fun UnlockedLedgerView(
                     key = { row -> row.first().id },
                     contentType = { "cheat_row" },
                 ) { rowEntries ->
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(3.dp),
-                    ) {
-                        for (i in 0 until CHEATS_PER_ROW) {
-                            if (i < rowEntries.size) {
-                                val entry = rowEntries[i]
-                                val isActive = entry.kind == CheatKind.TOGGLE && activeIds.contains(entry.id)
-                                CompactCheatButton(
-                                    entry = entry,
-                                    active = isActive,
-                                    onCheatClick = onCheatClick,
-                                    modifier = Modifier.weight(1f),
-                                )
-                            } else {
-                                Spacer(modifier = Modifier.weight(1f))
-                            }
+                    var activeMask = 0
+                    for (i in rowEntries.indices) {
+                        val e = rowEntries[i]
+                        if (e.kind == CheatKind.TOGGLE && activeIds.contains(e.id)) {
+                            activeMask = activeMask or (1 shl i)
                         }
                     }
+                    CheatGridRow(
+                        rowEntries = rowEntries,
+                        activeMask = activeMask,
+                        paints = rowPaints,
+                        onCheatClick = onCheatClick,
+                    )
                 }
             }
         }
@@ -655,55 +669,97 @@ private fun UnlockedLedgerView(
 }
 
 @Composable
-private fun CompactCheatButton(
-    entry: CheatEntry,
-    active: Boolean,
+private fun CheatGridRow(
+    rowEntries: List<CheatEntry>,
+    activeMask: Int,
+    paints: CheatRowPaints,
     onCheatClick: (CheatEntry) -> Unit,
-    modifier: Modifier = Modifier,
 ) {
-    val isAction = entry.kind == CheatKind.ACTION
-    val bgColor = when {
-        active -> Oxblood
-        isAction -> CheatActionBg
-        else -> CheatToggleIdleBg
-    }
-    val borderColor = when {
-        active -> ForgedGold
-        isAction -> when (entry.category) {
-            CheatCategory.TREASURY -> CheatGoldActionBorder
-            CheatCategory.GAUNTLET -> CheatGreenActionBorder
-            CheatCategory.AI -> CheatRedActionBorder
-            else -> CheatAmberActionBorder
-        }
-        else -> CheatToggleIdleBorder
-    }
+    val latestEntries by rememberUpdatedState(rowEntries)
+    val latestOnClick by rememberUpdatedState(onCheatClick)
 
-    Box(
-        contentAlignment = Alignment.CenterStart,
-        modifier = modifier
+    Canvas(
+        modifier = Modifier
+            .fillMaxWidth()
             .height(29.dp)
-            .drawBehind {
-                drawRect(color = bgColor)
-                drawRect(
-                    color = borderColor,
-                    style = if (active) CheatActiveStroke else CheatCellStroke,
-                )
-                if (active) {
-                    drawRect(color = ForgedGold, topLeft = Offset.Zero, size = Size(3.dp.toPx(), size.height))
-                } else if (isAction) {
-                    drawRect(color = borderColor, topLeft = Offset.Zero, size = Size(2.dp.toPx(), size.height))
+            .pointerInput(Unit) {
+                detectTapGestures { pos ->
+                    val entries = latestEntries
+                    val totalW = size.width.toFloat()
+                    if (totalW <= 0f || entries.isEmpty()) return@detectTapGestures
+                    val gapPx = 3.dp.toPx()
+                    val cellW = (totalW - gapPx * (CHEATS_PER_ROW - 1)) / CHEATS_PER_ROW
+                    val step = cellW + gapPx
+                    val col = (pos.x / step).toInt().coerceIn(0, CHEATS_PER_ROW - 1)
+                    if (col < entries.size && (pos.x - col * step) <= cellW) {
+                        latestOnClick(entries[col])
+                    }
+                }
+            },
+    ) {
+        val gapPx = 3.dp.toPx()
+        val cellW = (size.width - gapPx * (CHEATS_PER_ROW - 1)) / CHEATS_PER_ROW
+        val cellH = size.height
+        val padStart = 6.dp.toPx()
+        val padEnd = 4.dp.toPx()
+        val availTextW = (cellW - padStart - padEnd).coerceAtLeast(8f)
+        val barActiveW = 3.dp.toPx()
+        val barActionW = 2.dp.toPx()
+        val textCenterY = cellH * 0.5f + paints.textBaselineOffset
+        val canvasNative = drawContext.canvas.nativeCanvas
+
+        for (i in 0 until rowEntries.size) {
+            val entry = rowEntries[i]
+            val active = (activeMask and (1 shl i)) != 0
+            val isAction = entry.kind == CheatKind.ACTION
+            val left = i * (cellW + gapPx)
+
+            val bgColor = when {
+                active -> Oxblood
+                isAction -> CheatActionBg
+                else -> CheatToggleIdleBg
+            }
+            val borderColor = when {
+                active -> ForgedGold
+                isAction -> when (entry.category) {
+                    CheatCategory.TREASURY -> CheatGoldActionBorder
+                    CheatCategory.GAUNTLET -> CheatGreenActionBorder
+                    CheatCategory.AI -> CheatRedActionBorder
+                    else -> CheatAmberActionBorder
+                }
+                else -> CheatToggleIdleBorder
+            }
+
+            val topLeft = Offset(left, 0f)
+            val cellSize = Size(cellW, cellH)
+            drawRect(color = bgColor, topLeft = topLeft, size = cellSize)
+            drawRect(
+                color = borderColor,
+                topLeft = topLeft,
+                size = cellSize,
+                style = if (active) CheatActiveStroke else CheatCellStroke,
+            )
+            if (active) {
+                drawRect(color = ForgedGold, topLeft = topLeft, size = Size(barActiveW, cellH))
+            } else if (isAction) {
+                drawRect(color = borderColor, topLeft = topLeft, size = Size(barActionW, cellH))
+            }
+
+            val paint = if (active) paints.activePaint else paints.idlePaint
+            val name = entry.name
+            val textX = left + padStart
+            val fitCount = paint.breakText(name, true, availTextW, null)
+            if (fitCount >= name.length) {
+                canvasNative.drawText(name, 0, name.length, textX, textCenterY, paint)
+            } else {
+                val trimCount = paint.breakText(name, true, (availTextW - paints.ellipsisW).coerceAtLeast(4f), null)
+                if (trimCount > 0) {
+                    canvasNative.drawText(name, 0, trimCount, textX, textCenterY, paint)
+                    val ellX = textX + paint.measureText(name, 0, trimCount)
+                    canvasNative.drawText("…", ellX, textCenterY, paint)
                 }
             }
-            .clickable(interactionSource = null, indication = null) { onCheatClick(entry) }
-            .padding(start = 6.dp, end = 4.dp)
-            .testTag("cheat_btn_${entry.id}"),
-    ) {
-        BasicText(
-            text = entry.name,
-            style = if (active) CheatTitleActiveStyle else CheatTitleIdleStyle,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-        )
+        }
     }
 }
 

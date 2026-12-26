@@ -51,6 +51,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private var dragLocalY = 1.24f
     private var dragAngle = 0.56f
     private var thrustPulse = 0f
+    private var hudSyncTick = 0
 
     init {
         physics.startBout(
@@ -621,7 +622,32 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        _hudState.value = physics.snapshotHud(isPaused, isTournamentMode, currentTierIndex, winStreak, lastBoutGoldReward)
+        hudSyncTick++
+        val prevHud = _hudState.value
+        val p = physics.player
+        val e = physics.enemy
+        val discreteChanged = prevHud.boutOutcome != physics.outcome ||
+            prevHud.isPaused != isPaused ||
+            prevHud.statusBanner != physics.statusBanner ||
+            prevHud.playerGuard != p.guardHold ||
+            prevHud.playerGrip != p.gripMode ||
+            prevHud.kickReady != (p.kickCooldown <= 0f) ||
+            prevHud.playerFallen != p.isFallen ||
+            prevHud.playerDead != (p.isDead || p.isDecapitated) ||
+            prevHud.playerBleeding != (p.bleedRate > 0f) ||
+            prevHud.enemyBleeding != (e.bleedRate > 0f) ||
+            prevHud.cheatsActive != physics.cheats.anyCombatActive ||
+            prevHud.landedHits != physics.landedHits ||
+            prevHud.parries != physics.parries ||
+            prevHud.gapCrits != physics.gapCrits ||
+            prevHud.goldReward != lastBoutGoldReward ||
+            kotlin.math.abs(prevHud.playerHp - p.hp) >= 0.012f ||
+            kotlin.math.abs(prevHud.enemyHp - e.hp) >= 0.012f ||
+            (prevHud.boutDurationSec < 6f) != (physics.boutTime < 6f)
+        if (discreteChanged || hudSyncTick >= 5) {
+            hudSyncTick = 0
+            _hudState.value = physics.snapshotHud(isPaused, isTournamentMode, currentTierIndex, winStreak, lastBoutGoldReward)
+        }
         _frameCounter.value = _frameCounter.value + 1L
     }
 

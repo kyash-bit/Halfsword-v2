@@ -76,6 +76,30 @@ internal object ArenaBackdropRenderer {
     private val barrelPositions = floatArrayOf(-3.8f, -3.42f, 3.65f)
     private val sideFlags = floatArrayOf(-3.35f, 3.35f)
     private val torchSides = floatArrayOf(-0.46f, 0.46f)
+    private val royalBoxIds = intArrayOf(
+        BackgroundCrowdRenderer.ID_HALBERDIER,
+        BackgroundCrowdRenderer.ID_HERALD,
+        BackgroundCrowdRenderer.ID_NOBLE_LADY,
+        BackgroundCrowdRenderer.ID_QUEEN,
+        BackgroundCrowdRenderer.ID_KING,
+        BackgroundCrowdRenderer.ID_BISHOP,
+        BackgroundCrowdRenderer.ID_DUKE,
+        BackgroundCrowdRenderer.ID_KNIGHT,
+        BackgroundCrowdRenderer.ID_HALBERDIER,
+    )
+    private val fenceCrowdX = floatArrayOf(-5.55f, -4.35f, -3.05f, -2.05f, -1.32f, 1.32f, 2.72f, 3.45f, 4.58f, 5.65f)
+    private val fenceCrowdIds = intArrayOf(
+        BackgroundCrowdRenderer.ID_HALBERDIER,
+        BackgroundCrowdRenderer.ID_YEOMAN,
+        BackgroundCrowdRenderer.ID_MERCHANT,
+        BackgroundCrowdRenderer.ID_NOBLE_LADY,
+        BackgroundCrowdRenderer.ID_HERALD,
+        BackgroundCrowdRenderer.ID_HALBERDIER,
+        BackgroundCrowdRenderer.ID_KNIGHT,
+        BackgroundCrowdRenderer.ID_SQUIRE,
+        BackgroundCrowdRenderer.ID_BLACKSMITH,
+        BackgroundCrowdRenderer.ID_HALBERDIER,
+    )
 
     // Reusable paths & scratch arrays (DrawScope runs on UI thread; zero GC pressure per frame)
     private val tmpPath = Path()
@@ -116,7 +140,6 @@ internal object ArenaBackdropRenderer {
     private val strokeBanner = Stroke(1.4f, join = StrokeJoin.Round)
     private val strokeFenceBanner = Stroke(1.8f, join = StrokeJoin.Round)
     private val strokeBird = Stroke(width = 1.9f, cap = StrokeCap.Round)
-    private val cornerCrowd = CornerRadius(4f, 4f)
     private val cornerBarrel = CornerRadius(6f, 6f)
 
     private fun ensureSkyBackdrop(
@@ -565,7 +588,44 @@ internal object ArenaBackdropRenderer {
         val boxW = 3.2f * ppu
         val boxH = 0.96f * ppu
         val boxTopY = horizonY - boxH - 0.52f * ppu
-        drawRect(standWoodDark, Offset(vpX - boxW * 0.5f, boxTopY), Size(boxW, boxH + 0.52f * ppu))
+        val boxParapetY = horizonY - 0.56f * ppu
+        // Recessed shadowed box interior behind royals
+        drawRect(Color(0xFF1A1410), Offset(vpX - boxW * 0.5f, boxTopY), Size(boxW, boxH + 0.52f * ppu))
+        // Timber posts flanking interior
+        drawRect(standWoodDark, Offset(vpX - boxW * 0.5f, boxTopY), Size(0.11f * ppu, boxH + 0.52f * ppu))
+        drawRect(standWoodDark, Offset(vpX + boxW * 0.5f - 0.11f * ppu, boxTopY), Size(0.11f * ppu, boxH + 0.52f * ppu))
+
+        // Ultra-detailed Royal Box retinue (Halberdiers, Herald, Queen, King, Bishop, Duke, Knight)
+        for (idx in royalBoxIds.indices) {
+            val n = idx - 4
+            val spriteId = royalBoxIds[idx]
+            val nx = vpX + n * 0.31f * ppu
+            val isKing = (n == 0)
+            val isGuard = (abs(n) == 4)
+            val bob = if (isGuard) 0f else abs(sin(frameTimeSec * 2.4f + n * 1.15f)) * 0.018f * ppu
+            val charH = (when {
+                isGuard -> 0.84f
+                isKing -> 0.78f
+                else -> 0.72f
+            }) * ppu
+            val charW = charH * 0.75f
+            val dstTop = boxParapetY - charH * 0.64f - bob
+            with(BackgroundCrowdRenderer) {
+                drawPersonSprite(
+                    archetypeId = spriteId,
+                    dstLeft = nx - charW * 0.5f,
+                    dstTop = dstTop,
+                    dstW = charW,
+                    dstH = charH,
+                    facingRight = n <= 0,
+                )
+            }
+        }
+
+        // Front wooden balustrade parapet & royal tapestries occluding waist-down of the Royals
+        drawRect(standWoodDark, Offset(vpX - boxW * 0.5f, boxParapetY), Size(boxW, 0.56f * ppu))
+        drawRect(standWoodMid, Offset(vpX - boxW * 0.5f, boxParapetY), Size(boxW, 0.065f * ppu))
+        drawRect(standWoodHi.copy(alpha = 0.65f), Offset(vpX - boxW * 0.5f, boxParapetY), Size(boxW, 0.022f * ppu))
         drawRect(inkColor, Offset(vpX - boxW * 0.5f, boxTopY), Size(boxW, boxH + 0.52f * ppu), style = strokeFenceBanner)
 
         tmpPath.reset()
@@ -578,23 +638,12 @@ internal object ArenaBackdropRenderer {
         drawLine(goldTrim, Offset(vpX - boxW * 0.54f, boxTopY), Offset(vpX + boxW * 0.54f, boxTopY), strokeWidth = 3.2f)
         drawPath(tmpPath, inkColor, style = strokeFenceBanner)
 
-        for (n in -4..4) {
-            val nx = vpX + n * 0.30f * ppu
-            val bob = abs(sin(frameTimeSec * 2.8f + n * 1.1f)) * 0.025f * ppu
-            val nr = 0.068f * ppu
-            val ny = horizonY - 0.78f * ppu - bob
-            drawCircle(if (n == 0) goldTrim else clothColors[abs(n) % clothColors.size], nr * 1.3f, Offset(nx, ny + nr * 1.6f))
-            drawCircle(Color(0xFF1D1713), nr, Offset(nx, ny))
-            if (n == 0) {
-                drawRect(Color(0xFFEBC56A), Offset(nx - nr * 0.8f, ny - nr * 1.25f), Size(nr * 1.6f, nr * 0.55f))
-            }
-        }
         for (t in -1..1) {
             val tx = vpX + t * 0.88f * ppu
             val tapCol = if (t == 0) Color(0xFF7D1F1B) else navyBanner
-            drawRect(tapCol, Offset(tx - 0.24f * ppu, horizonY - 0.56f * ppu), Size(0.48f * ppu, 0.44f * ppu))
-            drawRect(goldTrim, Offset(tx - 0.24f * ppu, horizonY - 0.56f * ppu), Size(0.48f * ppu, 0.44f * ppu), style = strokeFenceBanner)
-            drawCircle(goldTrim, 0.075f * ppu, Offset(tx, horizonY - 0.35f * ppu))
+            drawRect(tapCol, Offset(tx - 0.24f * ppu, horizonY - 0.54f * ppu), Size(0.48f * ppu, 0.42f * ppu))
+            drawRect(goldTrim, Offset(tx - 0.24f * ppu, horizonY - 0.54f * ppu), Size(0.48f * ppu, 0.42f * ppu), style = strokeFenceBanner)
+            drawCircle(goldTrim, 0.075f * ppu, Offset(tx, horizonY - 0.33f * ppu))
         }
 
         fun drawStandWing(anchorX: Float, isLeft: Boolean) {
@@ -607,40 +656,75 @@ internal object ArenaBackdropRenderer {
             val roofTopFarY = farTopY - 0.40f * ppu
             val roofTopNearY = nearTopY - 0.40f * ppu * nearFactor
 
+            // Deep shadowed wooden backdrop behind grandstand tiers
             tmpPath.reset()
             tmpPath.moveTo(anchorX, farY)
             tmpPath.lineTo(outerX, farY + 0.16f * ppu)
             tmpPath.lineTo(outerX, nearTopY)
             tmpPath.lineTo(anchorX, farTopY)
             tmpPath.close()
-            drawPath(tmpPath, standWoodDark.copy(alpha = 0.94f))
+            drawPath(tmpPath, Color(0xFF1F1710).copy(alpha = 0.96f))
 
-            for (row in 1..4) {
+            // Draw back-to-front tiers (row 4 down to row 1) so front rows & plank rails naturally overlap behind
+            val pool = BackgroundCrowdRenderer.crowdPool
+            val count = 8
+            for (row in 4 downTo 1) {
                 val frac = row * 0.20f
                 val ryFar = farY - (farY - farTopY) * frac
                 val ryNear = (farY + 0.16f * ppu) - ((farY + 0.16f * ppu) - nearTopY) * frac
-                drawLine(standWoodMid, Offset(anchorX, ryFar), Offset(outerX, ryNear), strokeWidth = 3f + row)
-                val count = 6
+
                 for (s in 0 until count) {
-                    val u = (s + 0.42f) / count
+                    val u = (s + 0.34f + (row % 2) * 0.24f) / count
                     val px = anchorX + (outerX - anchorX) * u
+                    if (px !in -90f..(w + 90f)) continue
                     val py = ryFar + (ryNear - ryFar) * u
-                    val cheer = abs(sin(frameTimeSec * (3.2f + (s % 3) * 0.8f) + s * 1.7f + row)) * 0.032f * ppu
-                    val headR = (0.044f + u * 0.034f) * ppu
-                    val tunic = clothColors[(s + row * 2 + if (isLeft) 0 else 1) % clothColors.size]
-                    drawRoundRect(
-                        tunic,
-                        Offset(px - headR * 1.15f, py - headR * 0.55f - cheer),
-                        Size(headR * 2.3f, headR * 1.35f),
-                        cornerCrowd,
-                    )
-                    if ((s + row) % 3 == 0) {
-                        val armUp = 0.09f * ppu + cheer * 1.5f
-                        drawLine(tunic, Offset(px + headR * 0.9f, py - headR * 0.4f - cheer), Offset(px + headR * 1.3f, py - headR - armUp), strokeWidth = (headR * 0.55f).coerceAtLeast(2.2f), cap = StrokeCap.Round)
+                    val phase = frameTimeSec * (3.1f + (s % 3) * 0.85f) + s * 1.7f + row * 1.3f
+                    val cheer = abs(sin(phase)) * (0.016f + u * 0.016f) * ppu
+                    val specH = (0.36f + u * 0.26f) * ppu
+                    val specW = specH * 0.75f
+                    val archetype = pool[(s * 3 + row * 5 + if (isLeft) 0 else 2) % pool.size]
+                    val tunicCol = clothColors[(s + row * 2 + if (isLeft) 0 else 1) % clothColors.size]
+                    val dstTop = py - specH * 0.62f - cheer
+
+                    with(BackgroundCrowdRenderer) {
+                        drawPersonSprite(
+                            archetypeId = archetype,
+                            dstLeft = px - specW * 0.5f,
+                            dstTop = dstTop,
+                            dstW = specW,
+                            dstH = specH,
+                            facingRight = isLeft,
+                        )
+                        if ((s + row) % 3 == 0) {
+                            drawCheeringOverlay(
+                                cx = px,
+                                shoulderY = dstTop + specH * 0.38f,
+                                scaleH = specH,
+                                sleeveColor = tunicCol,
+                                facingRight = isLeft,
+                                phase = phase,
+                                isPennant = (s + row) % 6 == 0,
+                                isTankard = (s + row) % 6 == 3,
+                            )
+                        }
                     }
-                    drawCircle(Color(0xFF1A1410), headR, Offset(px, py - headR * 1.45f - cheer))
                 }
+
+                // Tiered wooden balustrade plank drawn IN FRONT of this row's lower bodies
+                val plankW = 4.5f + (5 - row) * 1.6f
+                drawLine(inkColor, Offset(anchorX, ryFar), Offset(outerX, ryNear), strokeWidth = plankW + 3f)
+                drawLine(standWoodMid, Offset(anchorX, ryFar), Offset(outerX, ryNear), strokeWidth = plankW)
+                drawLine(standWoodHi.copy(alpha = 0.55f), Offset(anchorX, ryFar - plankW * 0.25f), Offset(outerX, ryNear - plankW * 0.25f), strokeWidth = plankW * 0.28f)
             }
+
+            // Solid lower timber wall beneath the front grandstand row
+            tmpPath.reset()
+            tmpPath.moveTo(anchorX, farY)
+            tmpPath.lineTo(outerX, farY + 0.16f * ppu)
+            tmpPath.lineTo(outerX, (farY + 0.16f * ppu) - ((farY + 0.16f * ppu) - nearTopY) * 0.18f)
+            tmpPath.lineTo(anchorX, farY - (farY - farTopY) * 0.18f)
+            tmpPath.close()
+            drawPath(tmpPath, standWoodDark)
 
             for (b in 0..2) {
                 val u = 0.20f + b * 0.30f
@@ -847,6 +931,31 @@ internal object ArenaBackdropRenderer {
         val backTopRailY = backBaseY - backPostH * 0.80f
         val backLowRailY = backBaseY - backPostH * 0.36f
         val railThickness = (0.070f * ppu).coerceAtLeast(5f)
+
+        // Standing detailed Men-at-Arms, Heralds, Knights & spectators behind the back fence rails
+        for (i in fenceCrowdX.indices) {
+            val worldX = fenceCrowdX[i]
+            val px = wx(worldX)
+            if (px !in -100f..(w + 100f)) continue
+            val spriteId = fenceCrowdIds[i]
+            val isGuard = spriteId == BackgroundCrowdRenderer.ID_HALBERDIER || spriteId == BackgroundCrowdRenderer.ID_KNIGHT
+            val personH = (if (isGuard) 1.24f else 1.14f) * ppu
+            val personW = personH * 0.75f
+            val footY = backBaseY - 0.02f * ppu
+            val phase = frameTimeSec * (2.6f + (i % 3) * 0.6f) + i * 1.9f
+            val bob = if (isGuard) 0f else abs(sin(phase)) * 0.022f * ppu
+            drawOval(Color(0x420A0704), Offset(px - personW * 0.30f, footY - 0.04f * ppu), Size(personW * 0.60f, 0.08f * ppu))
+            with(BackgroundCrowdRenderer) {
+                drawPersonSprite(
+                    archetypeId = spriteId,
+                    dstLeft = px - personW * 0.5f,
+                    dstTop = footY - personH - bob,
+                    dstW = personW,
+                    dstH = personH,
+                    facingRight = worldX < 0f,
+                )
+            }
+        }
 
         for (barrelX in barrelPositions) {
             val bx = wx(barrelX)

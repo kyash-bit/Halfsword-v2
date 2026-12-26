@@ -287,13 +287,13 @@ data class BloodDecal(
     val x: Float,
     var radiusX: Float,
     var radiusY: Float,
-    val alpha: Float,
+    var alpha: Float,
     val isMud: Boolean = false,
     val depthZ: Float = 0f,
     val kind: BloodDecalKind = BloodDecalKind.POOL,
     val dirX: Float = 1f,
     val seed: Int = 0,
-    val maxRadiusX: Float = radiusX,
+    var maxRadiusX: Float = radiusX,
     val fenceY: Float = 0.55f,
 )
 
@@ -356,10 +356,10 @@ data class Particle(
     var vx: Float,
     var vy: Float,
     var life: Float,
-    val maxLife: Float,
-    val size: Float,
-    val kind: ParticleKind,
-    val colorHex: Long,
+    var maxLife: Float,
+    var size: Float,
+    var kind: ParticleKind,
+    var colorHex: Long,
 )
 
 data class FloatingCallout(

@@ -138,6 +138,10 @@ internal object ArenaBackdropRenderer {
     private var skyHazePpu = Float.NaN
 
     private val strokeBanner = Stroke(1.4f, join = StrokeJoin.Round)
+    private var cachedOuterRingW = -1f
+    private var cachedOuterRingStroke = Stroke(2.2f)
+    private var cachedInnerRingW = -1f
+    private var cachedInnerRingStroke = Stroke(3.6f)
     private val strokeFenceBanner = Stroke(1.8f, join = StrokeJoin.Round)
     private val strokeBird = Stroke(width = 1.9f, cap = StrokeCap.Round)
     private val cornerBarrel = CornerRadius(6f, 6f)
@@ -665,11 +669,11 @@ internal object ArenaBackdropRenderer {
             tmpPath.close()
             drawPath(tmpPath, Color(0xFF1F1710).copy(alpha = 0.96f))
 
-            // Draw back-to-front tiers (row 4 down to row 1) so front rows & plank rails naturally overlap behind
+            // Draw back-to-front tiers (row 3 down to row 1) so front rows & plank rails naturally overlap behind
             val pool = BackgroundCrowdRenderer.crowdPool
-            val count = 8
-            for (row in 4 downTo 1) {
-                val frac = row * 0.20f
+            val count = 5
+            for (row in 3 downTo 1) {
+                val frac = row * 0.25f
                 val ryFar = farY - (farY - farTopY) * frac
                 val ryNear = (farY + 0.16f * ppu) - ((farY + 0.16f * ppu) - nearTopY) * frac
 
@@ -680,7 +684,7 @@ internal object ArenaBackdropRenderer {
                     val py = ryFar + (ryNear - ryFar) * u
                     val phase = frameTimeSec * (3.1f + (s % 3) * 0.85f) + s * 1.7f + row * 1.3f
                     val cheer = abs(sin(phase)) * (0.016f + u * 0.016f) * ppu
-                    val specH = (0.36f + u * 0.26f) * ppu
+                    val specH = (0.38f + u * 0.26f) * ppu
                     val specW = specH * 0.75f
                     val archetype = pool[(s * 3 + row * 5 + if (isLeft) 0 else 2) % pool.size]
                     val tunicCol = clothColors[(s + row * 2 + if (isLeft) 0 else 1) % clothColors.size]
@@ -711,7 +715,7 @@ internal object ArenaBackdropRenderer {
                 }
 
                 // Tiered wooden balustrade plank drawn IN FRONT of this row's lower bodies
-                val plankW = 4.5f + (5 - row) * 1.6f
+                val plankW = 4.5f + (4 - row) * 1.8f
                 drawLine(inkColor, Offset(anchorX, ryFar), Offset(outerX, ryNear), strokeWidth = plankW + 3f)
                 drawLine(standWoodMid, Offset(anchorX, ryFar), Offset(outerX, ryNear), strokeWidth = plankW)
                 drawLine(standWoodHi.copy(alpha = 0.55f), Offset(anchorX, ryFar - plankW * 0.25f), Offset(outerX, ryNear - plankW * 0.25f), strokeWidth = plankW * 0.28f)
@@ -835,11 +839,11 @@ internal object ArenaBackdropRenderer {
         val denom = (floorTopY - vpY).coerceAtLeast(1f)
         val tTop = (groundSpanTop - vpY) / denom
         val tBot = (h - vpY) / denom
-        for (i in -14..14) {
+        for (i in -12..12 step 2) {
             val footX = wx(i * 0.90f)
             val backX = vpX + (footX - vpX) * tTop
             val nearX = vpX + (footX - vpX) * tBot
-            val major = (i % 3 == 0)
+            val major = (i % 4 == 0)
             drawLine(
                 color = if (major) Color(0xFF1D140D).copy(alpha = 0.42f) else Color(0xFF9E8A65).copy(alpha = 0.16f),
                 start = Offset(backX, groundSpanTop),
@@ -874,15 +878,25 @@ internal object ArenaBackdropRenderer {
         val ringRy = 0.26f * ppu
         val outerRingRx = 2.48f * ppu
         val outerRingRy = 0.31f * ppu
-        drawOval(Color(0x22CFC2A4), Offset(centerX - outerRingRx, floorTopY - outerRingRy * 0.56f), Size(outerRingRx * 2f, outerRingRy * 1.38f), style = Stroke((0.025f * ppu).coerceIn(1.5f, 3.5f)))
-        drawOval(Color(0x40D7C9AB), Offset(centerX - ringRx, floorTopY - ringRy * 0.55f), Size(ringRx * 2f, ringRy * 1.35f), style = Stroke((0.052f * ppu).coerceIn(2.2f, 5.5f)))
+        val outW = (0.025f * ppu).coerceIn(1.5f, 3.5f)
+        if (abs(outW - cachedOuterRingW) > 0.3f) {
+            cachedOuterRingW = outW
+            cachedOuterRingStroke = Stroke(outW)
+        }
+        val inW = (0.052f * ppu).coerceIn(2.2f, 5.5f)
+        if (abs(inW - cachedInnerRingW) > 0.3f) {
+            cachedInnerRingW = inW
+            cachedInnerRingStroke = Stroke(inW)
+        }
+        drawOval(Color(0x22CFC2A4), Offset(centerX - outerRingRx, floorTopY - outerRingRy * 0.56f), Size(outerRingRx * 2f, outerRingRy * 1.38f), style = cachedOuterRingStroke)
+        drawOval(Color(0x40D7C9AB), Offset(centerX - ringRx, floorTopY - ringRy * 0.55f), Size(ringRx * 2f, ringRy * 1.35f), style = cachedInnerRingStroke)
         drawLine(Color(0x3CD7C9AB), Offset(vpX + (centerX - vpX) * tTop, groundSpanTop), Offset(vpX + (centerX - vpX) * tBot, h), strokeWidth = (0.032f * ppu).coerceIn(1.6f, 4f))
         for (tick in chalkTicks) {
             val tx = wx(tick)
             drawLine(Color(0x34D7C9AB), Offset(tx, floorTopY - 0.04f * ppu), Offset(tx, floorTopY + 0.05f * ppu), strokeWidth = 2.5f)
         }
 
-        for (k in 0 until 44) {
+        for (k in 0 until 18) {
             val seedX = ((k * 43 % 100) / 100f - 0.5f) * 18f
             val u = (k * 61 % 100) / 100f
             val p = u * u * 0.65f + u * 0.35f

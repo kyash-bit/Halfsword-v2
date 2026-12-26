@@ -2,20 +2,29 @@ package com.example.game
 
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.ImageBitmapConfig
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
+import androidx.compose.ui.unit.Density
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import kotlin.math.cos
 import kotlin.math.max
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
  * Bold black-ink Bloody Bastards-style gore renderer:
- * - Perspective blood pools, directional arterial streaks, smears & back-fence splatters
+ * - Pre-baked GPU splatter/fence-drip atlas for zero-tessellation decal blits
  * - Decapitated neck stump with ivory spine tip, battered exposed skull when helm pops off
  * - Rolling severed heads / popped helmets
  * - Persistent per-zone slash gashes, stab punctures & crush bruises
@@ -30,8 +39,68 @@ object GoreRenderer {
     private val arterialBright = Color(0xFFD92118)
     private val boneIvory = Color(0xFFEBE2CA)
     private val tmpPath = Path()
-    private val splatterStroke = Stroke(width = 2.4f, join = StrokeJoin.Round)
-    private val shardStroke = Stroke(width = 3.2f, join = StrokeJoin.Round)
+    private val splatterStroke = Stroke(width = 2.6f, join = StrokeJoin.Round)
+    private val crushStroke = Stroke(width = 1.8f)
+
+    private const val ATLAS_CELL = 128
+    private const val ATLAS_COLS = 4
+    private const val ATLAS_ROWS = 2
+    private var splatterAtlas: ImageBitmap? = null
+    private val bakeScope = CanvasDrawScope()
+
+    private fun ensureAtlas(): ImageBitmap {
+        splatterAtlas?.let { return it }
+        val w = ATLAS_COLS * ATLAS_CELL
+        val h = ATLAS_ROWS * ATLAS_CELL
+        val bmp = ImageBitmap(w, h, ImageBitmapConfig.Argb8888)
+        val canvas = Canvas(bmp)
+        bakeScope.draw(
+            density = Density(1f, 1f),
+            layoutDirection = LayoutDirection.Ltr,
+            canvas = canvas,
+            size = Size(w.toFloat(), h.toFloat()),
+        ) {
+            // Row 0: 4 seeded ink-outlined floor blood pools & splatters
+            for (c in 0 until ATLAS_COLS) {
+                val cx = c * ATLAS_CELL + ATLAS_CELL * 0.5f
+                val cy = ATLAS_CELL * 0.5f
+                drawInkSplatterBlob(cx, cy, ATLAS_CELL * 0.34f, ATLAS_CELL * 0.32f, seed = 101 + c * 97, alpha = 1f)
+            }
+            // Row 1: 4 fence splatters with baked plank drip runs
+            for (c in 0 until ATLAS_COLS) {
+                val cx = c * ATLAS_CELL + ATLAS_CELL * 0.5f
+                val cy = ATLAS_CELL + ATLAS_CELL * 0.34f
+                val r = ATLAS_CELL * 0.25f
+                val seed = 313 + c * 61
+                drawInkSplatterBlob(cx, cy, r, r * 0.88f, seed = seed, alpha = 1f)
+                for (k in 0..2) {
+                    val hFrac = ((seed + k * 37) % 100) / 100f
+                    val dx = (hFrac - 0.5f) * r * 1.4f
+                    val len = r * (0.95f + ((seed + k * 19) % 100) / 60f)
+                    drawLine(
+                        color = inkColor.copy(alpha = 0.72f),
+                        start = Offset(cx + dx, cy + r * 0.22f),
+                        end = Offset(cx + dx, cy + len),
+                        strokeWidth = max(4f, r * 0.22f),
+                        cap = StrokeCap.Round,
+                    )
+                    drawLine(
+                        color = crimsonMid.copy(alpha = 0.94f),
+                        start = Offset(cx + dx, cy + r * 0.18f),
+                        end = Offset(cx + dx, cy + len * 0.96f),
+                        strokeWidth = max(2.4f, r * 0.14f),
+                        cap = StrokeCap.Round,
+                    )
+                }
+            }
+        }
+        splatterAtlas = bmp
+        return bmp
+    }
+
+    fun prewarm() {
+        ensureAtlas()
+    }
 
     fun DrawScope.drawFenceBloodSplatters(
         decals: List<BloodDecal>,
@@ -39,33 +108,24 @@ object GoreRenderer {
         ppu: Float,
         wx: (Float) -> Float,
     ) {
-        for (d in decals) {
+        val atlas = ensureAtlas()
+        val srcSize = IntSize(ATLAS_CELL, ATLAS_CELL)
+        for (i in decals.indices) {
+            val d = decals[i]
             if (d.kind != BloodDecalKind.FENCE_SPLAT) continue
             val sx = wx(d.x)
             val sy = backFenceBaseY - d.fenceY * ppu * 0.85f
             val r = (d.radiusX * ppu * 0.72f).coerceIn(8f, 36f)
-            val a = d.alpha.coerceIn(0f, 0.94f)
-            drawInkSplatterBlob(sx, sy, r, r * 0.88f, d.seed, a)
-            // Vertical drip runs down the weathered wooden plank
-            for (k in 0..2) {
-                val h = ((d.seed + k * 37) % 100) / 100f
-                val dx = (h - 0.5f) * r * 1.4f
-                val len = r * (0.85f + ((d.seed + k * 19) % 100) / 70f)
-                drawLine(
-                    color = inkColor.copy(alpha = a * 0.65f),
-                    start = Offset(sx + dx, sy + r * 0.25f),
-                    end = Offset(sx + dx, sy + len),
-                    strokeWidth = max(3f, r * 0.22f),
-                    cap = StrokeCap.Round,
-                )
-                drawLine(
-                    color = crimsonMid.copy(alpha = a * 0.90f),
-                    start = Offset(sx + dx, sy + r * 0.2f),
-                    end = Offset(sx + dx, sy + len * 0.96f),
-                    strokeWidth = max(1.8f, r * 0.14f),
-                    cap = StrokeCap.Round,
-                )
-            }
+            val boxW = (r * 3.8f).roundToInt().coerceAtLeast(16)
+            val cell = d.seed and 3
+            drawImage(
+                image = atlas,
+                srcOffset = IntOffset(cell * ATLAS_CELL, ATLAS_CELL),
+                srcSize = srcSize,
+                dstOffset = IntOffset((sx - boxW * 0.5f).roundToInt(), (sy - boxW * 0.34f).roundToInt()),
+                dstSize = IntSize(boxW, boxW),
+                alpha = d.alpha.coerceIn(0f, 0.94f),
+            )
         }
     }
 
@@ -75,7 +135,10 @@ object GoreRenderer {
         ppu: Float,
         wx: (Float) -> Float,
     ) {
-        for (d in decals) {
+        val atlas = ensureAtlas()
+        val srcSize = IntSize(ATLAS_CELL, ATLAS_CELL)
+        for (i in decals.indices) {
+            val d = decals[i]
             if (d.kind == BloodDecalKind.FENCE_SPLAT) continue
             val dx = wx(d.x)
             val dy = floorTopY + d.depthZ * ppu * 0.36f
@@ -84,8 +147,20 @@ object GoreRenderer {
             val a = d.alpha.coerceIn(0f, 0.96f)
 
             when (d.kind) {
-                BloodDecalKind.POOL -> {
-                    drawInkSplatterBlob(dx, dy, rx * 1.06f, ry * 1.15f, d.seed, a)
+                BloodDecalKind.POOL, BloodDecalKind.SPLATTER -> {
+                    val scaleW = if (d.kind == BloodDecalKind.POOL) 2.55f else 2.15f
+                    val scaleH = if (d.kind == BloodDecalKind.POOL) 2.75f else 2.25f
+                    val dstW = (rx * scaleW).roundToInt().coerceAtLeast(10)
+                    val dstH = (ry * scaleH).roundToInt().coerceAtLeast(5)
+                    val cell = d.seed and 3
+                    drawImage(
+                        image = atlas,
+                        srcOffset = IntOffset(cell * ATLAS_CELL, 0),
+                        srcSize = srcSize,
+                        dstOffset = IntOffset((dx - dstW * 0.5f).roundToInt(), (dy - dstH * 0.5f).roundToInt()),
+                        dstSize = IntSize(dstW, dstH),
+                        alpha = a,
+                    )
                 }
                 BloodDecalKind.STREAK -> {
                     val stretch = rx * 1.65f
@@ -105,25 +180,13 @@ object GoreRenderer {
                         strokeWidth = max(2.4f, ry * 0.62f),
                         cap = StrokeCap.Round,
                     )
-                    // Satellite droplets ahead of the arterial streak
-                    val dOff = ((d.seed % 17) - 8) * 0.04f
-                    drawCircle(inkColor.copy(alpha = a * 0.85f), max(2.4f, ry * 0.30f), Offset(endX + d.dirX * rx * 0.45f, dy + ry * dOff))
-                    drawCircle(arterialBright.copy(alpha = a * 0.90f), max(1.6f, ry * 0.22f), Offset(endX + d.dirX * rx * 0.45f, dy + ry * dOff))
                 }
                 BloodDecalKind.SMEAR -> {
                     drawOval(
-                        color = clotDark.copy(alpha = a * 0.76f),
-                        topLeft = Offset(dx - rx * 1.1f, dy - ry * 0.55f),
-                        size = Size(rx * 2.2f, ry * 1.1f),
+                        color = venousDark.copy(alpha = a * 0.86f),
+                        topLeft = Offset(dx - rx, dy - ry * 0.48f),
+                        size = Size(rx * 2.0f, ry * 0.96f),
                     )
-                    drawOval(
-                        color = venousDark.copy(alpha = a * 0.88f),
-                        topLeft = Offset(dx - rx * 0.95f, dy - ry * 0.42f),
-                        size = Size(rx * 1.9f, ry * 0.84f),
-                    )
-                }
-                BloodDecalKind.SPLATTER -> {
-                    drawInkSplatterBlob(dx, dy, rx * 0.92f, ry * 0.95f, d.seed, a)
                 }
                 BloodDecalKind.FENCE_SPLAT -> Unit
             }
@@ -298,7 +361,7 @@ object GoreRenderer {
                         color = inkColor.copy(alpha = 0.45f),
                         topLeft = Offset(px - r * 0.72f, py - r * 0.56f),
                         size = Size(r * 1.44f, r * 1.12f),
-                        style = Stroke(width = 1.8f),
+                        style = crushStroke,
                     )
                 }
             }
@@ -330,13 +393,12 @@ object GoreRenderer {
                     cap = StrokeCap.Round,
                 )
                 drawLine(
-                    color = Color(p.colorHex).copy(alpha = alpha * 0.90f),
+                    color = Color(p.colorHex).copy(alpha = alpha * 0.92f),
                     start = Offset(tailX, tailY),
                     end = Offset(px, py),
-                    strokeWidth = dropRad * 1.42f,
+                    strokeWidth = dropRad * 1.38f,
                     cap = StrokeCap.Round,
                 )
-                drawCircle(Color(p.colorHex).copy(alpha = alpha), dropRad, Offset(px, py))
             }
             ParticleKind.ARTERIAL_DROP -> {
                 val tailX = px - p.vx * 0.036f * ppu
@@ -356,7 +418,6 @@ object GoreRenderer {
                     strokeWidth = dropRad * 1.25f,
                     cap = StrokeCap.Round,
                 )
-                drawCircle(Color(0xFFFF4A3D).copy(alpha = alpha * 0.78f), dropRad * 0.52f, Offset(px, py))
             }
             ParticleKind.BLOOD_MIST -> {
                 val expand = 1.0f + (1f - alpha) * 1.85f
@@ -379,26 +440,27 @@ object GoreRenderer {
                     topLeft = Offset(px - cw * 0.5f, py - ch * 0.5f),
                     size = Size(cw, ch),
                 )
-                drawCircle(
-                    color = arterialBright.copy(alpha = alpha * 0.80f),
-                    radius = ch * 0.28f,
-                    center = Offset(px - cw * 0.14f, py - ch * 0.14f),
-                )
             }
             ParticleKind.BONE_SHARD -> {
-                val len = max(6.5f, p.size * ppu * 2.15f)
-                val thick = max(3.2f, p.size * ppu * 0.82f)
-                rotate(degrees = (p.vx * 45f + p.life * 420f), pivot = Offset(px, py)) {
-                    tmpPath.reset()
-                    tmpPath.moveTo(px - len * 0.6f, py - thick * 0.4f)
-                    tmpPath.lineTo(px + len * 0.6f, py)
-                    tmpPath.lineTo(px - len * 0.4f, py + thick * 0.5f)
-                    tmpPath.close()
-                    drawPath(tmpPath, inkColor.copy(alpha = alpha * 0.92f), style = shardStroke)
-                    drawPath(tmpPath, Color(p.colorHex).copy(alpha = alpha))
-                    // Bloody marrow end
-                    drawCircle(crimsonMid.copy(alpha = alpha * 0.88f), thick * 0.42f, Offset(px - len * 0.42f, py))
-                }
+                val halfLen = max(4.0f, p.size * ppu * 1.25f)
+                val thick = max(2.8f, p.size * ppu * 0.76f)
+                val ang = p.vx * 0.78f + p.life * 7.3f
+                val dx = cos(ang) * halfLen
+                val dy = sin(ang) * halfLen
+                drawLine(
+                    color = inkColor.copy(alpha = alpha * 0.92f),
+                    start = Offset(px - dx, py - dy),
+                    end = Offset(px + dx, py + dy),
+                    strokeWidth = thick + 2.6f,
+                    cap = StrokeCap.Round,
+                )
+                drawLine(
+                    color = Color(p.colorHex).copy(alpha = alpha),
+                    start = Offset(px - dx, py - dy),
+                    end = Offset(px + dx, py + dy),
+                    strokeWidth = thick,
+                    cap = StrokeCap.Round,
+                )
             }
             else -> Unit
         }

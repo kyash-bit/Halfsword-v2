@@ -7,8 +7,6 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -33,6 +31,8 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Paid
@@ -61,6 +61,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
@@ -89,7 +92,24 @@ import com.example.ui.theme.ParchmentDim
 import com.example.ui.theme.ParchmentMuted
 import com.example.ui.theme.StaminaOlive
 import com.example.ui.theme.VictoryEmerald
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
 import kotlin.math.roundToInt
+
+private data class BottomControlsUi(
+    val visible: Boolean,
+    val showDragHint: Boolean,
+    val playerGrip: GripMode,
+    val playerCanHalfSword: Boolean,
+    val kickReady: Boolean,
+    val playerGuard: Boolean,
+)
+
+private data class OverlayModeUi(
+    val boutOutcome: BoutOutcome,
+    val isPaused: Boolean,
+    val showStandUpSpam: Boolean,
+)
 
 @Composable
 fun ArenaScreen(
@@ -97,9 +117,6 @@ fun ArenaScreen(
     onExitToTitle: () -> Unit,
     onOpenArmory: () -> Unit,
 ) {
-    val hud by viewModel.hudState.collectAsStateWithLifecycle()
-    val progress by viewModel.progress.collectAsStateWithLifecycle()
-    val cheats by viewModel.cheats.collectAsStateWithLifecycle()
     val hapticEvent by viewModel.hapticEvent.collectAsStateWithLifecycle()
     val renderer = remember { ArenaRenderer() }
     val density = LocalDensity.current.density
@@ -108,7 +125,7 @@ fun ArenaScreen(
     var showCheatsDialog by remember { mutableStateOf(false) }
 
     BackHandler {
-        if (hud.boutOutcome != BoutOutcome.NONE) {
+        if (viewModel.hudState.value.boutOutcome != BoutOutcome.NONE) {
             onExitToTitle()
         } else {
             viewModel.togglePause()
@@ -154,204 +171,248 @@ fun ArenaScreen(
             )
         }
 
-        // Full-screen tap-anywhere stand-up spam zone (under top HUD so pause/audio stay accessible)
-        val showStandUpSpam = hud.playerFallen && !hud.playerDead && hud.boutOutcome == BoutOutcome.NONE && !hud.isPaused
-        if (showStandUpSpam) {
-            StandUpSpamOverlay(
-                progress = hud.playerStandUpProgress,
-                onTap = { viewModel.onStandUpTap() },
+        ArenaTopHud(viewModel = viewModel)
+
+        ArenaBottomControls(
+            viewModel = viewModel,
+            modifier = Modifier.align(Alignment.BottomCenter),
+        )
+
+        ArenaOverlays(
+            viewModel = viewModel,
+            showCheatsDialog = showCheatsDialog,
+            onShowCheatsDialog = { showCheatsDialog = it },
+            onOpenArmory = onOpenArmory,
+            onExitToTitle = onExitToTitle,
+        )
+    }
+}
+
+@Composable
+private fun ArenaTopHud(viewModel: GameViewModel) {
+    val hud by viewModel.hudState.collectAsStateWithLifecycle()
+    val progress by viewModel.progress.collectAsStateWithLifecycle()
+    val onToggleMute = remember(viewModel) { { viewModel.toggleMute() } }
+    val onTogglePause = remember(viewModel) { { viewModel.togglePause() } }
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.safeDrawing)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            FighterVitalityPanel(
+                name = "YOU",
+                subtitle = "${hud.playerTierTitle} • ${hud.playerWeaponName}",
+                hp = hud.playerHp,
+                stamina = hud.playerStamina,
+                balance = hud.playerBalance,
+                bleeding = hud.playerBleeding,
+                isPlayer = true,
+                modifier = Modifier.weight(1f),
+            )
+
+            // Center pause/audio controls
+            Row(
+                modifier = Modifier.padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(
+                    onClick = onToggleMute,
+                    modifier = Modifier.testTag("arena_audio_toggle"),
+                ) {
+                    Icon(
+                        imageVector = if (progress.muted) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
+                        contentDescription = stringResource(R.string.cd_audio_toggle),
+                        tint = ParchmentMuted,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+                IconButton(
+                    onClick = onTogglePause,
+                    modifier = Modifier.testTag("arena_pause_button"),
+                ) {
+                    Icon(
+                        imageVector = if (hud.isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
+                        contentDescription = stringResource(R.string.cd_pause),
+                        tint = ForgedGold,
+                        modifier = Modifier.size(22.dp),
+                    )
+                }
+            }
+
+            FighterVitalityPanel(
+                name = if (hud.isBossLevel) "★ ${hud.enemyName.uppercase()}" else hud.enemyName.uppercase(),
+                subtitle = "LVL ${hud.enemyLevel} • ${hud.enemyTierTitle} • ${hud.enemyWeaponName}",
+                hp = hud.enemyHp,
+                stamina = hud.enemyStamina,
+                balance = hud.enemyBalance,
+                bleeding = hud.enemyBleeding,
+                isPlayer = false,
+                modifier = Modifier.weight(1f),
             )
         }
 
-        // Top HUD: Vitality / Stamina / Balance bars & utility icons
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(horizontal = 12.dp, vertical = 6.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                FighterVitalityPanel(
-                    name = "YOU",
-                    subtitle = "${hud.playerTierTitle} • ${hud.playerWeaponName}",
-                    hp = hud.playerHp,
-                    stamina = hud.playerStamina,
-                    balance = hud.playerBalance,
-                    bleeding = hud.playerBleeding,
-                    isPlayer = true,
-                    modifier = Modifier.weight(1f),
-                )
-
-                // Center pause/audio controls
-                Row(
-                    modifier = Modifier.padding(horizontal = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    IconButton(
-                        onClick = { viewModel.toggleMute() },
-                        modifier = Modifier.testTag("arena_audio_toggle"),
-                    ) {
-                        Icon(
-                            imageVector = if (progress.muted) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
-                            contentDescription = stringResource(R.string.cd_audio_toggle),
-                            tint = ParchmentMuted,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                    IconButton(
-                        onClick = { viewModel.togglePause() },
-                        modifier = Modifier.testTag("arena_pause_button"),
-                    ) {
-                        Icon(
-                            imageVector = if (hud.isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
-                            contentDescription = stringResource(R.string.cd_pause),
-                            tint = ForgedGold,
-                            modifier = Modifier.size(22.dp),
-                        )
-                    }
-                }
-
-                FighterVitalityPanel(
-                    name = if (hud.isBossLevel) "★ ${hud.enemyName.uppercase()}" else hud.enemyName.uppercase(),
-                    subtitle = "LVL ${hud.enemyLevel} • ${hud.enemyTierTitle} • ${hud.enemyWeaponName}",
-                    hp = hud.enemyHp,
-                    stamina = hud.enemyStamina,
-                    balance = hud.enemyBalance,
-                    bleeding = hud.enemyBleeding,
-                    isPlayer = false,
-                    modifier = Modifier.weight(1f),
-                )
-            }
-
-            // Subtle wax-seal indicator when any combat cheat decree is active
-            if (hud.cheatsActive && hud.boutOutcome == BoutOutcome.NONE) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 4.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Surface(
-                        shape = RoundedCornerShape(3.dp),
-                        color = Oxblood.copy(alpha = 0.85f),
-                        border = BorderStroke(1.dp, ForgedGold),
-                        modifier = Modifier.testTag("arena_cheat_badge"),
-                    ) {
-                        Text(
-                            text = "CHEAT",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = ForgedGold,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                        )
-                    }
-                }
-            }
-
-            // Bout status hint ("FIGHT", "HALF-SWORD", etc.)
-            if (hud.statusBanner.isNotEmpty() && hud.boutOutcome == BoutOutcome.NONE) {
-                Text(
-                    text = hud.statusBanner,
-                    style = MaterialTheme.typography.displayMedium,
-                    color = ForgedGold,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 12.dp),
-                )
-            }
-        }
-
-        // Bottom Controls Overlay (Footwork pad + Half-Sword / Guard / Kick)
-        if (hud.boutOutcome == BoutOutcome.NONE && !hud.isPaused && !showStandUpSpam) {
-            Row(
+        if (hud.cheatsActive && hud.boutOutcome == BoutOutcome.NONE) {
+            Box(
                 modifier = Modifier
-                    .align(Alignment.BottomCenter)
                     .fillMaxWidth()
-                    .windowInsetsPadding(WindowInsets.safeDrawing)
-                    .padding(horizontal = 16.dp, vertical = 14.dp),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.Bottom,
+                    .padding(top = 4.dp),
+                contentAlignment = Alignment.Center,
             ) {
-                // Left thumb: Analog Footwork Slider
-                FootworkSlider(
-                    onMoveChange = { viewModel.setMoveInput(it) },
-                )
-
-                // Right thumb: Tactical Combat Buttons
-                Column(
-                    horizontalAlignment = Alignment.End,
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                Surface(
+                    shape = RoundedCornerShape(3.dp),
+                    color = Oxblood.copy(alpha = 0.85f),
+                    border = BorderStroke(1.dp, ForgedGold),
+                    modifier = Modifier.testTag("arena_cheat_badge"),
                 ) {
-                    // Top action row: Slash + Thrust
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        CombatActionButton(
-                            label = "SLASH",
-                            enabled = true,
-                            accent = ForgedGold,
-                            onClick = { viewModel.onBladeQuickSlash() },
-                            tag = "slash_button",
-                        )
-                        CombatActionButton(
-                            label = "THRUST",
-                            enabled = true,
-                            accent = ArterialCrimson,
-                            onClick = { viewModel.onBladeQuickThrust() },
-                            tag = "thrust_button",
-                        )
-                    }
-
-                    // Bottom row: Half-Sword + Kick + Guard hold
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        CombatToggleChip(
-                            label = if (hud.playerGrip == GripMode.HALF_SWORD) {
-                                stringResource(R.string.action_half_sword)
-                            } else {
-                                "1H GRIP"
-                            },
-                            active = hud.playerGrip == GripMode.HALF_SWORD,
-                            enabled = hud.playerCanHalfSword,
-                            onClick = { viewModel.toggleHalfSword() },
-                            tag = "grip_toggle_button",
-                        )
-
-                        CombatActionButton(
-                            label = stringResource(R.string.action_kick),
-                            enabled = hud.kickReady,
-                            accent = BalanceAmber,
-                            icon = {
-                                Icon(
-                                    imageVector = Icons.Default.SportsMartialArts,
-                                    contentDescription = null,
-                                    tint = if (hud.kickReady) ParchmentBright else ParchmentDim,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            },
-                            onClick = { viewModel.triggerKick() },
-                            tag = "kick_button",
-                        )
-                    }
-
-                    // Guard hold bar
-                    GuardHoldButton(
-                        active = hud.playerGuard,
-                        onGuardChange = { viewModel.setGuardHold(it) },
+                    Text(
+                        text = "CHEAT",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ForgedGold,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                     )
                 }
             }
         }
 
-        // Subtle blade drag instruction ribbon near bottom-center during first 6 seconds
-        if (hud.boutDurationSec < 6f && hud.boutOutcome == BoutOutcome.NONE && !hud.isPaused && !showStandUpSpam) {
+        if (hud.statusBanner.isNotEmpty() && hud.boutOutcome == BoutOutcome.NONE) {
+            Text(
+                text = hud.statusBanner,
+                style = MaterialTheme.typography.displayMedium,
+                color = ForgedGold,
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 12.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun ArenaBottomControls(
+    viewModel: GameViewModel,
+    modifier: Modifier = Modifier,
+) {
+    val controlsFlow = remember(viewModel) {
+        viewModel.hudState.map { hud ->
+            val showStandUp = hud.playerFallen && !hud.playerDead && hud.boutOutcome == BoutOutcome.NONE && !hud.isPaused
+            val vis = hud.boutOutcome == BoutOutcome.NONE && !hud.isPaused && !showStandUp
+            BottomControlsUi(
+                visible = vis,
+                showDragHint = vis && hud.boutDurationSec < 6f,
+                playerGrip = hud.playerGrip,
+                playerCanHalfSword = hud.playerCanHalfSword,
+                kickReady = hud.kickReady,
+                playerGuard = hud.playerGuard,
+            )
+        }.distinctUntilChanged()
+    }
+    val ui by controlsFlow.collectAsStateWithLifecycle(
+        initialValue = BottomControlsUi(
+            visible = true,
+            showDragHint = true,
+            playerGrip = GripMode.STANDARD,
+            playerCanHalfSword = true,
+            kickReady = true,
+            playerGuard = false,
+        ),
+    )
+
+    val onMoveChange = remember(viewModel) { { dx: Float -> viewModel.setMoveInput(dx) } }
+    val onSlash = remember(viewModel) { { viewModel.onBladeQuickSlash() } }
+    val onThrust = remember(viewModel) { { viewModel.onBladeQuickThrust() } }
+    val onToggleHalfSword = remember(viewModel) { { viewModel.toggleHalfSword() } }
+    val onKick = remember(viewModel) { { viewModel.triggerKick() } }
+    val onGuardChange = remember(viewModel) { { held: Boolean -> viewModel.setGuardHold(held) } }
+
+    if (!ui.visible) return
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.safeDrawing),
+    ) {
+        Row(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            FootworkSlider(onMoveChange = onMoveChange)
+
+            Column(
+                horizontalAlignment = Alignment.End,
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CombatActionButton(
+                        label = "SLASH",
+                        enabled = true,
+                        accent = ForgedGold,
+                        onClick = onSlash,
+                        tag = "slash_button",
+                    )
+                    CombatActionButton(
+                        label = "THRUST",
+                        enabled = true,
+                        accent = ArterialCrimson,
+                        onClick = onThrust,
+                        tag = "thrust_button",
+                    )
+                }
+
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    CombatToggleChip(
+                        label = if (ui.playerGrip == GripMode.HALF_SWORD) {
+                            stringResource(R.string.action_half_sword)
+                        } else {
+                            "1H GRIP"
+                        },
+                        active = ui.playerGrip == GripMode.HALF_SWORD,
+                        enabled = ui.playerCanHalfSword,
+                        onClick = onToggleHalfSword,
+                        tag = "grip_toggle_button",
+                    )
+
+                    CombatActionButton(
+                        label = stringResource(R.string.action_kick),
+                        enabled = ui.kickReady,
+                        accent = BalanceAmber,
+                        icon = {
+                            Icon(
+                                imageVector = Icons.Default.SportsMartialArts,
+                                contentDescription = null,
+                                tint = if (ui.kickReady) ParchmentBright else ParchmentDim,
+                                modifier = Modifier.size(16.dp),
+                            )
+                        },
+                        onClick = onKick,
+                        tag = "kick_button",
+                    )
+                }
+
+                GuardHoldButton(
+                    active = ui.playerGuard,
+                    onGuardChange = onGuardChange,
+                )
+            }
+        }
+
+        if (ui.showDragHint) {
             Surface(
                 color = IronCharcoal.copy(alpha = 0.62f),
                 shape = RoundedCornerShape(4.dp),
                 border = BorderStroke(0.75.dp, ForgedGold.copy(alpha = 0.35f)),
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .windowInsetsPadding(WindowInsets.safeDrawing)
                     .padding(bottom = 20.dp),
             ) {
                 Text(
@@ -362,111 +423,136 @@ fun ArenaScreen(
                 )
             }
         }
+    }
+}
 
-        // Pause Overlay
-        AnimatedVisibility(
-            visible = hud.isPaused && hud.boutOutcome == BoutOutcome.NONE,
-            enter = fadeIn(),
-            exit = fadeOut(),
+@Composable
+private fun ArenaOverlays(
+    viewModel: GameViewModel,
+    showCheatsDialog: Boolean,
+    onShowCheatsDialog: (Boolean) -> Unit,
+    onOpenArmory: () -> Unit,
+    onExitToTitle: () -> Unit,
+) {
+    val overlayFlow = remember(viewModel) {
+        viewModel.hudState.map { hud ->
+            OverlayModeUi(
+                boutOutcome = hud.boutOutcome,
+                isPaused = hud.isPaused,
+                showStandUpSpam = hud.playerFallen && !hud.playerDead && hud.boutOutcome == BoutOutcome.NONE && !hud.isPaused,
+            )
+        }.distinctUntilChanged()
+    }
+    val mode by overlayFlow.collectAsStateWithLifecycle(
+        initialValue = OverlayModeUi(BoutOutcome.NONE, isPaused = false, showStandUpSpam = false),
+    )
+
+    if (mode.showStandUpSpam) {
+        val standUpProgress by remember(viewModel) {
+            viewModel.hudState.map { it.playerStandUpProgress }.distinctUntilChanged()
+        }.collectAsStateWithLifecycle(initialValue = 0f)
+        StandUpSpamOverlay(
+            progress = standUpProgress,
+            onTap = { viewModel.onStandUpTap() },
+        )
+    }
+
+    if (mode.isPaused && mode.boutOutcome == BoutOutcome.NONE) {
+        val cheats by viewModel.cheats.collectAsStateWithLifecycle()
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(IronObsidian.copy(alpha = 0.78f)),
+            contentAlignment = Alignment.Center,
         ) {
-            Box(
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = IronCharcoal,
+                border = BorderStroke(1.5.dp, ForgedGold.copy(alpha = 0.6f)),
                 modifier = Modifier
-                    .fillMaxSize()
-                    .background(IronObsidian.copy(alpha = 0.78f)),
-                contentAlignment = Alignment.Center,
+                    .padding(24.dp)
+                    .widthIn(max = 360.dp)
+                    .fillMaxWidth(),
             ) {
-                Surface(
-                    shape = RoundedCornerShape(8.dp),
-                    color = IronCharcoal,
-                    border = BorderStroke(1.5.dp, ForgedGold.copy(alpha = 0.6f)),
-                    modifier = Modifier
-                        .padding(24.dp)
-                        .widthIn(max = 360.dp)
-                        .fillMaxWidth(),
+                Column(
+                    modifier = Modifier.padding(22.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    Column(
-                        modifier = Modifier.padding(22.dp),
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(12.dp),
+                    Text("PAUSED", style = MaterialTheme.typography.headlineLarge, color = ForgedGold)
+                    Button(
+                        onClick = { viewModel.togglePause() },
+                        colors = ButtonDefaults.buttonColors(containerColor = Oxblood, contentColor = ParchmentBright),
+                        shape = RoundedCornerShape(4.dp),
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
                     ) {
-                        Text("PAUSED", style = MaterialTheme.typography.headlineLarge, color = ForgedGold)
-                        Button(
-                            onClick = { viewModel.togglePause() },
-                            colors = ButtonDefaults.buttonColors(containerColor = Oxblood, contentColor = ParchmentBright),
-                            shape = RoundedCornerShape(4.dp),
-                            modifier = Modifier.fillMaxWidth().height(48.dp),
-                        ) {
-                            Text("RESUME", style = MaterialTheme.typography.labelLarge)
-                        }
-                        OutlinedButton(
-                            onClick = { viewModel.rematch() },
-                            border = BorderStroke(1.dp, ForgedGold.copy(alpha = 0.5f)),
-                            shape = RoundedCornerShape(4.dp),
-                            modifier = Modifier.fillMaxWidth().height(48.dp),
-                        ) {
-                            Text("RESTART BOUT", style = MaterialTheme.typography.labelLarge, color = ParchmentBright)
-                        }
-                        OutlinedButton(
-                            onClick = { showCheatsDialog = true },
-                            border = BorderStroke(1.dp, if (cheats.unlocked) ForgedGold else IronBorder),
-                            shape = RoundedCornerShape(4.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("pause_cheats_button"),
-                        ) {
-                            Icon(
-                                imageVector = if (cheats.unlocked) Icons.Default.LockOpen else Icons.Default.Lock,
-                                contentDescription = null,
-                                tint = if (cheats.unlocked) ForgedGold else ParchmentMuted,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "CHEATS",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = if (cheats.unlocked) ForgedGold else ParchmentBright,
-                            )
-                        }
-                        OutlinedButton(
-                            onClick = { viewModel.yieldBout() },
-                            border = BorderStroke(1.dp, IronBorder),
-                            shape = RoundedCornerShape(4.dp),
-                            modifier = Modifier.fillMaxWidth().height(48.dp),
-                        ) {
-                            Text("YIELD", style = MaterialTheme.typography.labelLarge, color = ParchmentMuted)
-                        }
+                        Text("RESUME", style = MaterialTheme.typography.labelLarge)
+                    }
+                    OutlinedButton(
+                        onClick = { viewModel.rematch() },
+                        border = BorderStroke(1.dp, ForgedGold.copy(alpha = 0.5f)),
+                        shape = RoundedCornerShape(4.dp),
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                    ) {
+                        Text("RESTART BOUT", style = MaterialTheme.typography.labelLarge, color = ParchmentBright)
+                    }
+                    OutlinedButton(
+                        onClick = { onShowCheatsDialog(true) },
+                        border = BorderStroke(1.dp, if (cheats.unlocked) ForgedGold else IronBorder),
+                        shape = RoundedCornerShape(4.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("pause_cheats_button"),
+                    ) {
+                        Icon(
+                            imageVector = if (cheats.unlocked) Icons.Default.LockOpen else Icons.Default.Lock,
+                            contentDescription = null,
+                            tint = if (cheats.unlocked) ForgedGold else ParchmentMuted,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "CHEATS",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (cheats.unlocked) ForgedGold else ParchmentBright,
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = { viewModel.yieldBout() },
+                        border = BorderStroke(1.dp, IronBorder),
+                        shape = RoundedCornerShape(4.dp),
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                    ) {
+                        Text("YIELD", style = MaterialTheme.typography.labelLarge, color = ParchmentMuted)
                     }
                 }
             }
         }
+    }
 
-        if (showCheatsDialog) {
-            CheatsDialog(
-                cheats = cheats,
-                inArena = true,
-                onUnlock = { viewModel.tryUnlockCheats(it) },
-                onLock = { viewModel.lockCheats() },
-                onActivateCheat = { viewModel.activateCheat(it) },
-                onClearAll = { viewModel.clearAllCheats() },
-                onDismiss = { showCheatsDialog = false },
-            )
-        }
+    if (showCheatsDialog) {
+        val cheats by viewModel.cheats.collectAsStateWithLifecycle()
+        CheatsDialog(
+            cheats = cheats,
+            inArena = true,
+            onUnlock = { viewModel.tryUnlockCheats(it) },
+            onLock = { viewModel.lockCheats() },
+            onActivateCheat = { viewModel.activateCheat(it) },
+            onClearAll = { viewModel.clearAllCheats() },
+            onDismiss = { onShowCheatsDialog(false) },
+        )
+    }
 
-        // Victory / Defeat / Yield Overlay
-        AnimatedVisibility(
-            visible = hud.boutOutcome != BoutOutcome.NONE,
-            enter = fadeIn(),
-            exit = fadeOut(),
-        ) {
-            OutcomeOverlay(
-                hud = hud,
-                onNextChallenger = { viewModel.nextChallenger() },
-                onRematch = { viewModel.rematch() },
-                onArmory = onOpenArmory,
-                onExit = onExitToTitle,
-            )
-        }
+    AnimatedVisibility(visible = mode.boutOutcome != BoutOutcome.NONE) {
+        val hud by viewModel.hudState.collectAsStateWithLifecycle()
+        OutcomeOverlay(
+            hud = hud,
+            onNextChallenger = { viewModel.nextChallenger() },
+            onRematch = { viewModel.rematch() },
+            onArmory = onOpenArmory,
+            onExit = onExitToTitle,
+        )
     }
 }
 
@@ -553,19 +639,29 @@ private fun MeterBar(
     invert: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    Box(
+    val bgColor = IronCharcoal.copy(alpha = 0.85f)
+    Canvas(
         modifier = modifier
             .fillMaxWidth()
-            .height(heightDp.dp)
-            .background(IronCharcoal.copy(alpha = 0.85f), RoundedCornerShape(2.dp)),
+            .height(heightDp.dp),
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxWidth(value.coerceIn(0f, 1f))
-                .height(heightDp.dp)
-                .align(if (invert) Alignment.CenterEnd else Alignment.CenterStart)
-                .background(color, RoundedCornerShape(2.dp)),
+        val r = CornerRadius(2.dp.toPx(), 2.dp.toPx())
+        drawRoundRect(
+            color = bgColor,
+            topLeft = Offset.Zero,
+            size = size,
+            cornerRadius = r,
         )
+        val frac = value.coerceIn(0f, 1f)
+        val fillW = size.width * frac
+        if (fillW > 0.5f) {
+            drawRoundRect(
+                color = color,
+                topLeft = Offset(if (invert) size.width - fillW else 0f, 0f),
+                size = Size(fillW, size.height),
+                cornerRadius = r,
+            )
+        }
     }
 }
 
@@ -611,11 +707,22 @@ private fun FootworkSlider(onMoveChange: (Float) -> Unit) {
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 14.dp),
+                        .padding(horizontal = 10.dp),
                     horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Text("◄", color = ParchmentDim, style = MaterialTheme.typography.labelLarge)
-                    Text("►", color = ParchmentDim, style = MaterialTheme.typography.labelLarge)
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                        contentDescription = null,
+                        tint = ParchmentDim,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                        contentDescription = null,
+                        tint = ParchmentDim,
+                        modifier = Modifier.size(18.dp),
+                    )
                 }
                 Surface(
                     shape = CircleShape,

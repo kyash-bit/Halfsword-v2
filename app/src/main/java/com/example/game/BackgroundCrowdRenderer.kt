@@ -33,9 +33,11 @@ import kotlin.math.sin
  */
 internal object BackgroundCrowdRenderer {
     private const val COLS = 4
-    private const val ROWS = 4
-    private const val CELL_W = 192
-    private const val CELL_H = 256
+    private const val ARCHETYPE_ROWS = 4
+    private const val ROWS = ARCHETYPE_ROWS * 2
+    private const val CELL_W = 96
+    private const val CELL_H = 128
+    private const val DESIGN_W = 192f
 
     const val ID_KING = 0
     const val ID_QUEEN = 1
@@ -96,12 +98,26 @@ internal object BackgroundCrowdRenderer {
             canvas = canvas,
             size = Size(w.toFloat(), h.toFloat()),
         ) {
-            for (id in 0 until COLS * ROWS) {
+            for (id in 0 until COLS * ARCHETYPE_ROWS) {
                 val col = id % COLS
                 val row = id / COLS
                 val ox = (col * CELL_W).toFloat()
-                val oy = (row * CELL_H).toFloat()
-                drawCharacterArchetype(id, ox, oy)
+                val oyRight = (row * CELL_H).toFloat()
+                val oyLeft = ((row + ARCHETYPE_ROWS) * CELL_H).toFloat()
+
+                // Right-facing sprite scaled 0.5x cleanly into 96x128 cell
+                canvas.save()
+                canvas.translate(ox, oyRight)
+                canvas.scale(0.5f, 0.5f)
+                drawCharacterArchetype(id, 0f, 0f)
+                canvas.restore()
+
+                // Pre-mirrored left-facing sprite (avoids 45+ canvas.save/scale/restore per frame)
+                canvas.save()
+                canvas.translate(ox + CELL_W, oyLeft)
+                canvas.scale(-0.5f, 0.5f)
+                drawCharacterArchetype(id, 0f, 0f)
+                canvas.restore()
             }
         }
         atlasBitmap = bmp
@@ -113,9 +129,8 @@ internal object BackgroundCrowdRenderer {
     }
 
     /**
-     * Draws one pre-baked ultra-detailed person inside [dstLeft, dstTop, dstW, dstH].
-     * Uses native canvas horizontal mirroring around center X when [facingRight] is false
-     * (zero object allocation).
+     * Draws one pre-baked detailed person inside [dstLeft, dstTop, dstW, dstH]
+     * using pre-baked directional cells (zero canvas save/scale/restore per frame).
      */
     fun DrawScope.drawPersonSprite(
         archetypeId: Int,
@@ -129,38 +144,20 @@ internal object BackgroundCrowdRenderer {
         val atlas = ensureAtlas()
         val id = ((archetypeId % 16) + 16) % 16
         val col = id % COLS
-        val row = id / COLS
+        val row = (id / COLS) + if (facingRight) 0 else ARCHETYPE_ROWS
         val srcOffset = IntOffset(col * CELL_W, row * CELL_H)
         val srcSize = IntSize(CELL_W, CELL_H)
         val dstOffset = IntOffset(dstLeft.roundToInt(), dstTop.roundToInt())
         val dstSize = IntSize(dstW.roundToInt().coerceAtLeast(1), dstH.roundToInt().coerceAtLeast(1))
 
-        if (facingRight) {
-            drawImage(
-                image = atlas,
-                srcOffset = srcOffset,
-                srcSize = srcSize,
-                dstOffset = dstOffset,
-                dstSize = dstSize,
-                alpha = alpha,
-            )
-        } else {
-            val pivotX = dstLeft + dstW * 0.5f
-            val canvas = drawContext.canvas
-            canvas.save()
-            canvas.translate(pivotX, 0f)
-            canvas.scale(-1f, 1f)
-            canvas.translate(-pivotX, 0f)
-            drawImage(
-                image = atlas,
-                srcOffset = srcOffset,
-                srcSize = srcSize,
-                dstOffset = dstOffset,
-                dstSize = dstSize,
-                alpha = alpha,
-            )
-            canvas.restore()
-        }
+        drawImage(
+            image = atlas,
+            srcOffset = srcOffset,
+            srcSize = srcSize,
+            dstOffset = dstOffset,
+            dstSize = dstSize,
+            alpha = alpha,
+        )
     }
 
     /**
@@ -221,7 +218,7 @@ internal object BackgroundCrowdRenderer {
     // -------------------------------------------------------------------------
 
     private fun DrawScope.drawCharacterArchetype(id: Int, ox: Float, oy: Float) {
-        val cx = ox + CELL_W * 0.5f
+        val cx = ox + DESIGN_W * 0.5f
         val headY = oy + 68f
         val shY = oy + 98f
 

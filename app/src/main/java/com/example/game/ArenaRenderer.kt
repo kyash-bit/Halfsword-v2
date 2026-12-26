@@ -156,6 +156,8 @@ class ArenaRenderer {
     private val bladeGuideStroke = Stroke(width = 2.5f)
     private val shockStrokeHeavy = Stroke(width = 4.2f)
     private val shockStrokeLight = Stroke(width = 2.4f)
+    private var cachedTrailWidth = -1f
+    private var cachedTrailStroke = Stroke(width = 8f, cap = StrokeCap.Round)
 
     private val calloutStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
@@ -545,10 +547,15 @@ class ArenaRenderer {
                 val p = Offset(wx(s.tipX), wy(s.tipY))
                 if (i == 0) tmpPath.moveTo(p.x, p.y) else tmpPath.lineTo(p.x, p.y)
             }
+            val tw = (f.weapon.bladeThickness * ppu * 1.45f).coerceIn(5f, 16f)
+            if (kotlin.math.abs(tw - cachedTrailWidth) > 0.4f) {
+                cachedTrailWidth = tw
+                cachedTrailStroke = Stroke(width = tw, cap = StrokeCap.Round)
+            }
             drawPath(
                 path = tmpPath,
                 color = if (f.isPlayer) Color(0x66FFE2A8) else Color(0x55D5DCE4),
-                style = Stroke(width = (f.weapon.bladeThickness * ppu * 1.45f).coerceIn(5f, 16f), cap = StrokeCap.Round),
+                style = cachedTrailStroke,
             )
         }
 

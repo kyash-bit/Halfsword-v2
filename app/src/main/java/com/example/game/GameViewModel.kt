@@ -15,7 +15,7 @@ import kotlin.math.sqrt
 
 class GameViewModel(application: Application) : AndroidViewModel(application) {
     private val progressStore = ProgressStore(application.applicationContext)
-    val audioEngine = AudioEngine()
+    val audioEngine = AudioEngine(application.applicationContext.cacheDir)
     val physics = PhysicsEngine()
 
     private val _screen = MutableStateFlow(ScreenRoute.TITLE)
@@ -581,10 +581,38 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         physics.stepFrame(deltaSeconds, playerInput)
         playerInput.triggerKick = false
 
-        // Dispatch audio events
+        // Dispatch audio events (deduplicated per frame)
         val sounds = physics.drainSoundQueue()
-        for (s in sounds) {
-            audioEngine.play(s)
+        if (sounds.isNotEmpty()) {
+            var playedMask = 0
+            for (i in sounds.indices) {
+                val s = sounds[i]
+                val bit = 1 shl when (s) {
+                    CombatSound.SteelClashHigh -> 0
+                    CombatSound.SteelClashLow -> 1
+                    CombatSound.PlateRicochet -> 2
+                    CombatSound.BluntCrunch -> 3
+                    CombatSound.FleshCut -> 4
+                    CombatSound.KickThud -> 5
+                    CombatSound.BodyFall -> 6
+                    CombatSound.ArmorClankHeavy -> 7
+                    CombatSound.CrowdCheer -> 8
+                    CombatSound.Whoosh -> 9
+                    CombatSound.GripShift -> 10
+                    CombatSound.PainGroanLight -> 11
+                    CombatSound.PainGroanHeavy -> 12
+                    CombatSound.PainGroanHelm -> 13
+                    CombatSound.DeathRattle -> 14
+                    CombatSound.EffortGrunt -> 15
+                    CombatSound.FleshGurgle -> 16
+                    CombatSound.BoneBreak -> 17
+                    CombatSound.CoinPurse -> 18
+                }
+                if ((playedMask and bit) == 0) {
+                    playedMask = playedMask or bit
+                    audioEngine.play(s)
+                }
+            }
         }
 
         // Dispatch haptic pulse

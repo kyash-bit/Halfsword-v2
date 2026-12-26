@@ -1,9 +1,15 @@
 package com.example.game
 
 import android.media.AudioAttributes
-import android.media.AudioFormat
-import android.media.AudioTrack
-import android.media.PlaybackParams
+import android.media.SoundPool
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import java.io.File
+import java.io.FileOutputStream
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
@@ -13,322 +19,305 @@ import kotlin.random.Random
 
 /**
  * Procedural PCM foley & formant-synthesized vocal engine for Ironbound:
- * - Multi-variant guttural medieval pain groans, helmet-muffled screams,
- *   effort grunts, wet arterial gurgles, and descending death rattles
- * - Metallic steel clashes, plate ricochets, bone snaps, heavy armor slams,
- *   mud falls, and crowd roars — zero external audio assets required.
+ * - Synthesizes and caches 16-bit WAV foley/vocal banks off the main thread
+ * - Plays all combat impacts via low-latency Android SoundPool (zero UI-thread IPC stalls)
+ * - Supports polyphonic playback with per-hit pitch jitter
  */
-class AudioEngine {
+class AudioEngine(private val cacheDir: File? = null) {
     private val sampleRate = 22050
-    private val trackVariants = mutableMapOf<CombatSound, List<ByteArray>>()
-    private val activeTracks = mutableListOf<AudioTrack>()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val soundVariants = ConcurrentHashMap<CombatSound, IntArray>()
+    private val loadedIds = HashSet<Int>(48)
     private val playRng = Random(System.nanoTime())
+
+    @Volatile private var soundPool: SoundPool? = null
+    @Volatile private var released = false
     @Volatile var muted: Boolean = false
 
     init {
-        trackVariants[CombatSound.SteelClashHigh] = listOf(
-            synthSteelClash(baseFreq = 1680.0, duration = 0.42, seed = 42),
-            synthSteelClash(baseFreq = 1840.0, duration = 0.38, seed = 43),
-        )
-        trackVariants[CombatSound.SteelClashLow] = listOf(
-            synthSteelClash(baseFreq = 980.0, duration = 0.45, seed = 44),
-            synthSteelClash(baseFreq = 860.0, duration = 0.48, seed = 45),
-        )
-        trackVariants[CombatSound.PlateRicochet] = listOf(
-            synthPlatePing(seed = 7, pitchShift = 1.0),
-            synthPlatePing(seed = 8, pitchShift = 1.12),
-        )
-        trackVariants[CombatSound.BluntCrunch] = listOf(
-            synthBluntCrunch(seed = 13),
-            synthBluntCrunch(seed = 14),
-        )
-        trackVariants[CombatSound.FleshCut] = listOf(
-            synthFleshCut(seed = 99),
-            synthFleshCut(seed = 100),
-        )
-        trackVariants[CombatSound.KickThud] = listOf(synthThud(baseFreq = 95.0, duration = 0.20, seed = 23))
-        trackVariants[CombatSound.BodyFall] = listOf(
-            synthThud(baseFreq = 68.0, duration = 0.36, seed = 24),
-            synthThud(baseFreq = 58.0, duration = 0.38, seed = 25),
-        )
-        trackVariants[CombatSound.ArmorClankHeavy] = listOf(
-            synthArmorSlam(seed = 51),
-            synthArmorSlam(seed = 52),
-        )
-        trackVariants[CombatSound.CrowdCheer] = listOf(synthCrowdCheer())
-        trackVariants[CombatSound.Whoosh] = listOf(synthWhoosh())
-        trackVariants[CombatSound.GripShift] = listOf(synthGripShift())
+        if (cacheDir != null) {
+            scope.launch {
+                initSoundPoolAsync(cacheDir)
+            }
+        }
+    }
 
-        // Bloody Bastards-style guttural formant-synthesized vocal bank
-        trackVariants[CombatSound.PainGroanLight] = listOf(
-            synthVocalGroan(
-                duration = 0.32,
-                startF0 = 132.0,
-                endF0 = 84.0,
-                f1Start = 580.0, f1End = 420.0,
-                f2Start = 1080.0, f2End = 820.0,
-                f3 = 2350.0,
-                rasp = 0.42,
-                breath = 0.34,
-                gurgle = 0.0,
-                helmResonance = false,
-                seed = 201,
-            ),
-            synthVocalGroan(
-                duration = 0.28,
-                startF0 = 146.0,
-                endF0 = 96.0,
-                f1Start = 640.0, f1End = 480.0,
-                f2Start = 1190.0, f2End = 900.0,
-                f3 = 2450.0,
-                rasp = 0.48,
-                breath = 0.38,
-                gurgle = 0.0,
-                helmResonance = false,
-                seed = 202,
-            ),
-            synthVocalGroan(
-                duration = 0.35,
-                startF0 = 114.0,
-                endF0 = 72.0,
-                f1Start = 500.0, f1End = 360.0,
-                f2Start = 960.0, f2End = 740.0,
-                f3 = 2200.0,
-                rasp = 0.55,
-                breath = 0.30,
-                gurgle = 0.08,
-                helmResonance = false,
-                seed = 203,
-            ),
-        )
+    private fun initSoundPoolAsync(rootCacheDir: File) {
+        runCatching {
+            val attrs = AudioAttributes.Builder()
+                .setUsage(AudioAttributes.USAGE_GAME)
+                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build()
+            val pool = SoundPool.Builder()
+                .setMaxStreams(10)
+                .setAudioAttributes(attrs)
+                .build()
+            pool.setOnLoadCompleteListener { _, sampleId, status ->
+                if (status == 0) {
+                    synchronized(loadedIds) {
+                        loadedIds.add(sampleId)
+                    }
+                }
+            }
+            if (released) {
+                pool.release()
+                return
+            }
+            soundPool = pool
 
-        trackVariants[CombatSound.PainGroanHeavy] = listOf(
-            synthVocalGroan(
-                duration = 0.72,
-                startF0 = 152.0,
-                endF0 = 74.0,
-                f1Start = 760.0, f1End = 420.0,
-                f2Start = 1280.0, f2End = 860.0,
-                f3 = 2480.0,
-                rasp = 0.62,
-                breath = 0.42,
-                gurgle = 0.22,
-                helmResonance = false,
-                seed = 301,
-            ),
-            synthVocalGroan(
-                duration = 0.66,
-                startF0 = 128.0,
-                endF0 = 66.0,
-                f1Start = 690.0, f1End = 390.0,
-                f2Start = 1150.0, f2End = 760.0,
-                f3 = 2320.0,
-                rasp = 0.68,
-                breath = 0.46,
-                gurgle = 0.28,
-                helmResonance = false,
-                seed = 302,
-            ),
-            synthVocalGroan(
-                duration = 0.80,
-                startF0 = 138.0,
-                endF0 = 62.0,
-                f1Start = 710.0, f1End = 350.0,
-                f2Start = 1220.0, f2End = 790.0,
-                f3 = 2400.0,
-                rasp = 0.58,
-                breath = 0.50,
-                gurgle = 0.30,
-                helmResonance = false,
-                seed = 303,
-            ),
-        )
+            val sfxDir = File(rootCacheDir, "ironbound_sfx_v1").apply { mkdirs() }
 
-        trackVariants[CombatSound.PainGroanHelm] = listOf(
-            synthVocalGroan(
-                duration = 0.56,
-                startF0 = 124.0,
-                endF0 = 68.0,
-                f1Start = 520.0, f1End = 330.0,
-                f2Start = 980.0, f2End = 720.0,
-                f3 = 1950.0,
-                rasp = 0.58,
-                breath = 0.36,
-                gurgle = 0.14,
-                helmResonance = true,
-                seed = 401,
-            ),
-            synthVocalGroan(
-                duration = 0.64,
-                startF0 = 140.0,
-                endF0 = 76.0,
-                f1Start = 620.0, f1End = 380.0,
-                f2Start = 1090.0, f2End = 780.0,
-                f3 = 2050.0,
-                rasp = 0.64,
-                breath = 0.42,
-                gurgle = 0.20,
-                helmResonance = true,
-                seed = 402,
-            ),
-        )
+            fun loadVariants(sound: CombatSound, builders: List<() -> ByteArray>) {
+                if (released) return
+                val tag = sound::class.simpleName ?: sound.hashCode().toString()
+                val ids = IntArray(builders.size)
+                for (idx in builders.indices) {
+                    if (released) return
+                    val wavFile = File(sfxDir, "${tag}_$idx.wav")
+                    if (!wavFile.exists() || wavFile.length() <= 44L) {
+                        val pcm = builders[idx]()
+                        writeWavFile(wavFile, pcm, sampleRate)
+                    }
+                    ids[idx] = pool.load(wavFile.absolutePath, 1)
+                }
+                soundVariants[sound] = ids
+            }
 
-        trackVariants[CombatSound.DeathRattle] = listOf(
-            synthVocalGroan(
-                duration = 1.22,
-                startF0 = 168.0,
-                endF0 = 48.0,
-                f1Start = 840.0, f1End = 310.0,
-                f2Start = 1420.0, f2End = 680.0,
-                f3 = 2560.0,
-                rasp = 0.72,
-                breath = 0.56,
-                gurgle = 0.68,
-                helmResonance = false,
-                seed = 501,
-            ),
-            synthVocalGroan(
-                duration = 1.34,
-                startF0 = 144.0,
-                endF0 = 44.0,
-                f1Start = 780.0, f1End = 290.0,
-                f2Start = 1310.0, f2End = 620.0,
-                f3 = 2420.0,
-                rasp = 0.78,
-                breath = 0.62,
-                gurgle = 0.76,
-                helmResonance = false,
-                seed = 502,
-            ),
-            synthVocalGroan(
-                duration = 1.15,
-                startF0 = 156.0,
-                endF0 = 52.0,
-                f1Start = 700.0, f1End = 320.0,
-                f2Start = 1180.0, f2End = 700.0,
-                f3 = 2240.0,
-                rasp = 0.74,
-                breath = 0.58,
-                gurgle = 0.70,
-                helmResonance = true,
-                seed = 503,
-            ),
-        )
+            // Load core impact clashes first so immediate strikes have audio ready fastest
+            loadVariants(CombatSound.SteelClashHigh, listOf(
+                { synthSteelClash(baseFreq = 1680.0, duration = 0.42, seed = 42) },
+                { synthSteelClash(baseFreq = 1840.0, duration = 0.38, seed = 43) },
+            ))
+            loadVariants(CombatSound.SteelClashLow, listOf(
+                { synthSteelClash(baseFreq = 980.0, duration = 0.45, seed = 44) },
+                { synthSteelClash(baseFreq = 860.0, duration = 0.48, seed = 45) },
+            ))
+            loadVariants(CombatSound.FleshCut, listOf(
+                { synthFleshCut(seed = 99) },
+                { synthFleshCut(seed = 100) },
+            ))
+            loadVariants(CombatSound.BluntCrunch, listOf(
+                { synthBluntCrunch(seed = 13) },
+                { synthBluntCrunch(seed = 14) },
+            ))
+            loadVariants(CombatSound.PlateRicochet, listOf(
+                { synthPlatePing(seed = 7, pitchShift = 1.0) },
+                { synthPlatePing(seed = 8, pitchShift = 1.12) },
+            ))
+            loadVariants(CombatSound.KickThud, listOf(
+                { synthThud(baseFreq = 95.0, duration = 0.20, seed = 23) },
+            ))
+            loadVariants(CombatSound.Whoosh, listOf({ synthWhoosh() }))
+            loadVariants(CombatSound.GripShift, listOf({ synthGripShift() }))
+            loadVariants(CombatSound.BoneBreak, listOf(
+                { synthBoneBreak(seed = 801) },
+                { synthBoneBreak(seed = 802) },
+            ))
+            loadVariants(CombatSound.FleshGurgle, listOf(
+                { synthFleshGurgle(seed = 701) },
+                { synthFleshGurgle(seed = 702) },
+            ))
+            loadVariants(CombatSound.BodyFall, listOf(
+                { synthThud(baseFreq = 68.0, duration = 0.36, seed = 24) },
+                { synthThud(baseFreq = 58.0, duration = 0.38, seed = 25) },
+            ))
+            loadVariants(CombatSound.ArmorClankHeavy, listOf(
+                { synthArmorSlam(seed = 51) },
+                { synthArmorSlam(seed = 52) },
+            ))
+            loadVariants(CombatSound.CrowdCheer, listOf({ synthCrowdCheer() }))
+            loadVariants(CombatSound.CoinPurse, listOf(
+                { synthCoinPurse(seed = 901) },
+                { synthCoinPurse(seed = 902) },
+            ))
 
-        trackVariants[CombatSound.EffortGrunt] = listOf(
-            synthVocalGroan(
-                duration = 0.19,
-                startF0 = 118.0,
-                endF0 = 92.0,
-                f1Start = 480.0, f1End = 380.0,
-                f2Start = 960.0, f2End = 820.0,
-                f3 = 2250.0,
-                rasp = 0.52,
-                breath = 0.48,
-                gurgle = 0.0,
-                helmResonance = false,
-                seed = 601,
-            ),
-            synthVocalGroan(
-                duration = 0.22,
-                startF0 = 104.0,
-                endF0 = 78.0,
-                f1Start = 440.0, f1End = 340.0,
-                f2Start = 880.0, f2End = 760.0,
-                f3 = 2150.0,
-                rasp = 0.60,
-                breath = 0.52,
-                gurgle = 0.0,
-                helmResonance = false,
-                seed = 602,
-            ),
-        )
+            // Formant-synthesized medieval vocal bank
+            loadVariants(CombatSound.PainGroanLight, listOf(
+                {
+                    synthVocalGroan(
+                        duration = 0.32, startF0 = 132.0, endF0 = 84.0,
+                        f1Start = 580.0, f1End = 420.0, f2Start = 1080.0, f2End = 820.0, f3 = 2350.0,
+                        rasp = 0.42, breath = 0.34, gurgle = 0.0, helmResonance = false, seed = 201,
+                    )
+                },
+                {
+                    synthVocalGroan(
+                        duration = 0.28, startF0 = 146.0, endF0 = 96.0,
+                        f1Start = 640.0, f1End = 480.0, f2Start = 1190.0, f2End = 900.0, f3 = 2450.0,
+                        rasp = 0.48, breath = 0.38, gurgle = 0.0, helmResonance = false, seed = 202,
+                    )
+                },
+                {
+                    synthVocalGroan(
+                        duration = 0.35, startF0 = 114.0, endF0 = 72.0,
+                        f1Start = 500.0, f1End = 360.0, f2Start = 960.0, f2End = 740.0, f3 = 2200.0,
+                        rasp = 0.55, breath = 0.30, gurgle = 0.08, helmResonance = false, seed = 203,
+                    )
+                },
+            ))
+            loadVariants(CombatSound.PainGroanHeavy, listOf(
+                {
+                    synthVocalGroan(
+                        duration = 0.72, startF0 = 152.0, endF0 = 74.0,
+                        f1Start = 760.0, f1End = 420.0, f2Start = 1280.0, f2End = 860.0, f3 = 2480.0,
+                        rasp = 0.62, breath = 0.42, gurgle = 0.22, helmResonance = false, seed = 301,
+                    )
+                },
+                {
+                    synthVocalGroan(
+                        duration = 0.66, startF0 = 128.0, endF0 = 66.0,
+                        f1Start = 690.0, f1End = 390.0, f2Start = 1150.0, f2End = 760.0, f3 = 2320.0,
+                        rasp = 0.68, breath = 0.46, gurgle = 0.28, helmResonance = false, seed = 302,
+                    )
+                },
+                {
+                    synthVocalGroan(
+                        duration = 0.80, startF0 = 138.0, endF0 = 62.0,
+                        f1Start = 710.0, f1End = 350.0, f2Start = 1220.0, f2End = 790.0, f3 = 2400.0,
+                        rasp = 0.58, breath = 0.50, gurgle = 0.30, helmResonance = false, seed = 303,
+                    )
+                },
+            ))
+            loadVariants(CombatSound.PainGroanHelm, listOf(
+                {
+                    synthVocalGroan(
+                        duration = 0.56, startF0 = 124.0, endF0 = 68.0,
+                        f1Start = 520.0, f1End = 330.0, f2Start = 980.0, f2End = 720.0, f3 = 1950.0,
+                        rasp = 0.58, breath = 0.36, gurgle = 0.14, helmResonance = true, seed = 401,
+                    )
+                },
+                {
+                    synthVocalGroan(
+                        duration = 0.64, startF0 = 140.0, endF0 = 76.0,
+                        f1Start = 620.0, f1End = 380.0, f2Start = 1090.0, f2End = 780.0, f3 = 2050.0,
+                        rasp = 0.64, breath = 0.42, gurgle = 0.20, helmResonance = true, seed = 402,
+                    )
+                },
+            ))
+            loadVariants(CombatSound.DeathRattle, listOf(
+                {
+                    synthVocalGroan(
+                        duration = 1.22, startF0 = 168.0, endF0 = 48.0,
+                        f1Start = 840.0, f1End = 310.0, f2Start = 1420.0, f2End = 680.0, f3 = 2560.0,
+                        rasp = 0.72, breath = 0.56, gurgle = 0.68, helmResonance = false, seed = 501,
+                    )
+                },
+                {
+                    synthVocalGroan(
+                        duration = 1.34, startF0 = 144.0, endF0 = 44.0,
+                        f1Start = 780.0, f1End = 290.0, f2Start = 1310.0, f2End = 620.0, f3 = 2420.0,
+                        rasp = 0.78, breath = 0.62, gurgle = 0.76, helmResonance = false, seed = 502,
+                    )
+                },
+                {
+                    synthVocalGroan(
+                        duration = 1.15, startF0 = 156.0, endF0 = 52.0,
+                        f1Start = 700.0, f1End = 320.0, f2Start = 1180.0, f2End = 700.0, f3 = 2240.0,
+                        rasp = 0.74, breath = 0.58, gurgle = 0.70, helmResonance = true, seed = 503,
+                    )
+                },
+            ))
+            loadVariants(CombatSound.EffortGrunt, listOf(
+                {
+                    synthVocalGroan(
+                        duration = 0.19, startF0 = 118.0, endF0 = 92.0,
+                        f1Start = 480.0, f1End = 380.0, f2Start = 960.0, f2End = 820.0, f3 = 2250.0,
+                        rasp = 0.52, breath = 0.48, gurgle = 0.0, helmResonance = false, seed = 601,
+                    )
+                },
+                {
+                    synthVocalGroan(
+                        duration = 0.22, startF0 = 104.0, endF0 = 78.0,
+                        f1Start = 440.0, f1End = 340.0, f2Start = 880.0, f2End = 760.0, f3 = 2150.0,
+                        rasp = 0.60, breath = 0.52, gurgle = 0.0, helmResonance = false, seed = 602,
+                    )
+                },
+            ))
+        }
+    }
 
-        trackVariants[CombatSound.FleshGurgle] = listOf(
-            synthFleshGurgle(seed = 701),
-            synthFleshGurgle(seed = 702),
+    private fun writeWavFile(file: File, pcm16: ByteArray, rate: Int) {
+        val totalDataLen = pcm16.size + 36
+        val byteRate = rate * 2
+        val header = byteArrayOf(
+            'R'.code.toByte(), 'I'.code.toByte(), 'F'.code.toByte(), 'F'.code.toByte(),
+            (totalDataLen and 0xff).toByte(),
+            ((totalDataLen shr 8) and 0xff).toByte(),
+            ((totalDataLen shr 16) and 0xff).toByte(),
+            ((totalDataLen shr 24) and 0xff).toByte(),
+            'W'.code.toByte(), 'A'.code.toByte(), 'V'.code.toByte(), 'E'.code.toByte(),
+            'f'.code.toByte(), 'm'.code.toByte(), 't'.code.toByte(), ' '.code.toByte(),
+            16, 0, 0, 0, // PCM subchunk size
+            1, 0,       // Linear PCM
+            1, 0,       // Mono
+            (rate and 0xff).toByte(),
+            ((rate shr 8) and 0xff).toByte(),
+            ((rate shr 16) and 0xff).toByte(),
+            ((rate shr 24) and 0xff).toByte(),
+            (byteRate and 0xff).toByte(),
+            ((byteRate shr 8) and 0xff).toByte(),
+            ((byteRate shr 16) and 0xff).toByte(),
+            ((byteRate shr 24) and 0xff).toByte(),
+            2, 0,       // Block align
+            16, 0,      // Bits per sample
+            'd'.code.toByte(), 'a'.code.toByte(), 't'.code.toByte(), 'a'.code.toByte(),
+            (pcm16.size and 0xff).toByte(),
+            ((pcm16.size shr 8) and 0xff).toByte(),
+            ((pcm16.size shr 16) and 0xff).toByte(),
+            ((pcm16.size shr 24) and 0xff).toByte(),
         )
-        trackVariants[CombatSound.BoneBreak] = listOf(
-            synthBoneBreak(seed = 801),
-            synthBoneBreak(seed = 802),
-        )
-        trackVariants[CombatSound.CoinPurse] = listOf(
-            synthCoinPurse(seed = 901),
-            synthCoinPurse(seed = 902),
-        )
+        FileOutputStream(file).use { out ->
+            out.write(header)
+            out.write(pcm16)
+        }
     }
 
     fun play(sound: CombatSound) {
-        if (muted) return
-        val variants = trackVariants[sound] ?: return
-        val pcm = variants[playRng.nextInt(variants.size)]
-        try {
-            synchronized(activeTracks) {
-                activeTracks.removeAll { it.playState == AudioTrack.PLAYSTATE_STOPPED && runCatching { it.release() }.isSuccess }
-                if (activeTracks.size >= 12) {
-                    val oldest = activeTracks.removeAt(0)
-                    runCatching { oldest.stop(); oldest.release() }
-                }
-                val attrs = AudioAttributes.Builder()
-                    .setUsage(AudioAttributes.USAGE_GAME)
-                    .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                    .build()
-                val format = AudioFormat.Builder()
-                    .setSampleRate(sampleRate)
-                    .setEncoding(AudioFormat.ENCODING_PCM_16BIT)
-                    .setChannelMask(AudioFormat.CHANNEL_OUT_MONO)
-                    .build()
-                val track = AudioTrack.Builder()
-                    .setAudioAttributes(attrs)
-                    .setAudioFormat(format)
-                    .setBufferSizeInBytes(pcm.size)
-                    .setTransferMode(AudioTrack.MODE_STATIC)
-                    .build()
-                track.write(pcm, 0, pcm.size)
+        if (muted || released) return
+        val pool = soundPool ?: return
+        val variants = soundVariants[sound] ?: return
+        if (variants.isEmpty()) return
+        val soundId = variants[playRng.nextInt(variants.size)]
+        val isReady = synchronized(loadedIds) { soundId in loadedIds }
+        if (!isReady) return
 
-                // Slight organic pitch variation so groans & clashes never sound robotic
-                val pitchJitter = when (sound) {
-                    CombatSound.PainGroanLight,
-                    CombatSound.PainGroanHeavy,
-                    CombatSound.PainGroanHelm,
-                    CombatSound.DeathRattle,
-                    CombatSound.EffortGrunt -> 0.87f + playRng.nextFloat() * 0.25f
-                    CombatSound.SteelClashHigh,
-                    CombatSound.SteelClashLow,
-                    CombatSound.PlateRicochet,
-                    CombatSound.BoneBreak -> 0.93f + playRng.nextFloat() * 0.14f
-                    else -> 1.0f
-                }
-                runCatching {
-                    track.playbackParams = PlaybackParams().setPitch(pitchJitter)
-                }
+        val pitchJitter = when (sound) {
+            CombatSound.PainGroanLight,
+            CombatSound.PainGroanHeavy,
+            CombatSound.PainGroanHelm,
+            CombatSound.DeathRattle,
+            CombatSound.EffortGrunt -> 0.87f + playRng.nextFloat() * 0.25f
+            CombatSound.SteelClashHigh,
+            CombatSound.SteelClashLow,
+            CombatSound.PlateRicochet,
+            CombatSound.BoneBreak -> 0.93f + playRng.nextFloat() * 0.14f
+            else -> 1.0f
+        }
 
-                val vol = when (sound) {
-                    CombatSound.Whoosh -> 0.30f
-                    CombatSound.EffortGrunt -> 0.56f
-                    CombatSound.PainGroanLight -> 0.82f
-                    CombatSound.PainGroanHeavy,
-                    CombatSound.PainGroanHelm,
-                    CombatSound.DeathRattle -> 0.94f
-                    CombatSound.BoneBreak,
-                    CombatSound.FleshGurgle -> 0.88f
-                    else -> 0.78f
-                }
-                track.setVolume(vol)
-                track.play()
-                activeTracks.add(track)
-            }
-        } catch (_: Throwable) {
-            // Ignore audio device exhaustion on headless environments
+        val vol = when (sound) {
+            CombatSound.Whoosh -> 0.30f
+            CombatSound.EffortGrunt -> 0.56f
+            CombatSound.PainGroanLight -> 0.82f
+            CombatSound.PainGroanHeavy,
+            CombatSound.PainGroanHelm,
+            CombatSound.DeathRattle -> 0.94f
+            CombatSound.BoneBreak,
+            CombatSound.FleshGurgle -> 0.88f
+            else -> 0.78f
+        }
+        runCatching {
+            pool.play(soundId, vol, vol, 1, 0, pitchJitter.coerceIn(0.5f, 2.0f))
         }
     }
 
     fun release() {
-        synchronized(activeTracks) {
-            for (t in activeTracks) {
-                runCatching { t.stop(); t.release() }
-            }
-            activeTracks.clear()
+        released = true
+        scope.cancel()
+        runCatching { soundPool?.release() }
+        soundPool = null
+        soundVariants.clear()
+        synchronized(loadedIds) {
+            loadedIds.clear()
         }
     }
 

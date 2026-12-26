@@ -58,6 +58,7 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.game.BackgroundCrowdRenderer
 import com.example.game.CheatCatalog
+import com.example.game.GoreRenderer
 import com.example.ui.theme.ArterialCrimson
 import com.example.ui.theme.CinzelFontFamily
 import com.example.ui.theme.ForgedGold
@@ -98,8 +99,9 @@ fun IntroSplashOverlay(
         logoJob.join()
         loadStage1.join()
 
-        // Pre-warm the detailed medieval crowd sprite atlas & 1,000-cheat catalog during stage 2
+        // Pre-warm the detailed medieval crowd sprite atlas, blood splatter atlas & 1,000-cheat catalog during stage 2
         BackgroundCrowdRenderer.prewarm()
+        GoreRenderer.prewarm()
         CheatCatalog.all
 
         // 2. Simultaneously slide Logo to the LEFT & "made by Kyash" to the RIGHT as bar fills

@@ -5,6 +5,7 @@ import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -15,11 +16,15 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -35,10 +40,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -48,6 +56,7 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.game.BackgroundCrowdRenderer
 import com.example.ui.theme.ArterialCrimson
 import com.example.ui.theme.CinzelFontFamily
 import com.example.ui.theme.ForgedGold
@@ -69,19 +78,29 @@ fun IntroSplashOverlay(
     val splitProgress = remember { Animatable(0f) }
     val textAppear = remember { Animatable(0f) }
     val shimmer = remember { Animatable(0f) }
+    val loadingProgress = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) {
-        // Wait for 2 rendered frames so Android window transition finishes before sliding begins
+        // Wait for 2 rendered frames so Android window transition finishes before animating
         withFrameNanos { }
         withFrameNanos { }
-        delay(220)
+        delay(120)
 
-        // 1. Forged emblem appears in the center
-        logoAppear.animateTo(1f, tween(durationMillis = 360, easing = FastOutSlowInEasing))
-        delay(160)
+        // 1. Forged emblem appears in the center while bar begins climbing
+        val logoJob = launch {
+            logoAppear.animateTo(1f, tween(durationMillis = 360, easing = FastOutSlowInEasing))
+        }
+        val loadStage1 = launch {
+            loadingProgress.animateTo(0.28f, tween(durationMillis = 460, easing = FastOutSlowInEasing))
+        }
+        logoJob.join()
+        loadStage1.join()
 
-        // 2. Simultaneously slide Logo to the LEFT & "made by Kyash" to the RIGHT
+        // Pre-warm the detailed medieval crowd sprite atlas smoothly during stage 2
+        BackgroundCrowdRenderer.prewarm()
+
+        // 2. Simultaneously slide Logo to the LEFT & "made by Kyash" to the RIGHT as bar fills
         val slideLogoJob = launch {
             splitProgress.animateTo(1f, tween(durationMillis = 820, easing = FastOutSlowInEasing))
         }
@@ -89,15 +108,27 @@ fun IntroSplashOverlay(
             delay(100)
             textAppear.animateTo(1f, tween(durationMillis = 640, easing = FastOutSlowInEasing))
         }
+        val loadStage2 = launch {
+            loadingProgress.animateTo(0.76f, tween(durationMillis = 820, easing = FastOutSlowInEasing))
+        }
         slideLogoJob.join()
         textFadeJob.join()
+        loadStage2.join()
 
-        // 3. Shimmer showcase hold
-        shimmer.animateTo(1f, tween(durationMillis = 880, easing = LinearEasing))
+        // 3. Final molten forge shimmer & complete loading bar to 100%
+        val shimmerJob = launch {
+            shimmer.animateTo(1f, tween(durationMillis = 720, easing = LinearEasing))
+        }
+        val loadStage3 = launch {
+            loadingProgress.animateTo(1f, tween(durationMillis = 640, easing = FastOutSlowInEasing))
+        }
+        shimmerJob.join()
+        loadStage3.join()
+        delay(180)
 
         // 4. Mount main menu underneath & smoothly fade out splash
         onBeginFadeOut()
-        containerAlpha.animateTo(0f, tween(durationMillis = 720, easing = FastOutSlowInEasing))
+        containerAlpha.animateTo(0f, tween(durationMillis = 680, easing = FastOutSlowInEasing))
         onFinished()
     }
 
@@ -119,13 +150,15 @@ fun IntroSplashOverlay(
                 indication = null,
             ) {
                 scope.launch {
+                    loadingProgress.animateTo(1f, tween(durationMillis = 120))
                     onBeginFadeOut()
-                    containerAlpha.animateTo(0f, tween(durationMillis = 280))
+                    containerAlpha.animateTo(0f, tween(durationMillis = 260))
                     onFinished()
                 }
             }
+            .statusBarsPadding()
+            .navigationBarsPadding()
             .testTag("intro_splash_overlay"),
-        contentAlignment = Alignment.Center,
     ) {
         val split = splitProgress.value
         val goldBrush = Brush.linearGradient(
@@ -141,7 +174,10 @@ fun IntroSplashOverlay(
 
         Box(
             contentAlignment = Alignment.Center,
-            modifier = Modifier.padding(horizontal = 24.dp),
+            modifier = Modifier
+                .align(Alignment.Center)
+                .padding(horizontal = 24.dp)
+                .offset(y = (-24).dp),
         ) {
             // Super cool "made by Kyash" sliding cleanly to the RIGHT
             Row(
@@ -245,6 +281,129 @@ fun IntroSplashOverlay(
                         modifier = Modifier
                             .fillMaxSize()
                             .clip(CircleShape),
+                    )
+                }
+            }
+        }
+
+        // Forged steel & crimson startup loading bar anchored cleanly along bottom center
+        val progress = loadingProgress.value.coerceIn(0f, 1f)
+        val pct = (progress * 100f).roundToInt()
+        val stageText = when {
+            progress < 0.28f -> "FORGING STEEL & ARMOR..."
+            progress < 0.62f -> "ASSEMBLING TOURNAMENT CROWD..."
+            progress < 0.96f -> "RAISING THE ARENA LISTS..."
+            else -> "READY FOR COMBAT"
+        }
+
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(horizontal = 24.dp, vertical = 22.dp)
+                .widthIn(min = 260.dp, max = 440.dp)
+                .fillMaxWidth(0.54f)
+                .testTag("intro_loading_bar"),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = stageText,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        letterSpacing = 2.2.sp,
+                        fontSize = 10.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    ),
+                    color = ParchmentMuted,
+                )
+                Text(
+                    text = "$pct%",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = CinzelFontFamily,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                    ),
+                    color = ForgedGold,
+                )
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(16.dp),
+            ) {
+                val w = size.width
+                val h = size.height
+                val radius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
+                val inset = 2.5.dp.toPx()
+
+                // Recessed forged iron trough
+                drawRoundRect(
+                    color = Color(0xFF0C0908),
+                    topLeft = Offset.Zero,
+                    size = size,
+                    cornerRadius = radius,
+                )
+                drawRoundRect(
+                    color = ForgedGold.copy(alpha = 0.55f),
+                    topLeft = Offset.Zero,
+                    size = size,
+                    cornerRadius = radius,
+                    style = Stroke(width = 1.4.dp.toPx()),
+                )
+
+                // Active molten crimson-to-gold fill bar
+                val fillMaxW = (w - inset * 2f).coerceAtLeast(1f)
+                val fillW = fillMaxW * progress
+                if (fillW > 2f) {
+                    val innerR = CornerRadius(2.5.dp.toPx(), 2.5.dp.toPx())
+                    drawRoundRect(
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(
+                                Oxblood,
+                                ArterialCrimson,
+                                Color(0xFFC85D2A),
+                                ForgedGold,
+                            ),
+                            startX = inset,
+                            endX = inset + fillMaxW,
+                        ),
+                        topLeft = Offset(inset, inset),
+                        size = Size(fillW, h - inset * 2f),
+                        cornerRadius = innerR,
+                    )
+                    // Specular steel bevel highlight along top edge of bar
+                    drawRoundRect(
+                        color = Color(0x45FFF5D6),
+                        topLeft = Offset(inset + 1f, inset + 1f),
+                        size = Size((fillW - 2f).coerceAtLeast(0f), (h - inset * 2f) * 0.36f),
+                        cornerRadius = innerR,
+                    )
+                    // Glowing hot forge spark at tip
+                    val tipX = (inset + fillW).coerceIn(inset, w - inset)
+                    drawCircle(
+                        color = Color(0x99FFE59E),
+                        radius = h * 0.52f,
+                        center = Offset(tipX, h * 0.5f),
+                    )
+                    drawCircle(
+                        color = Color(0xFFFFF4D2),
+                        radius = h * 0.24f,
+                        center = Offset(tipX, h * 0.5f),
+                    )
+                }
+
+                // Subtle armored gauge notch ticks at 25%, 50%, 75%
+                for (q in 1..3) {
+                    val tx = w * (q * 0.25f)
+                    drawLine(
+                        color = Color(0x880B0908),
+                        start = Offset(tx, inset),
+                        end = Offset(tx, h - inset),
+                        strokeWidth = 1.4.dp.toPx(),
                     )
                 }
             }

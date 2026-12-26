@@ -108,6 +108,10 @@ internal object BackgroundCrowdRenderer {
         return bmp
     }
 
+    fun prewarm() {
+        ensureAtlas()
+    }
+
     /**
      * Draws one pre-baked ultra-detailed person inside [dstLeft, dstTop, dstW, dstH].
      * Uses native canvas horizontal mirroring around center X when [facingRight] is false

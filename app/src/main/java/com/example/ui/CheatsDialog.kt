@@ -2,6 +2,7 @@ package com.example.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -21,6 +22,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -47,17 +49,19 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -86,6 +90,22 @@ import com.example.ui.theme.ParchmentDim
 import com.example.ui.theme.ParchmentMuted
 import com.example.ui.theme.VictoryEmerald
 
+private val CheatBtnShape = RoundedCornerShape(4.dp)
+private val CheatToggleIdleBg = IronObsidian.copy(alpha = 0.72f)
+private val CheatActionBg = IronObsidian.copy(alpha = 0.92f)
+private val CheatToggleIdleBorder = IronBorder.copy(alpha = 0.55f)
+private val CheatGoldActionBorder = ForgedGold.copy(alpha = 0.55f)
+private val CheatGreenActionBorder = VictoryEmerald.copy(alpha = 0.55f)
+private val CheatRedActionBorder = ArterialCrimson.copy(alpha = 0.55f)
+private val CheatAmberActionBorder = BalanceAmber.copy(alpha = 0.55f)
+private val CheatGoldSubColor = ForgedGold.copy(alpha = 0.85f)
+private val CheatGreenSubColor = VictoryEmerald.copy(alpha = 0.85f)
+private val CheatRedSubColor = ArterialCrimson.copy(alpha = 0.85f)
+private val CheatAmberSubColor = BalanceAmber.copy(alpha = 0.85f)
+private val CheatTitleIdleStyle = TextStyle(fontSize = 9.5.sp, lineHeight = 10.sp, fontWeight = FontWeight.Medium)
+private val CheatTitleActiveStyle = TextStyle(fontSize = 9.5.sp, lineHeight = 10.sp, fontWeight = FontWeight.Bold)
+private val CheatSubStyle = TextStyle(fontSize = 7.5.sp, lineHeight = 8.sp)
+
 @Composable
 fun CheatsDialog(
     cheats: CheatState,
@@ -106,18 +126,17 @@ fun CheatsDialog(
     var activeOnly by remember { mutableStateOf(false) }
     var statusNotice by remember { mutableStateOf<String?>(null) }
 
-    val filteredCheats by remember {
-        derivedStateOf {
-            val base = selectedCategory?.let { CheatCatalog.byCategory[it].orEmpty() } ?: CheatCatalog.all
-            val q = searchQuery.trim().lowercase()
-            base.filter { entry ->
-                if (activeOnly && !cheats.activeIds.contains(entry.id)) return@filter false
-                if (q.isEmpty()) return@filter true
-                entry.name.lowercase().contains(q) ||
-                    entry.shortDesc.lowercase().contains(q) ||
-                    entry.code.lowercase().contains(q) ||
-                    entry.category.label.lowercase().contains(q)
-            }
+    val baseByCategoryAndQuery = remember(selectedCategory, searchQuery) {
+        val base = selectedCategory?.let { CheatCatalog.byCategory[it].orEmpty() } ?: CheatCatalog.all
+        val q = searchQuery.trim().lowercase()
+        if (q.isEmpty()) base else base.filter { it.searchKey.contains(q) }
+    }
+
+    val filteredCheats = remember(baseByCategoryAndQuery, activeOnly, cheats.activeIds) {
+        if (!activeOnly) {
+            baseByCategoryAndQuery
+        } else {
+            baseByCategoryAndQuery.filter { cheats.activeIds.contains(it.id) }
         }
     }
 
@@ -194,7 +213,8 @@ fun CheatsDialog(
                         )
                     } else {
                         UnlockedLedgerView(
-                            cheats = cheats,
+                            activeIds = cheats.activeIds,
+                            activeCount = cheats.activeCount,
                             inArena = inArena,
                             selectedCategory = selectedCategory,
                             searchQuery = searchQuery,
@@ -205,8 +225,7 @@ fun CheatsDialog(
                             onSearchChange = { searchQuery = it },
                             onToggleActiveOnly = { activeOnly = !activeOnly },
                             onCheatClick = { entry ->
-                                val msg = onActivateCheat(entry)
-                                statusNotice = msg
+                                statusNotice = onActivateCheat(entry)
                             },
                             onClearAll = {
                                 onClearAll()
@@ -365,7 +384,8 @@ private fun LockedLedgerView(
 
 @Composable
 private fun UnlockedLedgerView(
-    cheats: CheatState,
+    activeIds: Set<String>,
+    activeCount: Int,
     inArena: Boolean,
     selectedCategory: CheatCategory?,
     searchQuery: String,
@@ -380,6 +400,11 @@ private fun UnlockedLedgerView(
     onLock: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val gridState = rememberLazyGridState()
+    LaunchedEffect(selectedCategory, searchQuery, activeOnly) {
+        gridState.scrollToItem(0)
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -408,14 +433,14 @@ private fun UnlockedLedgerView(
                 color = ForgedGold,
                 maxLines = 1,
             )
-            if (cheats.activeCount > 0) {
+            if (activeCount > 0) {
                 Surface(
                     shape = RoundedCornerShape(3.dp),
                     color = Oxblood,
                     border = BorderStroke(0.75.dp, ForgedGold),
                 ) {
                     Text(
-                        text = "${cheats.activeCount} ON",
+                        text = "$activeCount ON",
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
                         color = ForgedGold,
                         modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
@@ -533,7 +558,7 @@ private fun UnlockedLedgerView(
             }
         }
 
-        // Optional crisp status bar when user clicks a cheat
+        // Crisp status readout
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -555,7 +580,7 @@ private fun UnlockedLedgerView(
 
         HorizontalDivider(color = IronBorder.copy(alpha = 0.6f))
 
-        // High-density small button grid — 4 to 6 compact pills per row on landscape phone
+        // Zero-lag compact grid: lightweight Boxes instead of Surface + precomputed strings
         if (filteredCheats.isEmpty()) {
             Box(
                 modifier = Modifier.weight(1f).fillMaxWidth(),
@@ -569,14 +594,19 @@ private fun UnlockedLedgerView(
             }
         } else {
             LazyVerticalGrid(
-                columns = GridCells.Adaptive(minSize = 112.dp),
+                state = gridState,
+                columns = GridCells.Adaptive(minSize = 134.dp),
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(4.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp),
                 contentPadding = PaddingValues(bottom = 4.dp),
             ) {
-                items(filteredCheats, key = { it.id }) { entry ->
-                    val isActive = entry.kind == CheatKind.TOGGLE && cheats.activeIds.contains(entry.id)
+                items(
+                    items = filteredCheats,
+                    key = { it.id },
+                    contentType = { it.kind },
+                ) { entry ->
+                    val isActive = entry.kind == CheatKind.TOGGLE && activeIds.contains(entry.id)
                     CompactCheatButton(
                         entry = entry,
                         active = isActive,
@@ -595,70 +625,66 @@ private fun CompactCheatButton(
     onClick: () -> Unit,
 ) {
     val isAction = entry.kind == CheatKind.ACTION
-    val accentColor = when {
+    val bgColor = when {
+        active -> Oxblood
+        isAction -> CheatActionBg
+        else -> CheatToggleIdleBg
+    }
+    val borderColor = when {
         active -> ForgedGold
         isAction -> when (entry.category) {
-            CheatCategory.TREASURY -> ForgedGold
-            CheatCategory.GAUNTLET -> VictoryEmerald
-            CheatCategory.AI -> ArterialCrimson
-            else -> BalanceAmber
+            CheatCategory.TREASURY -> CheatGoldActionBorder
+            CheatCategory.GAUNTLET -> CheatGreenActionBorder
+            CheatCategory.AI -> CheatRedActionBorder
+            else -> CheatAmberActionBorder
         }
-        else -> IronBorder
+        else -> CheatToggleIdleBorder
+    }
+    val subColor = when {
+        active -> ForgedGold
+        isAction -> when (entry.category) {
+            CheatCategory.TREASURY -> CheatGoldSubColor
+            CheatCategory.GAUNTLET -> CheatGreenSubColor
+            CheatCategory.AI -> CheatRedSubColor
+            else -> CheatAmberSubColor
+        }
+        else -> ParchmentDim
     }
 
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(4.dp),
-        color = when {
-            active -> Oxblood
-            isAction -> IronObsidian.copy(alpha = 0.92f)
-            else -> IronObsidian.copy(alpha = 0.72f)
-        },
-        border = BorderStroke(
-            width = if (active) 1.25.dp else 0.75.dp,
-            color = accentColor.copy(alpha = if (active) 1f else 0.55f),
-        ),
+    Row(
         modifier = Modifier
             .fillMaxWidth()
             .height(34.dp)
+            .clip(CheatBtnShape)
+            .background(bgColor)
+            .border(width = if (active) 1.25.dp else 0.75.dp, color = borderColor, shape = CheatBtnShape)
+            .clickable(onClick = onClick)
+            .padding(horizontal = 6.dp)
             .testTag("cheat_btn_${entry.id}"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(horizontal = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = entry.name,
-                    fontSize = 9.5.sp,
-                    lineHeight = 10.sp,
-                    fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
-                    color = if (active) ParchmentBright else ParchmentMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = "${entry.code} • ${if (isAction) "DO" else if (active) "ON" else "OFF"}",
-                    fontSize = 7.5.sp,
-                    lineHeight = 8.sp,
-                    color = when {
-                        active -> ForgedGold
-                        isAction -> accentColor.copy(alpha = 0.85f)
-                        else -> ParchmentDim
-                    },
-                    maxLines = 1,
-                )
-            }
-            if (active) {
-                Box(
-                    modifier = Modifier
-                        .size(6.dp)
-                        .background(ForgedGold, CircleShape),
-                )
-            }
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = entry.name,
+                style = if (active) CheatTitleActiveStyle else CheatTitleIdleStyle,
+                color = if (active) ParchmentBright else ParchmentMuted,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text(
+                text = if (active) entry.activeLabel else entry.idleLabel,
+                style = CheatSubStyle,
+                color = subColor,
+                maxLines = 1,
+            )
+        }
+        if (active) {
+            Box(
+                modifier = Modifier
+                    .size(5.dp)
+                    .background(ForgedGold, CircleShape),
+            )
         }
     }
 }

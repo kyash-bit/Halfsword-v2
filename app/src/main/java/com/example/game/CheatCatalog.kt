@@ -98,6 +98,9 @@ data class CheatEntry(
     val category: CheatCategory,
     val kind: CheatKind,
     val effect: CheatEffect,
+    val searchKey: String,
+    val idleLabel: String,
+    val activeLabel: String,
 )
 
 @Immutable
@@ -216,7 +219,23 @@ object CheatCatalog {
         ) {
             val code = "IB-" + seq.toString().padStart(4, '0')
             seq++
-            list.add(CheatEntry(id = id, code = code, name = name, shortDesc = desc, category = cat, kind = kind, effect = effect))
+            val searchKey = "${name.lowercase()} ${desc.lowercase()} ${code.lowercase()} ${cat.label.lowercase()}"
+            val idleLabel = if (kind == CheatKind.ACTION) "$code • DO" else "$code • OFF"
+            val activeLabel = "$code • ON"
+            list.add(
+                CheatEntry(
+                    id = id,
+                    code = code,
+                    name = name,
+                    shortDesc = desc,
+                    category = cat,
+                    kind = kind,
+                    effect = effect,
+                    searchKey = searchKey,
+                    idleLabel = idleLabel,
+                    activeLabel = activeLabel,
+                ),
+            )
         }
 
         // ---- 1. VITALITY (100 cheats) ----

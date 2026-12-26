@@ -114,6 +114,10 @@ fun TitleScreen(
 
     LaunchedEffect(Unit) {
         revealed = true
+    }
+
+    LaunchedEffect(showCheatsDialog) {
+        if (showCheatsDialog) return@LaunchedEffect
         var lastNanos = 0L
         while (true) {
             withFrameNanos { nanos ->

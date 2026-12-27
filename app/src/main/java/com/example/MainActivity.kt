@@ -48,6 +48,7 @@ class MainActivity : ComponentActivity() {
                 val vm: GameViewModel = viewModel()
                 val screen by vm.screen.collectAsStateWithLifecycle()
                 val progress by vm.progress.collectAsStateWithLifecycle()
+                val savedLocalSetup by vm.savedLocalSetup.collectAsStateWithLifecycle()
                 val cheats by vm.cheats.collectAsStateWithLifecycle()
                 val mpSession by vm.multiplayerSession.collectAsStateWithLifecycle()
                 val context = LocalContext.current
@@ -143,7 +144,8 @@ class MainActivity : ComponentActivity() {
                                 onApplyQualityPreset = { vm.applyQualityPreset(it) },
                             )
                             ScreenRoute.LOCAL -> LocalModeScreen(
-                                progress = progress,
+                                savedSetup = savedLocalSetup,
+                                onSetupChanged = vm::saveLocalSetup,
                                 onStartLocalBout = { p1Name, p1Tier, p1Weapon, p2Name, p2Tier, p2Weapon, twoPlayer ->
                                     vm.startLocalBout(
                                         p1Name = p1Name,

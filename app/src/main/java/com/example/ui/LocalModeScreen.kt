@@ -43,11 +43,6 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.saveable.rememberSaveable
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -61,7 +56,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.game.ArmorTier
-import com.example.game.ProgressState
+import com.example.game.GameViewModel
 import com.example.game.WeaponType
 import com.example.ui.theme.ArterialCrimson
 import com.example.ui.theme.ForgedGold
@@ -77,7 +72,8 @@ import kotlin.random.Random
 
 @Composable
 fun LocalModeScreen(
-    progress: ProgressState,
+    savedSetup: GameViewModel.LocalBoutSetup,
+    onSetupChanged: (GameViewModel.LocalBoutSetup) -> Unit,
     onStartLocalBout: (
         p1Name: String,
         p1Tier: ArmorTier,
@@ -89,18 +85,13 @@ fun LocalModeScreen(
     ) -> Unit,
     onBack: () -> Unit,
 ) {
-    var twoPlayer by rememberSaveable { mutableStateOf(true) }
-    var p1Name by rememberSaveable { mutableStateOf("PLAYER 1") }
-    var p2Name by rememberSaveable { mutableStateOf("PLAYER 2") }
-    var p1TierName by rememberSaveable { mutableStateOf(progress.selectedPlayerTier.name) }
-    var p1WeaponName by rememberSaveable { mutableStateOf(progress.selectedWeapon.name) }
-    var p2TierName by rememberSaveable { mutableStateOf(ArmorTier.SOLDIER.name) }
-    var p2WeaponName by rememberSaveable { mutableStateOf(WeaponType.HALBERD.name) }
-
-    val p1Tier = remember(p1TierName) { ArmorTier.entries.find { it.name == p1TierName } ?: ArmorTier.PEASANT }
-    val p1Weapon = remember(p1WeaponName) { WeaponType.entries.find { it.name == p1WeaponName } ?: WeaponType.LONGSWORD }
-    val p2Tier = remember(p2TierName) { ArmorTier.entries.find { it.name == p2TierName } ?: ArmorTier.SOLDIER }
-    val p2Weapon = remember(p2WeaponName) { WeaponType.entries.find { it.name == p2WeaponName } ?: WeaponType.HALBERD }
+    val twoPlayer = savedSetup.twoPlayer
+    val p1Name = savedSetup.p1Name
+    val p2Name = savedSetup.p2Name
+    val p1Tier = savedSetup.p1Tier
+    val p1Weapon = savedSetup.p1Weapon
+    val p2Tier = savedSetup.p2Tier
+    val p2Weapon = savedSetup.p2Weapon
 
     BackHandler { onBack() }
 
@@ -172,8 +163,12 @@ fun LocalModeScreen(
                         selected = twoPlayer,
                         accent = ForgedGold,
                         onClick = {
-                            twoPlayer = true
-                            if (p2Name == "AI KNIGHT") p2Name = "PLAYER 2"
+                            onSetupChanged(
+                                savedSetup.copy(
+                                    twoPlayer = true,
+                                    p2Name = if (p2Name == "AI KNIGHT") "PLAYER 2" else p2Name,
+                                ),
+                            )
                         },
                         tag = "local_mode_2p_tab",
                     )
@@ -183,8 +178,12 @@ fun LocalModeScreen(
                         selected = !twoPlayer,
                         accent = ArterialCrimson,
                         onClick = {
-                            twoPlayer = false
-                            if (p2Name == "PLAYER 2") p2Name = "AI KNIGHT"
+                            onSetupChanged(
+                                savedSetup.copy(
+                                    twoPlayer = false,
+                                    p2Name = if (p2Name == "PLAYER 2") "AI KNIGHT" else p2Name,
+                                ),
+                            )
                         },
                         tag = "local_mode_ai_tab",
                     )
@@ -202,14 +201,18 @@ fun LocalModeScreen(
                     title = "LEFT CORNER  •  P1",
                     accent = ForgedGold,
                     name = p1Name,
-                    onNameChange = { p1Name = it.take(18) },
+                    onNameChange = { onSetupChanged(savedSetup.copy(p1Name = it.take(18))) },
                     selectedTier = p1Tier,
-                    onSelectTier = { p1TierName = it.name },
+                    onSelectTier = { onSetupChanged(savedSetup.copy(p1Tier = it)) },
                     selectedWeapon = p1Weapon,
-                    onSelectWeapon = { p1WeaponName = it.name },
+                    onSelectWeapon = { onSetupChanged(savedSetup.copy(p1Weapon = it)) },
                     onRandomize = {
-                        p1TierName = ArmorTier.entries[Random.nextInt(ArmorTier.entries.size)].name
-                        p1WeaponName = WeaponType.entries[Random.nextInt(WeaponType.entries.size)].name
+                        onSetupChanged(
+                            savedSetup.copy(
+                                p1Tier = ArmorTier.entries[Random.nextInt(ArmorTier.entries.size)],
+                                p1Weapon = WeaponType.entries[Random.nextInt(WeaponType.entries.size)],
+                            ),
+                        )
                     },
                     tagPrefix = "local_p1",
                     modifier = Modifier
@@ -221,14 +224,18 @@ fun LocalModeScreen(
                     title = if (twoPlayer) "RIGHT CORNER  •  P2" else "RIGHT CORNER  •  AI",
                     accent = ArterialCrimson,
                     name = p2Name,
-                    onNameChange = { p2Name = it.take(18) },
+                    onNameChange = { onSetupChanged(savedSetup.copy(p2Name = it.take(18))) },
                     selectedTier = p2Tier,
-                    onSelectTier = { p2TierName = it.name },
+                    onSelectTier = { onSetupChanged(savedSetup.copy(p2Tier = it)) },
                     selectedWeapon = p2Weapon,
-                    onSelectWeapon = { p2WeaponName = it.name },
+                    onSelectWeapon = { onSetupChanged(savedSetup.copy(p2Weapon = it)) },
                     onRandomize = {
-                        p2TierName = ArmorTier.entries[Random.nextInt(ArmorTier.entries.size)].name
-                        p2WeaponName = WeaponType.entries[Random.nextInt(WeaponType.entries.size)].name
+                        onSetupChanged(
+                            savedSetup.copy(
+                                p2Tier = ArmorTier.entries[Random.nextInt(ArmorTier.entries.size)],
+                                p2Weapon = WeaponType.entries[Random.nextInt(WeaponType.entries.size)],
+                            ),
+                        )
                     },
                     tagPrefix = "local_p2",
                     modifier = Modifier
@@ -261,10 +268,14 @@ fun LocalModeScreen(
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
                         onClick = {
-                            p1TierName = ArmorTier.entries[Random.nextInt(ArmorTier.entries.size)].name
-                            p1WeaponName = WeaponType.entries[Random.nextInt(WeaponType.entries.size)].name
-                            p2TierName = ArmorTier.entries[Random.nextInt(ArmorTier.entries.size)].name
-                            p2WeaponName = WeaponType.entries[Random.nextInt(WeaponType.entries.size)].name
+                            onSetupChanged(
+                                savedSetup.copy(
+                                    p1Tier = ArmorTier.entries[Random.nextInt(ArmorTier.entries.size)],
+                                    p1Weapon = WeaponType.entries[Random.nextInt(WeaponType.entries.size)],
+                                    p2Tier = ArmorTier.entries[Random.nextInt(ArmorTier.entries.size)],
+                                    p2Weapon = WeaponType.entries[Random.nextInt(WeaponType.entries.size)],
+                                ),
+                            )
                         },
                         shape = RoundedCornerShape(6.dp),
                         border = BorderStroke(1.dp, ForgedGold.copy(alpha = 0.6f)),

@@ -163,16 +163,39 @@ class ArenaRenderer {
     private val tmpPath = Path()
     private val markerStroke = Stroke(width = 2.5f, join = StrokeJoin.Round)
     private val bladeGuideStroke = Stroke(width = 2.5f)
-    private val shockStrokeHeavy = Stroke(width = 4.2f)
-    private val shockStrokeLight = Stroke(width = 2.4f)
     private var cachedTrailWidth = -1f
-    private var cachedTrailStroke = Stroke(width = 8f, cap = StrokeCap.Round)
+    private var cachedTrailStroke = Stroke(width = 8f, cap = StrokeCap.Butt)
 
-    private val calloutStrokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    // Pre-allocated native Paints & FloatArray line batch buffers (zero per-frame allocations, hardware quad fast-path)
+    private val MAX_LINE_BATCH = 128
+    private val bloodFreshBuf = FloatArray(MAX_LINE_BATCH * 4)
+    private val bloodFadeBuf = FloatArray(MAX_LINE_BATCH * 4)
+    private val arterialFreshBuf = FloatArray(MAX_LINE_BATCH * 4)
+    private val arterialFadeBuf = FloatArray(MAX_LINE_BATCH * 4)
+    private val sparkGoldBuf = FloatArray(MAX_LINE_BATCH * 4)
+    private val sparkOrangeBuf = FloatArray(MAX_LINE_BATCH * 4)
+    private val boneBuf = FloatArray(MAX_LINE_BATCH * 4)
+
+    private val linePaint = Paint().apply {
+        isAntiAlias = false
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.SQUARE
+    }
+    private val fillPaint = Paint().apply {
+        isAntiAlias = false
+        style = Paint.Style.FILL
+    }
+    private val softPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+    }
+    private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+    }
+
+    private val calloutShadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         textAlign = Paint.Align.CENTER
         typeface = Typeface.create(Typeface.SERIF, Typeface.BOLD)
-        style = Paint.Style.STROKE
-        strokeWidth = 6f
+        style = Paint.Style.FILL
         color = android.graphics.Color.argb(225, 14, 12, 10)
     }
 
@@ -261,19 +284,20 @@ class ArenaRenderer {
             )
         }
 
-        // 4b. Persistent blood splatters on the back arena fence & across the perspective mud yard
+        // 4b. Persistent cached blood splatters on the back arena fence & across the perspective mud yard (1 blit each!)
         if (goreQ != QualityLevel.NONE && engine.bloodDecals.isNotEmpty()) {
             with(GoreRenderer) {
                 if (goreQ >= QualityLevel.MEDIUM) {
-                    drawFenceBloodSplatters(engine.bloodDecals, backFenceBaseY, ppu, ::wx)
+                    drawFenceBloodSplatters(engine.bloodDecals, engine.bloodDecalsResetGen, backFenceBaseY, ppu, ::wx)
                 }
-                drawFloorBloodDecals(engine.bloodDecals, floorTopY, ppu, ::wx)
+                drawFloorBloodDecals(engine.bloodDecals, engine.bloodDecalsResetGen, floorTopY, ppu, ::wx)
             }
         }
 
         // 3. Dropped weapons resting in the dirt
-        for (dw in engine.droppedWeapons) {
-            drawDroppedWeapon(dw, ::wx, ::wy, ppu, goreQuality = goreQ)
+        val dropped = engine.droppedWeapons
+        for (i in 0 until dropped.size) {
+            drawDroppedWeapon(dropped[i], ::wx, ::wy, ppu, goreQuality = goreQ)
         }
 
         // 4. Cast shadows under both fighters
@@ -304,101 +328,259 @@ class ArenaRenderer {
             drawPlayerBladeGuide(engine.player, ::wx, ::wy, ppu)
         }
 
-        // 7. Sparks, blood spray, dust puffs, wood splinters, shock rings
-        for (p in engine.particles) {
-            val alpha = (p.life / p.maxLife).coerceIn(0f, 1f)
-            val px = wx(p.x)
-            val py = wy(p.y)
-            when (p.kind) {
-                ParticleKind.SPARK -> {
-                    if (fxQ == QualityLevel.NONE) continue
-                    val tailX = px - p.vx * 0.016f * ppu
-                    val tailY = py + p.vy * 0.016f * ppu
-                    drawLine(
-                        color = Color(p.colorHex).copy(alpha = alpha),
-                        start = Offset(tailX, tailY),
-                        end = Offset(px, py),
-                        strokeWidth = max(2f, p.size * ppu * 0.9f),
-                        cap = StrokeCap.Round,
-                    )
-                }
-                ParticleKind.BLOOD,
-                ParticleKind.ARTERIAL_DROP,
-                ParticleKind.BLOOD_MIST,
-                ParticleKind.FLESH_CHUNK,
-                ParticleKind.BONE_SHARD -> {
-                    if (goreQ == QualityLevel.NONE) continue
-                    with(GoreRenderer) {
-                        drawGoreParticle(p, px, py, ppu, alpha)
+        // 7. Batched sparks, blood spray, dust puffs, wood splinters, flesh chunks, bone shards & shock rings
+        val particles = engine.particles
+        val pSize = particles.size
+        if (pSize > 0 && (goreQ != QualityLevel.NONE || fxQ != QualityLevel.NONE)) {
+            val nc = drawContext.canvas.nativeCanvas
+            val highGore = goreQ >= QualityLevel.HIGH
+            var bloodFreshN = 0
+            var bloodFadeN = 0
+            var artFreshN = 0
+            var artFadeN = 0
+            var sparkGoldN = 0
+            var sparkOrangeN = 0
+            var boneN = 0
+
+            val drawBlood = goreQ != QualityLevel.NONE
+            val drawBloodDetails = goreQ >= QualityLevel.MEDIUM
+            val drawFx = fxQ != QualityLevel.NONE
+            val drawFxDetails = fxQ >= QualityLevel.MEDIUM
+
+            for (i in 0 until pSize) {
+                val p = particles[i]
+                val alpha = (p.life / p.maxLife).coerceIn(0f, 1f)
+                if (alpha <= 0.04f) continue
+                val px = wx(p.x)
+                val py = wy(p.y)
+                when (p.kind) {
+                    ParticleKind.SPARK -> {
+                        if (!drawFx) continue
+                        val tailX = px - p.vx * 0.016f * ppu
+                        val tailY = py + p.vy * 0.016f * ppu
+                        if (p.colorHex == 0xFFFFE59EL) {
+                            if (sparkGoldN < MAX_LINE_BATCH) {
+                                val o = sparkGoldN * 4
+                                sparkGoldBuf[o] = tailX; sparkGoldBuf[o + 1] = tailY
+                                sparkGoldBuf[o + 2] = px; sparkGoldBuf[o + 3] = py
+                                sparkGoldN++
+                            }
+                        } else {
+                            if (sparkOrangeN < MAX_LINE_BATCH) {
+                                val o = sparkOrangeN * 4
+                                sparkOrangeBuf[o] = tailX; sparkOrangeBuf[o + 1] = tailY
+                                sparkOrangeBuf[o + 2] = px; sparkOrangeBuf[o + 3] = py
+                                sparkOrangeN++
+                            }
+                        }
+                    }
+                    ParticleKind.BLOOD -> {
+                        if (!drawBlood) continue
+                        val tailX = px - p.vx * 0.026f * ppu
+                        val tailY = py + p.vy * 0.026f * ppu
+                        if (alpha > 0.45f) {
+                            if (bloodFreshN < MAX_LINE_BATCH) {
+                                val o = bloodFreshN * 4
+                                bloodFreshBuf[o] = tailX; bloodFreshBuf[o + 1] = tailY
+                                bloodFreshBuf[o + 2] = px; bloodFreshBuf[o + 3] = py
+                                bloodFreshN++
+                            }
+                        } else {
+                            if (bloodFadeN < MAX_LINE_BATCH) {
+                                val o = bloodFadeN * 4
+                                bloodFadeBuf[o] = tailX; bloodFadeBuf[o + 1] = tailY
+                                bloodFadeBuf[o + 2] = px; bloodFadeBuf[o + 3] = py
+                                bloodFadeN++
+                            }
+                        }
+                    }
+                    ParticleKind.ARTERIAL_DROP -> {
+                        if (!drawBlood) continue
+                        val tailX = px - p.vx * 0.034f * ppu
+                        val tailY = py + p.vy * 0.034f * ppu
+                        if (alpha > 0.45f) {
+                            if (artFreshN < MAX_LINE_BATCH) {
+                                val o = artFreshN * 4
+                                arterialFreshBuf[o] = tailX; arterialFreshBuf[o + 1] = tailY
+                                arterialFreshBuf[o + 2] = px; arterialFreshBuf[o + 3] = py
+                                artFreshN++
+                            }
+                        } else {
+                            if (artFadeN < MAX_LINE_BATCH) {
+                                val o = artFadeN * 4
+                                arterialFadeBuf[o] = tailX; arterialFadeBuf[o + 1] = tailY
+                                arterialFadeBuf[o + 2] = px; arterialFadeBuf[o + 3] = py
+                                artFadeN++
+                            }
+                        }
+                    }
+                    ParticleKind.BLOOD_MIST -> {
+                        if (!drawBloodDetails) continue
+                        val expand = 1.0f + (1f - alpha) * 0.65f
+                        softPaint.color = p.colorHex.toInt()
+                        softPaint.alpha = (alpha * 58f).toInt().coerceIn(4, 72)
+                        nc.drawCircle(px, py, p.size * ppu * expand, softPaint)
+                    }
+                    ParticleKind.FLESH_CHUNK -> {
+                        if (!drawBloodDetails) continue
+                        val cw = max(5f, p.size * ppu * 1.55f)
+                        val ch = max(4f, p.size * ppu * 1.15f)
+                        val a255 = (alpha * 255f).toInt()
+                        if (highGore) {
+                            fillPaint.color = 0xFF141110.toInt()
+                            fillPaint.alpha = a255
+                            nc.drawRect(px - cw * 0.5f - 1.5f, py - ch * 0.5f - 1.5f, px + cw * 0.5f + 1.5f, py + ch * 0.5f + 1.5f, fillPaint)
+                        }
+                        fillPaint.color = p.colorHex.toInt()
+                        fillPaint.alpha = a255
+                        nc.drawRect(px - cw * 0.5f, py - ch * 0.5f, px + cw * 0.5f, py + ch * 0.5f, fillPaint)
+                    }
+                    ParticleKind.BONE_SHARD -> {
+                        if (!drawBloodDetails) continue
+                        if (boneN < MAX_LINE_BATCH) {
+                            val halfLen = max(4f, p.size * ppu * 1.2f)
+                            val ang = p.vx * 0.78f + p.life * 7.3f
+                            val dx = cos(ang) * halfLen
+                            val dy = sin(ang) * halfLen
+                            val o = boneN * 4
+                            boneBuf[o] = px - dx; boneBuf[o + 1] = py - dy
+                            boneBuf[o + 2] = px + dx; boneBuf[o + 3] = py + dy
+                            boneN++
+                        }
+                    }
+                    ParticleKind.DUST -> {
+                        if (!drawFxDetails) continue
+                        val expand = 1f + (1f - alpha) * 0.85f
+                        softPaint.color = p.colorHex.toInt()
+                        softPaint.alpha = (alpha * 68f).toInt().coerceIn(4, 80)
+                        nc.drawCircle(px, py, p.size * ppu * expand, softPaint)
+                    }
+                    ParticleKind.WOOD -> {
+                        if (!drawFx) continue
+                        val ww = max(4f, p.size * ppu * 1.4f)
+                        val wh = max(2.5f, p.size * ppu * 0.65f)
+                        fillPaint.color = p.colorHex.toInt()
+                        fillPaint.alpha = (alpha * 255f).toInt()
+                        nc.drawRect(px - ww * 0.5f, py - wh * 0.5f, px + ww * 0.5f, py + wh * 0.5f, fillPaint)
+                    }
+                    ParticleKind.SHOCK_RING -> {
+                        if (!drawFxDetails) continue
+                        val rad = (p.size + (1f - alpha) * 0.34f) * ppu
+                        ringPaint.color = p.colorHex.toInt()
+                        ringPaint.alpha = (alpha * 185f).toInt()
+                        ringPaint.strokeWidth = if (alpha > 0.5f) 4.0f else 2.2f
+                        nc.drawCircle(px, py, rad, ringPaint)
                     }
                 }
-                ParticleKind.DUST -> {
-                    if (fxQ == QualityLevel.NONE) continue
-                    val expand = 1f + (1f - alpha) * 1.4f
-                    drawCircle(
-                        color = Color(p.colorHex).copy(alpha = alpha * 0.34f),
-                        radius = p.size * ppu * expand,
-                        center = Offset(px, py),
-                    )
-                }
-                ParticleKind.WOOD -> {
-                    if (fxQ == QualityLevel.NONE) continue
-                    drawRect(
-                        color = Color(p.colorHex).copy(alpha = alpha),
-                        topLeft = Offset(px - 3f, py - 2f),
-                        size = Size(p.size * ppu * 1.6f, p.size * ppu * 0.7f),
-                    )
-                }
-                ParticleKind.SHOCK_RING -> {
-                    if (fxQ < QualityLevel.MEDIUM) continue
-                    val rad = (p.size + (1f - alpha) * 0.38f) * ppu
-                    drawCircle(
-                        color = Color(p.colorHex).copy(alpha = alpha * 0.75f),
-                        radius = rad,
-                        center = Offset(px, py),
-                        style = if (alpha > 0.5f) shockStrokeHeavy else shockStrokeLight,
-                    )
-                }
             }
+
+            // Flush all line batches in minimal GPU draw commands!
+            val bloodW = max(3.6f, 0.042f * ppu)
+            if (bloodFreshN > 0) {
+                val c = bloodFreshN * 4
+                if (highGore) {
+                    linePaint.color = 0x99141110.toInt()
+                    linePaint.strokeWidth = bloodW + 2.4f
+                    nc.drawLines(bloodFreshBuf, 0, c, linePaint)
+                }
+                linePaint.color = 0xEC9E140E.toInt()
+                linePaint.strokeWidth = bloodW
+                nc.drawLines(bloodFreshBuf, 0, c, linePaint)
+            }
+            if (bloodFadeN > 0) {
+                val c = bloodFadeN * 4
+                linePaint.color = 0x808B110D.toInt()
+                linePaint.strokeWidth = bloodW * 0.85f
+                nc.drawLines(bloodFadeBuf, 0, c, linePaint)
+            }
+            val artW = max(4.2f, 0.052f * ppu)
+            if (artFreshN > 0) {
+                val c = artFreshN * 4
+                if (highGore) {
+                    linePaint.color = 0xC02B0302.toInt()
+                    linePaint.strokeWidth = artW + 2.6f
+                    nc.drawLines(arterialFreshBuf, 0, c, linePaint)
+                }
+                linePaint.color = 0xF5D92118.toInt()
+                linePaint.strokeWidth = artW
+                nc.drawLines(arterialFreshBuf, 0, c, linePaint)
+            }
+            if (artFadeN > 0) {
+                val c = artFadeN * 4
+                linePaint.color = 0x88D92118.toInt()
+                linePaint.strokeWidth = artW * 0.85f
+                nc.drawLines(arterialFadeBuf, 0, c, linePaint)
+            }
+            if (boneN > 0) {
+                val c = boneN * 4
+                val boneW = max(3.2f, 0.036f * ppu)
+                if (highGore) {
+                    linePaint.color = 0xEB141110.toInt()
+                    linePaint.strokeWidth = boneW + 2.4f
+                    nc.drawLines(boneBuf, 0, c, linePaint)
+                }
+                linePaint.color = 0xFFEBE2CA.toInt()
+                linePaint.strokeWidth = boneW
+                nc.drawLines(boneBuf, 0, c, linePaint)
+            }
+            val sparkW = max(2.2f, 0.024f * ppu)
+            if (sparkGoldN > 0) {
+                linePaint.color = 0xFFFFE59E.toInt()
+                linePaint.strokeWidth = sparkW
+                nc.drawLines(sparkGoldBuf, 0, sparkGoldN * 4, linePaint)
+            }
+            if (sparkOrangeN > 0) {
+                linePaint.color = 0xFFFF9838.toInt()
+                linePaint.strokeWidth = sparkW
+                nc.drawLines(sparkOrangeBuf, 0, sparkOrangeN * 4, linePaint)
+            }
+            fillPaint.alpha = 255
         }
 
-        // 8. Drifting warm embers in the air for cinematic atmosphere
+        // 8. Drifting warm embers in the air (0 on None & Low for rock-solid FPS)
         val emberCount = when (fxQ) {
-            QualityLevel.NONE -> 0
-            QualityLevel.LOW -> 2
-            QualityLevel.MEDIUM -> 4
-            QualityLevel.HIGH -> 8
-            QualityLevel.ULTRA_HIGH -> 16
+            QualityLevel.NONE, QualityLevel.LOW -> 0
+            QualityLevel.MEDIUM -> 3
+            QualityLevel.HIGH -> 6
+            QualityLevel.ULTRA_HIGH -> 10
         }
-        for (i in 0 until emberCount) {
-            val seed = i * 1.37f
-            val ex = ((seed * 197f + frameTimeSec * (18f + i * 3f)) % (w + 40f)) - 20f
-            val ey = (h * 0.65f) - ((seed * 113f + frameTimeSec * (26f + i * 5f)) % (h * 0.58f))
-            val ea = (0.28f + sin(frameTimeSec * 3.1f + seed) * 0.16f).coerceIn(0.08f, 0.5f)
-            drawCircle(
-                color = Color(0xFFFFB25A).copy(alpha = ea),
-                radius = 2.2f + (i % 3) * 0.9f,
-                center = Offset(ex, ey),
-            )
+        if (emberCount > 0) {
+            val nc = drawContext.canvas.nativeCanvas
+            softPaint.color = 0xFFFFB25A.toInt()
+            for (i in 0 until emberCount) {
+                val seed = i * 1.37f
+                val ex = ((seed * 197f + frameTimeSec * (18f + i * 3f)) % (w + 40f)) - 20f
+                val ey = (h * 0.65f) - ((seed * 113f + frameTimeSec * (26f + i * 5f)) % (h * 0.58f))
+                val ea = (0.28f + sin(frameTimeSec * 3.1f + seed) * 0.16f).coerceIn(0.08f, 0.5f)
+                softPaint.alpha = (ea * 255f).toInt()
+                nc.drawCircle(ex, ey, 2.2f + (i % 3) * 0.9f, softPaint)
+            }
+            softPaint.alpha = 255
         }
 
-        // 9. Floating combat callouts (VISOR GAP!, PARRY, DEFLECTED, etc.)
-        for (c in engine.callouts) {
-            val alpha = (c.life / c.maxLife).coerceIn(0f, 1f)
-            val cx = wx(c.x)
-            val cy = wy(c.y)
-            val textSizePx = (if (c.isCritical) 0.19f else 0.135f) * ppu
-            calloutPaint.textSize = textSizePx.coerceIn(22f, 54f)
-            calloutStrokePaint.textSize = calloutPaint.textSize
-            calloutPaint.color = android.graphics.Color.argb(
-                (alpha * 255).toInt(),
-                ((c.colorHex shr 16) and 0xFF).toInt(),
-                ((c.colorHex shr 8) and 0xFF).toInt(),
-                (c.colorHex and 0xFF).toInt(),
-            )
-            calloutStrokePaint.alpha = (alpha * 220).toInt()
-            drawContext.canvas.nativeCanvas.drawText(c.text, cx, cy, calloutStrokePaint)
-            drawContext.canvas.nativeCanvas.drawText(c.text, cx, cy, calloutPaint)
+        // 9. Floating combat callouts (fast glyph-atlas drop shadow instead of expensive vector STROKE!)
+        val callouts = engine.callouts
+        if (callouts.isNotEmpty()) {
+            val nc = drawContext.canvas.nativeCanvas
+            for (i in 0 until callouts.size) {
+                val c = callouts[i]
+                val alpha = (c.life / c.maxLife).coerceIn(0f, 1f)
+                val cx = wx(c.x)
+                val cy = wy(c.y)
+                val textSizePx = ((if (c.isCritical) 0.19f else 0.135f) * ppu).coerceIn(22f, 54f)
+                calloutPaint.textSize = textSizePx
+                calloutShadowPaint.textSize = textSizePx
+                val a255 = (alpha * 255).toInt()
+                calloutShadowPaint.alpha = (alpha * 225).toInt()
+                calloutPaint.color = android.graphics.Color.argb(
+                    a255,
+                    ((c.colorHex shr 16) and 0xFF).toInt(),
+                    ((c.colorHex shr 8) and 0xFF).toInt(),
+                    (c.colorHex and 0xFF).toInt(),
+                )
+                nc.drawText(c.text, cx + 2.5f, cy + 2.5f, calloutShadowPaint)
+                nc.drawText(c.text, cx, cy, calloutPaint)
+            }
         }
 
         // 10. Foreground diorama depth framing (dark lower edge & corner grass silhouettes)
@@ -409,7 +591,7 @@ class ArenaRenderer {
         // 11. Sliding camera-lens blood droplets on brutal hits
         if (goreQ >= QualityLevel.MEDIUM && engine.screenBloodDrops.isNotEmpty()) {
             with(GoreRenderer) {
-                drawScreenBloodDrops(engine.screenBloodDrops, w, h)
+                drawScreenBloodDrops(engine.screenBloodDrops, w, h, goreQ)
             }
         }
 
@@ -568,7 +750,7 @@ class ArenaRenderer {
 
             if (goreQuality != QualityLevel.NONE) {
                 with(GoreRenderer) {
-                    drawBodyWounds(f, pelvis, chest, neck, head, fElbow, fKnee, ppu, frameTimeSec)
+                    drawBodyWounds(f, pelvis, chest, neck, head, fElbow, fKnee, ppu, frameTimeSec, goreQuality)
                 }
             }
         }
@@ -587,23 +769,37 @@ class ArenaRenderer {
 
         // Crisp swing ribbon trail
         if (effectsQuality != QualityLevel.NONE && !f.isFallen && f.trail.size >= 2) {
-            tmpPath.reset()
-            for (i in f.trail.indices) {
-                val s = f.trail[i]
-                val p = Offset(wx(s.tipX), wy(s.tipY))
-                if (i == 0) tmpPath.moveTo(p.x, p.y) else tmpPath.lineTo(p.x, p.y)
+            val trail = f.trail
+            val trailScale = if (effectsQuality == QualityLevel.ULTRA_HIGH) 1.65f else 1.35f
+            val tw = (f.weapon.bladeThickness * ppu * trailScale).coerceIn(4f, 15f)
+            if (effectsQuality == QualityLevel.LOW) {
+                val first = trail[0]
+                val last = trail[trail.size - 1]
+                drawLine(
+                    color = if (f.isPlayer) Color(0x55FFE2A8) else Color(0x44D5DCE4),
+                    start = Offset(wx(first.tipX), wy(first.tipY)),
+                    end = Offset(wx(last.tipX), wy(last.tipY)),
+                    strokeWidth = tw * 0.8f,
+                    cap = StrokeCap.Butt,
+                )
+            } else {
+                tmpPath.reset()
+                for (i in 0 until trail.size) {
+                    val s = trail[i]
+                    val px = wx(s.tipX)
+                    val py = wy(s.tipY)
+                    if (i == 0) tmpPath.moveTo(px, py) else tmpPath.lineTo(px, py)
+                }
+                if (kotlin.math.abs(tw - cachedTrailWidth) > 0.4f) {
+                    cachedTrailWidth = tw
+                    cachedTrailStroke = Stroke(width = tw, cap = StrokeCap.Butt)
+                }
+                drawPath(
+                    path = tmpPath,
+                    color = if (f.isPlayer) Color(0x66FFE2A8) else Color(0x55D5DCE4),
+                    style = cachedTrailStroke,
+                )
             }
-            val trailScale = if (effectsQuality == QualityLevel.ULTRA_HIGH) 1.75f else 1.45f
-            val tw = (f.weapon.bladeThickness * ppu * trailScale).coerceIn(5f, 18f)
-            if (kotlin.math.abs(tw - cachedTrailWidth) > 0.4f) {
-                cachedTrailWidth = tw
-                cachedTrailStroke = Stroke(width = tw, cap = StrokeCap.Round)
-            }
-            drawPath(
-                path = tmpPath,
-                color = if (f.isPlayer) Color(0x66FFE2A8) else Color(0x55D5DCE4),
-                style = cachedTrailStroke,
-            )
         }
 
         // Active weapon
@@ -641,6 +837,7 @@ class ArenaRenderer {
             ppu = ppu,
             isHalfSword = f.gripMode == GripMode.HALF_SWORD,
             bloodCoat = if (goreQuality == QualityLevel.NONE) 0f else f.bloodCoat,
+            goreQuality = goreQuality,
         )
     }
 
@@ -661,6 +858,7 @@ class ArenaRenderer {
             ppu = ppu,
             isHalfSword = false,
             bloodCoat = if (goreQuality == QualityLevel.NONE) 0f else 0.25f,
+            goreQuality = goreQuality,
         )
     }
 
@@ -671,6 +869,7 @@ class ArenaRenderer {
         ppu: Float,
         isHalfSword: Boolean,
         bloodCoat: Float = 0f,
+        goreQuality: QualityLevel = QualityLevel.HIGH,
     ) {
         with(WeaponRenderer) {
             drawDetailedWeapon(
@@ -680,6 +879,7 @@ class ArenaRenderer {
                 ppu = ppu,
                 isHalfSword = isHalfSword,
                 bloodCoat = bloodCoat,
+                goreQuality = goreQuality,
             )
         }
     }

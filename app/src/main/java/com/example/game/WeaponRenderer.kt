@@ -142,6 +142,7 @@ internal object WeaponRenderer {
         ppu: Float,
         isHalfSword: Boolean,
         bloodCoat: Float = 0f,
+        goreQuality: QualityLevel = QualityLevel.HIGH,
     ) {
         val dx = tip.x - pommel.x
         val dy = tip.y - pommel.y
@@ -232,8 +233,8 @@ internal object WeaponRenderer {
 
         // Dynamic blood smears & dripping beads accumulated during combat
         val coat = bloodCoat.coerceIn(0f, 1f)
-        if (coat > 0.04f) {
-            drawBloodCoating(f, coat)
+        if (coat > 0.04f && goreQuality != QualityLevel.NONE) {
+            drawBloodCoating(f, coat, goreQuality)
         }
 
         // Gold half-sword grip ring
@@ -522,7 +523,7 @@ internal object WeaponRenderer {
         drawLine(f.accent, anchor, endB, strokeWidth = max(2.2f, 0.014f * f.ppu), cap = StrokeCap.Round)
     }
 
-    private fun DrawScope.drawBloodCoating(f: WeaponFrame, coat: Float) {
+    private fun DrawScope.drawBloodCoating(f: WeaponFrame, coat: Float, goreQuality: QualityLevel) {
         val edgeStart = Offset(
             f.bladeStart.x + (f.tip.x - f.bladeStart.x) * (0.48f - coat * 0.36f),
             f.bladeStart.y + (f.tip.y - f.bladeStart.y) * (0.48f - coat * 0.36f),
@@ -532,16 +533,20 @@ internal object WeaponRenderer {
             start = edgeStart,
             end = f.tip,
             strokeWidth = max(2.8f, f.thick * (0.54f + coat * 0.42f)),
-            cap = StrokeCap.Round,
+            cap = StrokeCap.Butt,
         )
-        drawLine(
-            color = Color(0xFFBD1A14).copy(alpha = (0.35f + coat * 0.52f).coerceAtMost(0.88f)),
-            start = Offset(edgeStart.x + f.nx * f.thick * 0.24f, edgeStart.y + f.ny * f.thick * 0.24f),
-            end = Offset(f.tip.x - f.ux * 0.04f * f.ppu + f.nx * f.thick * 0.14f, f.tip.y - f.uy * 0.04f * f.ppu + f.ny * f.thick * 0.14f),
-            strokeWidth = max(2.0f, f.thick * 0.30f),
-            cap = StrokeCap.Round,
-        )
-        val beadCount = (2 + (coat * 4f).toInt()).coerceAtMost(6)
+        if (goreQuality == QualityLevel.LOW) return
+        if (goreQuality >= QualityLevel.HIGH) {
+            drawLine(
+                color = Color(0xFFBD1A14).copy(alpha = (0.35f + coat * 0.52f).coerceAtMost(0.88f)),
+                start = Offset(edgeStart.x + f.nx * f.thick * 0.24f, edgeStart.y + f.ny * f.thick * 0.24f),
+                end = Offset(f.tip.x - f.ux * 0.04f * f.ppu + f.nx * f.thick * 0.14f, f.tip.y - f.uy * 0.04f * f.ppu + f.ny * f.thick * 0.14f),
+                strokeWidth = max(2.0f, f.thick * 0.30f),
+                cap = StrokeCap.Butt,
+            )
+        }
+        val maxBeads = if (goreQuality == QualityLevel.MEDIUM) 2 else 4
+        val beadCount = (1 + (coat * maxBeads).toInt()).coerceAtMost(maxBeads)
         for (b in 0 until beadCount) {
             val frac = 0.25f + b * (0.68f / beadCount)
             val side = if (b % 2 == 0) 1f else -1f

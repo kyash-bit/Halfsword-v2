@@ -1177,18 +1177,24 @@ internal object ArenaBackdropRenderer {
                     drawPath(tmpPath, ironCol)
                     if (effectsQuality != QualityLevel.NONE) {
                         val flick = sin(frameTimeSec * 10.5f + postIdx * 2.3f) * 0.04f * ppu
-                        if (effectsQuality >= QualityLevel.MEDIUM) {
-                            val haloScale = if (effectsQuality == QualityLevel.ULTRA_HIGH) 1.25f else 1.0f
-                            drawCircle(Color(0x1EE86B1A), 0.66f * ppu * haloScale + flick, Offset(px, bPoleTop - 0.16f * ppu))
-                            drawCircle(Color(0x38FFA53B), 0.34f * ppu * haloScale + flick * 0.6f, Offset(px, bPoleTop - 0.16f * ppu))
+                        if (effectsQuality == QualityLevel.LOW) {
+                            drawCircle(Color(0xFFE95C16), 0.11f * ppu + flick * 0.3f, Offset(px, bPoleTop - 0.15f * ppu))
+                        } else {
+                            if (effectsQuality >= QualityLevel.HIGH) {
+                                val haloScale = if (effectsQuality == QualityLevel.ULTRA_HIGH) 1.25f else 1.0f
+                                drawCircle(Color(0x1EE86B1A), 0.66f * ppu * haloScale + flick, Offset(px, bPoleTop - 0.16f * ppu))
+                                drawCircle(Color(0x38FFA53B), 0.34f * ppu * haloScale + flick * 0.6f, Offset(px, bPoleTop - 0.16f * ppu))
+                            } else {
+                                drawCircle(Color(0x2EFFA53B), 0.32f * ppu + flick * 0.5f, Offset(px, bPoleTop - 0.16f * ppu))
+                            }
+                            tmpPath.reset()
+                            tmpPath.moveTo(px - 0.10f * ppu, bPoleTop - 0.08f * ppu)
+                            tmpPath.quadraticTo(px - 0.06f * ppu, bPoleTop - 0.28f * ppu, px + flick * 0.8f, bPoleTop - 0.40f * ppu + flick)
+                            tmpPath.quadraticTo(px + 0.08f * ppu, bPoleTop - 0.26f * ppu, px + 0.10f * ppu, bPoleTop - 0.08f * ppu)
+                            tmpPath.close()
+                            drawPath(tmpPath, Color(0xFFE95C16))
+                            drawCircle(Color(0xFFFFD15E), 0.068f * ppu, Offset(px + flick * 0.2f, bPoleTop - 0.14f * ppu))
                         }
-                        tmpPath.reset()
-                        tmpPath.moveTo(px - 0.10f * ppu, bPoleTop - 0.08f * ppu)
-                        tmpPath.quadraticTo(px - 0.06f * ppu, bPoleTop - 0.28f * ppu, px + flick * 0.8f, bPoleTop - 0.40f * ppu + flick)
-                        tmpPath.quadraticTo(px + 0.08f * ppu, bPoleTop - 0.26f * ppu, px + 0.10f * ppu, bPoleTop - 0.08f * ppu)
-                        tmpPath.close()
-                        drawPath(tmpPath, Color(0xFFE95C16))
-                        drawCircle(Color(0xFFFFD15E), 0.068f * ppu, Offset(px + flick * 0.2f, bPoleTop - 0.14f * ppu))
                     }
                 }
             }

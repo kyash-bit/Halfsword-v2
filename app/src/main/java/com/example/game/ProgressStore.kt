@@ -32,6 +32,30 @@ class ProgressStore(private val context: Context) {
         val GORE_QUALITY = stringPreferencesKey("gore_quality")
         val EFFECTS_QUALITY = stringPreferencesKey("effects_quality")
         val DETAILS_QUALITY = stringPreferencesKey("details_quality")
+        val LOCAL_TWO_PLAYER = booleanPreferencesKey("local_two_player")
+        val LOCAL_P1_NAME = stringPreferencesKey("local_p1_name")
+        val LOCAL_P2_NAME = stringPreferencesKey("local_p2_name")
+        val LOCAL_P1_TIER = stringPreferencesKey("local_p1_tier")
+        val LOCAL_P1_WEAPON = stringPreferencesKey("local_p1_weapon")
+        val LOCAL_P2_TIER = stringPreferencesKey("local_p2_tier")
+        val LOCAL_P2_WEAPON = stringPreferencesKey("local_p2_weapon")
+    }
+
+    val localSetupFlow: Flow<GameViewModel.LocalBoutSetup> = context.ironboundDataStore.data.map { prefs ->
+        val twoPlayer = prefs[Keys.LOCAL_TWO_PLAYER] ?: true
+        val p1Tier = ArmorTier.entries.find { it.name == prefs[Keys.LOCAL_P1_TIER] } ?: ArmorTier.PEASANT
+        val p1Weapon = WeaponType.entries.find { it.name == prefs[Keys.LOCAL_P1_WEAPON] } ?: WeaponType.LONGSWORD
+        val p2Tier = ArmorTier.entries.find { it.name == prefs[Keys.LOCAL_P2_TIER] } ?: ArmorTier.SOLDIER
+        val p2Weapon = WeaponType.entries.find { it.name == prefs[Keys.LOCAL_P2_WEAPON] } ?: WeaponType.HALBERD
+        GameViewModel.LocalBoutSetup(
+            p1Name = prefs[Keys.LOCAL_P1_NAME] ?: "PLAYER 1",
+            p1Tier = p1Tier,
+            p1Weapon = p1Weapon,
+            p2Name = prefs[Keys.LOCAL_P2_NAME] ?: if (twoPlayer) "PLAYER 2" else "AI KNIGHT",
+            p2Tier = p2Tier,
+            p2Weapon = p2Weapon,
+            twoPlayer = twoPlayer,
+        )
     }
 
     val progressFlow: Flow<ProgressState> = context.ironboundDataStore.data.map { prefs ->
@@ -236,6 +260,18 @@ class ProgressStore(private val context: Context) {
             it[Keys.GORE_QUALITY] = gore.name
             it[Keys.EFFECTS_QUALITY] = effects.name
             it[Keys.DETAILS_QUALITY] = details.name
+        }
+    }
+
+    suspend fun saveLocalSetup(setup: GameViewModel.LocalBoutSetup) {
+        context.ironboundDataStore.edit {
+            it[Keys.LOCAL_TWO_PLAYER] = setup.twoPlayer
+            it[Keys.LOCAL_P1_NAME] = setup.p1Name
+            it[Keys.LOCAL_P2_NAME] = setup.p2Name
+            it[Keys.LOCAL_P1_TIER] = setup.p1Tier.name
+            it[Keys.LOCAL_P1_WEAPON] = setup.p1Weapon.name
+            it[Keys.LOCAL_P2_TIER] = setup.p2Tier.name
+            it[Keys.LOCAL_P2_WEAPON] = setup.p2Weapon.name
         }
     }
 }

@@ -40,14 +40,18 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     val multiplayerSession: StateFlow<ActiveMultiplayerSession?> = _multiplayerSession.asStateFlow()
 
     data class LocalBoutSetup(
-        val p1Name: String,
-        val p1Tier: ArmorTier,
-        val p1Weapon: WeaponType,
-        val p2Name: String,
-        val p2Tier: ArmorTier,
-        val p2Weapon: WeaponType,
-        val twoPlayer: Boolean,
+        val p1Name: String = "PLAYER 1",
+        val p1Tier: ArmorTier = ArmorTier.PEASANT,
+        val p1Weapon: WeaponType = WeaponType.LONGSWORD,
+        val p2Name: String = "PLAYER 2",
+        val p2Tier: ArmorTier = ArmorTier.SOLDIER,
+        val p2Weapon: WeaponType = WeaponType.HALBERD,
+        val twoPlayer: Boolean = true,
     )
+
+    private val _savedLocalSetup = MutableStateFlow(LocalBoutSetup())
+    val savedLocalSetup: StateFlow<LocalBoutSetup> = _savedLocalSetup.asStateFlow()
+    private var localSetupDirty = false
 
     private var activeLocalSetup: LocalBoutSetup? = null
 
@@ -105,6 +109,21 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
         }
+        viewModelScope.launch {
+            progressStore.localSetupFlow.collect { saved ->
+                if (!localSetupDirty) {
+                    _savedLocalSetup.value = saved
+                }
+            }
+        }
+    }
+
+    fun saveLocalSetup(setup: LocalBoutSetup) {
+        localSetupDirty = true
+        _savedLocalSetup.value = setup
+        viewModelScope.launch {
+            progressStore.saveLocalSetup(setup)
+        }
     }
 
     fun navigateTo(route: ScreenRoute) {
@@ -135,7 +154,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         isTournamentMode = false
         val cleanP1 = p1Name.trim().ifEmpty { "PLAYER 1" }.take(18)
         val cleanP2 = p2Name.trim().ifEmpty { if (twoPlayer) "PLAYER 2" else p2Tier.opponentName }.take(18)
-        activeLocalSetup = LocalBoutSetup(
+        val setup = LocalBoutSetup(
             p1Name = cleanP1,
             p1Tier = p1Tier,
             p1Weapon = p1Weapon,
@@ -144,6 +163,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             p2Weapon = p2Weapon,
             twoPlayer = twoPlayer,
         )
+        activeLocalSetup = setup
+        saveLocalSetup(setup)
         resetInputs()
         physics.startLocalBout(
             p1Name = cleanP1,

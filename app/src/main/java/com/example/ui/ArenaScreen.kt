@@ -60,6 +60,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -312,7 +313,7 @@ private fun ArenaTopHud(viewModel: GameViewModel) {
             }
         }
 
-        if (hud.statusBanner.isNotEmpty() && hud.boutOutcome == BoutOutcome.NONE) {
+        if (hud.statusBanner.isNotEmpty()) {
             Text(
                 text = hud.statusBanner,
                 style = MaterialTheme.typography.displayMedium,
@@ -649,7 +650,18 @@ private fun ArenaOverlays(
         )
     }
 
-    AnimatedVisibility(visible = mode.boutOutcome != BoutOutcome.NONE) {
+    var showOutcomeOverlay by remember { mutableStateOf(false) }
+    LaunchedEffect(mode.boutOutcome) {
+        if (mode.boutOutcome == BoutOutcome.NONE) {
+            showOutcomeOverlay = false
+        } else {
+            showOutcomeOverlay = false
+            delay(3000L)
+            showOutcomeOverlay = true
+        }
+    }
+
+    AnimatedVisibility(visible = showOutcomeOverlay && mode.boutOutcome != BoutOutcome.NONE) {
         val hud by viewModel.hudState.collectAsStateWithLifecycle()
         OutcomeOverlay(
             hud = hud,

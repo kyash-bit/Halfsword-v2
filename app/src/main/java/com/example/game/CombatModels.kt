@@ -312,6 +312,8 @@ data class BodyWound(
     val angle: Float,
     val size: Float,
     val kind: WoundKind,
+    val cosAngle: Float = kotlin.math.cos(angle),
+    val sinAngle: Float = kotlin.math.sin(angle),
 )
 
 data class SeveredPart(

@@ -21,9 +21,10 @@ class PhysicsEngine {
         const val GRAVITY = -14.5f
         const val FIXED_DT = 1f / 120f
         const val MIN_FIGHTER_SEPARATION = 0.56f
-        private const val MAX_PARTICLES = 180
-        private const val MAX_BLOOD_DECALS = 90
-        private const val MAX_TRAIL_SAMPLES = 9
+        private const val MAX_PARTICLES = 124
+        private const val MAX_BLOOD_DECALS = 48
+        private const val MAX_TRAIL_SAMPLES = 7
+        private val nextDecalResetGen = java.util.concurrent.atomic.AtomicInteger(1)
     }
 
     lateinit var player: Fighter
@@ -34,7 +35,13 @@ class PhysicsEngine {
     val callouts = ArrayList<FloatingCallout>(24)
     val droppedWeapons = ArrayList<DroppedWeapon>(4)
     val severedParts = ArrayList<SeveredPart>(4)
-    val screenBloodDrops = ArrayList<ScreenBloodDrop>(14)
+    val screenBloodDrops = ArrayList<ScreenBloodDrop>(8)
+    var bloodDecalsResetGen: Int = nextDecalResetGen.getAndIncrement()
+        private set
+    private var bloodPoolDirtyTimer = 0f
+    private var bloodPoolPendingDirty = false
+    private var activeGoreCount = 0
+    private var activeFxCount = 0
 
     var hitStopTimer = 0f
     var shakeIntensity = 0f
@@ -99,6 +106,7 @@ class PhysicsEngine {
 
         if (gore == QualityLevel.NONE) {
             bloodDecals.clear()
+            markDecalsReset()
             screenBloodDrops.clear()
             if (::player.isInitialized) {
                 player.wounds.clear()
@@ -114,10 +122,7 @@ class PhysicsEngine {
             }
             var i = 0
             while (i < particles.size) {
-                val k = particles[i].kind
-                if (k == ParticleKind.BLOOD || k == ParticleKind.ARTERIAL_DROP ||
-                    k == ParticleKind.BLOOD_MIST || k == ParticleKind.FLESH_CHUNK || k == ParticleKind.BONE_SHARD
-                ) {
+                if (isGoreParticle(particles[i].kind)) {
                     removeParticleAt(i)
                 } else {
                     i++
@@ -125,8 +130,11 @@ class PhysicsEngine {
             }
         } else {
             val decalCap = maxBloodDecalsCap()
-            while (bloodDecals.size > decalCap) {
-                bloodDecals.removeAt(0)
+            if (bloodDecals.size > decalCap) {
+                while (bloodDecals.size > decalCap) {
+                    bloodDecals.removeAt(0)
+                }
+                markDecalsReset()
             }
             val dropCap = maxScreenBloodCap()
             while (screenBloodDrops.size > dropCap) {
@@ -161,75 +169,101 @@ class PhysicsEngine {
             }
         }
 
-        val pCap = maxParticlesCap()
-        while (particles.size > pCap) {
-            removeParticleAt(particles.lastIndex)
+        trimParticlesToCategoryCaps()
+    }
+
+    private fun markDecalsReset() {
+        bloodDecalsResetGen = nextDecalResetGen.getAndIncrement()
+        bloodPoolPendingDirty = false
+    }
+
+    private fun isGoreParticle(kind: ParticleKind): Boolean = when (kind) {
+        ParticleKind.BLOOD,
+        ParticleKind.ARTERIAL_DROP,
+        ParticleKind.BLOOD_MIST,
+        ParticleKind.FLESH_CHUNK,
+        ParticleKind.BONE_SHARD -> true
+        ParticleKind.SPARK,
+        ParticleKind.DUST,
+        ParticleKind.WOOD,
+        ParticleKind.SHOCK_RING -> false
+    }
+
+    private fun trimParticlesToCategoryCaps() {
+        val gCap = maxGoreParticlesCap()
+        val fCap = maxFxParticlesCap()
+        var i = 0
+        while (i < particles.size && (activeGoreCount > gCap || activeFxCount > fCap)) {
+            val gore = isGoreParticle(particles[i].kind)
+            if ((gore && activeGoreCount > gCap) || (!gore && activeFxCount > fCap)) {
+                removeParticleAt(i)
+            } else {
+                i++
+            }
         }
     }
 
-    private fun maxParticlesCap(): Int {
-        val goreCap = when (goreQuality) {
-            QualityLevel.NONE -> 0
-            QualityLevel.LOW -> 48
-            QualityLevel.MEDIUM -> 105
-            QualityLevel.HIGH -> MAX_PARTICLES
-            QualityLevel.ULTRA_HIGH -> 320
-        }
-        val fxCap = when (effectsQuality) {
-            QualityLevel.NONE -> 0
-            QualityLevel.LOW -> 40
-            QualityLevel.MEDIUM -> 90
-            QualityLevel.HIGH -> MAX_PARTICLES
-            QualityLevel.ULTRA_HIGH -> 260
-        }
-        return max(goreCap, fxCap)
+    private fun maxGoreParticlesCap(): Int = when (goreQuality) {
+        QualityLevel.NONE -> 0
+        QualityLevel.LOW -> 16
+        QualityLevel.MEDIUM -> 36
+        QualityLevel.HIGH -> 72
+        QualityLevel.ULTRA_HIGH -> 120
+    }
+
+    private fun maxFxParticlesCap(): Int = when (effectsQuality) {
+        QualityLevel.NONE -> 0
+        QualityLevel.LOW -> 14
+        QualityLevel.MEDIUM -> 28
+        QualityLevel.HIGH -> 52
+        QualityLevel.ULTRA_HIGH -> 80
     }
 
     private fun maxBloodDecalsCap(): Int = when (goreQuality) {
         QualityLevel.NONE -> 0
-        QualityLevel.LOW -> 20
-        QualityLevel.MEDIUM -> 50
+        QualityLevel.LOW -> 12
+        QualityLevel.MEDIUM -> 26
         QualityLevel.HIGH -> MAX_BLOOD_DECALS
-        QualityLevel.ULTRA_HIGH -> 160
+        QualityLevel.ULTRA_HIGH -> 80
     }
 
     private fun maxScreenBloodCap(): Int = when (goreQuality) {
         QualityLevel.NONE, QualityLevel.LOW -> 0
         QualityLevel.MEDIUM -> 2
-        QualityLevel.HIGH -> 6
-        QualityLevel.ULTRA_HIGH -> 12
+        QualityLevel.HIGH -> 4
+        QualityLevel.ULTRA_HIGH -> 6
     }
 
     private fun maxTrailSamplesCap(): Int = when (effectsQuality) {
         QualityLevel.NONE -> 0
-        QualityLevel.LOW -> 4
-        QualityLevel.MEDIUM -> 6
+        QualityLevel.LOW -> 3
+        QualityLevel.MEDIUM -> 5
         QualityLevel.HIGH -> MAX_TRAIL_SAMPLES
-        QualityLevel.ULTRA_HIGH -> 14
+        QualityLevel.ULTRA_HIGH -> 10
     }
 
     private fun goreCountMult(): Float = when (goreQuality) {
         QualityLevel.NONE -> 0f
-        QualityLevel.LOW -> 0.30f
-        QualityLevel.MEDIUM -> 0.65f
-        QualityLevel.HIGH -> 1.0f
-        QualityLevel.ULTRA_HIGH -> 1.60f
+        QualityLevel.LOW -> 0.25f
+        QualityLevel.MEDIUM -> 0.45f
+        QualityLevel.HIGH -> 0.70f
+        QualityLevel.ULTRA_HIGH -> 1.05f
     }
 
     private fun effectsCountMult(): Float = when (effectsQuality) {
         QualityLevel.NONE -> 0f
-        QualityLevel.LOW -> 0.35f
-        QualityLevel.MEDIUM -> 0.65f
-        QualityLevel.HIGH -> 1.0f
-        QualityLevel.ULTRA_HIGH -> 1.60f
+        QualityLevel.LOW -> 0.28f
+        QualityLevel.MEDIUM -> 0.50f
+        QualityLevel.HIGH -> 0.75f
+        QualityLevel.ULTRA_HIGH -> 1.10f
     }
 
     private fun effectsShakeMult(): Float = when (effectsQuality) {
         QualityLevel.NONE -> 0f
-        QualityLevel.LOW -> 0.40f
-        QualityLevel.MEDIUM -> 0.70f
+        QualityLevel.LOW -> 0.35f
+        QualityLevel.MEDIUM -> 0.65f
         QualityLevel.HIGH -> 1.0f
-        QualityLevel.ULTRA_HIGH -> 1.45f
+        QualityLevel.ULTRA_HIGH -> 1.40f
     }
 
     fun startBout(
@@ -260,7 +294,10 @@ class PhysicsEngine {
         )
 
         particles.clear()
+        activeGoreCount = 0
+        activeFxCount = 0
         bloodDecals.clear()
+        markDecalsReset()
         callouts.clear()
         droppedWeapons.clear()
         severedParts.clear()
@@ -550,7 +587,7 @@ class PhysicsEngine {
         if (outcome == BoutOutcome.NONE) {
             boutTime += dt
         }
-        for (f in arrayOf(player, enemy)) {
+        fun stepGuestFighter(f: Fighter) {
             if (f.hitFlashTimer > 0f) f.hitFlashTimer -= dt
             for (i in f.trail.lastIndex downTo 0) {
                 val s = f.trail[i]
@@ -572,6 +609,8 @@ class PhysicsEngine {
             }
             updateCape(f, dt)
         }
+        stepGuestFighter(player)
+        stepGuestFighter(enemy)
         if (!player.isFallen && !enemy.isFallen) {
             val dx = enemy.x - player.x
             if (abs(dx) > 0.14f) {
@@ -1542,6 +1581,7 @@ class PhysicsEngine {
         f.arterialSpurtTimer = 4.4f
         val headX = f.headPos.x
         val headY = max(0.28f, f.headPos.y)
+        if (severedParts.size >= 4) severedParts.removeAt(0)
         severedParts.add(
             SeveredPart(
                 x = headX,
@@ -1573,6 +1613,7 @@ class PhysicsEngine {
         f.helmPoppedOff = true
         val headX = f.headPos.x
         val headY = max(0.28f, f.headPos.y + 0.06f)
+        if (severedParts.size >= 4) severedParts.removeAt(0)
         severedParts.add(
             SeveredPart(
                 x = headX,
@@ -1610,10 +1651,10 @@ class PhysicsEngine {
         if (goreQuality == QualityLevel.NONE) return
         val maxWounds = when (goreQuality) {
             QualityLevel.NONE -> 0
-            QualityLevel.LOW -> 4
-            QualityLevel.MEDIUM -> 10
-            QualityLevel.HIGH -> 18
-            QualityLevel.ULTRA_HIGH -> 28
+            QualityLevel.LOW -> 3
+            QualityLevel.MEDIUM -> 7
+            QualityLevel.HIGH -> 12
+            QualityLevel.ULTRA_HIGH -> 18
         }
         if (f.wounds.size >= maxWounds) f.wounds.removeAt(0)
         f.wounds.add(
@@ -2093,6 +2134,11 @@ class PhysicsEngine {
     }
 
     private fun removeParticleAt(idx: Int) {
+        if (isGoreParticle(particles[idx].kind)) {
+            if (activeGoreCount > 0) activeGoreCount--
+        } else {
+            if (activeFxCount > 0) activeFxCount--
+        }
         val last = particles.size - 1
         if (idx != last) {
             particles[idx] = particles[last]
@@ -2101,6 +2147,14 @@ class PhysicsEngine {
     }
 
     private fun updateParticlesAndEffects(dt: Float) {
+        if (bloodPoolPendingDirty) {
+            bloodPoolDirtyTimer -= dt
+            if (bloodPoolDirtyTimer <= 0f) {
+                bloodDecalsResetGen = nextDecalResetGen.getAndIncrement()
+                bloodPoolPendingDirty = false
+                bloodPoolDirtyTimer = 0.16f
+            }
+        }
         val effGravity = GRAVITY * (if (!isDemoMode) cheats.mods.gravityMult else 1f)
         var i = 0
         while (i < particles.size) {
@@ -2234,31 +2288,37 @@ class PhysicsEngine {
                 colorHex = activeBloodColor(bright = isBright),
             )
         }
-        // Translucent crimson aerosol mist on brutal slashes/crushes (Medium+)
+        // Translucent crimson aerosol mist on brutal slashes/crushes (Medium+, tightly capped)
         if (goreQuality >= QualityLevel.MEDIUM) {
-            spawnBloodMist(x, y, dir, if (severe) 3 else 1)
+            spawnBloodMist(x, y, dir, if (severe) 2 else 1)
         }
         // Directional streak + coagulating floor pools across the mud yard
-        addBloodDecal(x + dir * (0.14f + rng.nextFloat() * 0.45f), if (severe) 0.28f + rng.nextFloat() * 0.26f else 0.20f + rng.nextFloat() * 0.18f, BloodDecalKind.POOL, dir)
+        addBloodDecal(x + dir * (0.14f + rng.nextFloat() * 0.45f), if (severe) 0.28f + rng.nextFloat() * 0.24f else 0.20f + rng.nextFloat() * 0.16f, BloodDecalKind.POOL, dir)
         if (goreQuality >= QualityLevel.MEDIUM) {
-            addBloodDecal(x + dir * (0.48f + rng.nextFloat() * 0.72f), 0.16f + rng.nextFloat() * 0.18f, BloodDecalKind.STREAK, dir)
+            addBloodDecal(x + dir * (0.48f + rng.nextFloat() * 0.72f), 0.16f + rng.nextFloat() * 0.16f, BloodDecalKind.STREAK, dir)
         }
         if (severe && goreQuality >= QualityLevel.HIGH) {
-            addBloodDecal(x + dir * (0.25f + rng.nextFloat() * 0.95f), 0.14f + rng.nextFloat() * 0.16f, BloodDecalKind.SPLATTER, dir)
+            addBloodDecal(x + dir * (0.25f + rng.nextFloat() * 0.95f), 0.14f + rng.nextFloat() * 0.14f, BloodDecalKind.SPLATTER, dir)
         }
     }
 
     private fun spawnBloodMist(x: Float, y: Float, dir: Float, count: Int) {
         if (goreQuality < QualityLevel.MEDIUM) return
-        val scaled = (count * goreCountMult()).toInt().coerceAtLeast(1)
+        val maxMist = when (goreQuality) {
+            QualityLevel.MEDIUM -> 1
+            QualityLevel.HIGH -> 2
+            QualityLevel.ULTRA_HIGH -> 3
+            else -> 0
+        }
+        val scaled = (count * goreCountMult()).toInt().coerceIn(1, maxMist)
         repeat(scaled) {
             spawnParticle(
-                x = x + (rng.nextFloat() - 0.5f) * 0.14f,
-                y = y + (rng.nextFloat() - 0.5f) * 0.14f,
-                vx = dir * (0.4f + rng.nextFloat() * 1.9f),
-                vy = 0.2f + (rng.nextFloat() - 0.5f) * 1.4f,
-                life = 0.42f + rng.nextFloat() * 0.34f,
-                size = 0.085f + rng.nextFloat() * 0.095f,
+                x = x + (rng.nextFloat() - 0.5f) * 0.12f,
+                y = y + (rng.nextFloat() - 0.5f) * 0.12f,
+                vx = dir * (0.4f + rng.nextFloat() * 1.6f),
+                vy = 0.2f + (rng.nextFloat() - 0.5f) * 1.2f,
+                life = 0.30f + rng.nextFloat() * 0.20f,
+                size = 0.065f + rng.nextFloat() * 0.055f,
                 kind = ParticleKind.BLOOD_MIST,
                 colorHex = if (rng.nextBoolean()) 0xFFAC1610 else 0xFF6B0B08,
             )
@@ -2325,17 +2385,16 @@ class PhysicsEngine {
     }
 
     private fun spawnDustBurst(x: Float, y: Float, count: Int) {
-        if (effectsQuality == QualityLevel.NONE) return
-        if (effectsQuality == QualityLevel.LOW && count <= 3) return
-        val scaled = (count * effectsCountMult()).toInt().coerceAtLeast(1)
+        if (effectsQuality < QualityLevel.MEDIUM) return
+        val scaled = (count * effectsCountMult()).toInt().coerceIn(1, 5)
         repeat(scaled) {
             spawnParticle(
-                x = x + (rng.nextFloat() - 0.5f) * 0.18f,
+                x = x + (rng.nextFloat() - 0.5f) * 0.16f,
                 y = y + rng.nextFloat() * 0.08f,
-                vx = (rng.nextFloat() - 0.5f) * 1.5f,
-                vy = 0.4f + rng.nextFloat() * 1.2f,
-                life = 0.32f + rng.nextFloat() * 0.35f,
-                size = 0.06f + rng.nextFloat() * 0.07f,
+                vx = (rng.nextFloat() - 0.5f) * 1.4f,
+                vy = 0.35f + rng.nextFloat() * 1.0f,
+                life = 0.24f + rng.nextFloat() * 0.22f,
+                size = 0.05f + rng.nextFloat() * 0.045f,
                 kind = ParticleKind.DUST,
                 colorHex = 0xFF6B5A45,
             )
@@ -2374,24 +2433,37 @@ class PhysicsEngine {
         kind: ParticleKind,
         colorHex: Long,
     ) {
-        val cap = maxParticlesCap()
-        if (cap <= 0) return
-        if (particles.size >= cap) {
-            val idx = particleOverwriteIdx % particles.size
-            particleOverwriteIdx = (idx + 1) % cap
-            val p = particles[idx]
-            p.x = x
-            p.y = y
-            p.vx = vx
-            p.vy = vy
-            p.life = life
-            p.maxLife = life
-            p.size = size
-            p.kind = kind
-            p.colorHex = colorHex
+        val isGore = isGoreParticle(kind)
+        val catCap = if (isGore) maxGoreParticlesCap() else maxFxParticlesCap()
+        if (catCap <= 0) return
+        val catCount = if (isGore) activeGoreCount else activeFxCount
+        if (catCount >= catCap) {
+            // Overwrite an existing particle from the same category so caps stay strictly independent
+            val n = particles.size
+            if (n > 0) {
+                val start = particleOverwriteIdx % n
+                for (step in 0 until n) {
+                    val idx = (start + step) % n
+                    val existing = particles[idx]
+                    if (isGoreParticle(existing.kind) == isGore) {
+                        particleOverwriteIdx = (idx + 1) % n
+                        existing.x = x
+                        existing.y = y
+                        existing.vx = vx
+                        existing.vy = vy
+                        existing.life = life
+                        existing.maxLife = life
+                        existing.size = size
+                        existing.kind = kind
+                        existing.colorHex = colorHex
+                        return
+                    }
+                }
+            }
             return
         }
         particles.add(Particle(x, y, vx, vy, life, life, size, kind, colorHex))
+        if (isGore) activeGoreCount++ else activeFxCount++
     }
 
     private fun addBloodDecal(
@@ -2419,6 +2491,7 @@ class PhysicsEngine {
                     existing.radiusY = mergedR * 0.25f
                     existing.maxRadiusX = max(existing.maxRadiusX, mergedR * 1.2f)
                     existing.alpha = (existing.alpha + 0.14f).coerceAtMost(0.96f)
+                    markDecalsReset()
                     return
                 }
             }
@@ -2426,9 +2499,9 @@ class PhysicsEngine {
 
         if (bloodDecals.size >= maxDecals) {
             val last = bloodDecals.size - 1
-            // Swap-remove an older floor decal at index 0 to keep array shifting minimal
             bloodDecals[0] = bloodDecals[last]
             bloodDecals.removeAt(last)
+            markDecalsReset()
         }
         bloodDecals.add(
             BloodDecal(
@@ -2451,6 +2524,7 @@ class PhysicsEngine {
         if (maxDecals <= 0) return
         if (bloodDecals.size >= maxDecals) {
             bloodDecals.removeAt(0)
+            markDecalsReset()
         }
         bloodDecals.add(
             BloodDecal(
@@ -2469,7 +2543,8 @@ class PhysicsEngine {
         if (goreQuality == QualityLevel.NONE) return
         var nearest: BloodDecal? = null
         var bestDist = 0.55f
-        for (d in bloodDecals) {
+        for (i in 0 until bloodDecals.size) {
+            val d = bloodDecals[i]
             if (d.kind != BloodDecalKind.POOL) continue
             val dist = abs(d.x - x)
             if (dist < bestDist) {
@@ -2481,6 +2556,7 @@ class PhysicsEngine {
             if (nearest.radiusX < nearest.maxRadiusX) {
                 nearest.radiusX += dt * 0.24f
                 nearest.radiusY = nearest.radiusX * 0.25f
+                bloodPoolPendingDirty = true
             }
         } else {
             addBloodDecal(x, 0.34f, BloodDecalKind.POOL, 1f)
@@ -2488,7 +2564,7 @@ class PhysicsEngine {
     }
 
     private fun addCallout(text: String, x: Float, y: Float, colorHex: Long, isCritical: Boolean) {
-        if (callouts.size > 10) callouts.removeAt(0)
+        if (callouts.size >= 6) callouts.removeAt(0)
         callouts.add(
             FloatingCallout(
                 text = text,

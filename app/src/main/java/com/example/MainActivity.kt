@@ -27,6 +27,7 @@ import com.example.game.MultiplayerViewModel
 import com.example.game.ScreenRoute
 import com.example.game.UiState
 import com.example.game.authStateFlow
+import com.example.game.safeAuthOrNull
 import com.example.ui.ArenaScreen
 import com.example.ui.ArmoryScreen
 import com.example.ui.IntroSplashOverlay
@@ -34,8 +35,7 @@ import com.example.ui.MultiplayerAuthScreen
 import com.example.ui.MultiplayerLobbyScreen
 import com.example.ui.TitleScreen
 import com.example.ui.theme.IronboundTheme
-import com.google.firebase.Firebase
-import com.google.firebase.auth.auth
+import kotlinx.coroutines.flow.flowOf
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -49,13 +49,15 @@ class MainActivity : ComponentActivity() {
                 val progress by vm.progress.collectAsStateWithLifecycle()
                 val cheats by vm.cheats.collectAsStateWithLifecycle()
                 val mpSession by vm.multiplayerSession.collectAsStateWithLifecycle()
-                val currentUser by remember { Firebase.auth.authStateFlow() }
-                    .collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
+                val context = LocalContext.current
+                val firebaseAuth = remember(context) { safeAuthOrNull(context) }
+                val currentUser by remember(firebaseAuth) {
+                    firebaseAuth?.authStateFlow() ?: flowOf(null)
+                }.collectAsStateWithLifecycle(initialValue = firebaseAuth?.currentUser)
 
                 var showIntroSplash by remember { mutableStateOf(true) }
                 var revealMainUnderlay by remember { mutableStateOf(false) }
 
-                val context = LocalContext.current
                 val mpUid = currentUser?.uid
                 val mpActiveNeeded = mpUid != null && (screen == ScreenRoute.MULTIPLAYER || mpSession != null)
 

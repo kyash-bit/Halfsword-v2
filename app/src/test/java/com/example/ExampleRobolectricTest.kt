@@ -2,9 +2,11 @@ package com.example
 
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
+import com.example.game.safeAuthOrNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
 
@@ -17,5 +19,14 @@ class ExampleRobolectricTest {
     val context = ApplicationProvider.getApplicationContext<Context>()
     val appName = context.getString(R.string.app_name)
     assertTrue("Expected non-blank app_name", appName.isNotBlank())
+  }
+
+  @Test
+  fun `main activity launches without crashing`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    // Must never throw even if FirebaseApp is uninitialized in test/CI builds
+    safeAuthOrNull(context)
+    val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+    assertTrue("Expected MainActivity instance", controller.get() != null)
   }
 }

@@ -7,20 +7,35 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
+import com.example.game.BoutOutcome
+import com.example.game.DuelRoom
 import com.example.game.GameViewModel
+import com.example.game.MultiplayerRepository
+import com.example.game.MultiplayerViewModel
 import com.example.game.ScreenRoute
+import com.example.game.UiState
+import com.example.game.authStateFlow
 import com.example.ui.ArenaScreen
 import com.example.ui.ArmoryScreen
 import com.example.ui.IntroSplashOverlay
+import com.example.ui.MultiplayerAuthScreen
+import com.example.ui.MultiplayerLobbyScreen
 import com.example.ui.TitleScreen
 import com.example.ui.theme.IronboundTheme
+import com.google.firebase.Firebase
+import com.google.firebase.auth.auth
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -33,8 +48,76 @@ class MainActivity : ComponentActivity() {
                 val screen by vm.screen.collectAsStateWithLifecycle()
                 val progress by vm.progress.collectAsStateWithLifecycle()
                 val cheats by vm.cheats.collectAsStateWithLifecycle()
+                val mpSession by vm.multiplayerSession.collectAsStateWithLifecycle()
+                val currentUser by remember { Firebase.auth.authStateFlow() }
+                    .collectAsStateWithLifecycle(initialValue = Firebase.auth.currentUser)
+
                 var showIntroSplash by remember { mutableStateOf(true) }
                 var revealMainUnderlay by remember { mutableStateOf(false) }
+
+                val context = LocalContext.current
+                val mpUid = currentUser?.uid
+                val mpActiveNeeded = mpUid != null && (screen == ScreenRoute.MULTIPLAYER || mpSession != null)
+
+                var activeMpViewModel by remember { mutableStateOf<MultiplayerViewModel?>(null) }
+                var activeMpRoom by remember { mutableStateOf<DuelRoom?>(null) }
+
+                if (mpActiveNeeded && mpUid != null) {
+                    key(mpUid) {
+                        val mpVm: MultiplayerViewModel = viewModel(
+                            key = mpUid,
+                            factory = viewModelFactory {
+                                initializer {
+                                    val repo = MultiplayerRepository(context.applicationContext)
+                                    val displayName = currentUser?.displayName
+                                        ?: currentUser?.email
+                                        ?: "Iron Knight"
+                                    MultiplayerViewModel(
+                                        repository = repo,
+                                        currentUserId = mpUid,
+                                        initialDisplayName = displayName,
+                                        getProgress = { vm.progress.value },
+                                    )
+                                }
+                            },
+                        )
+                        activeMpViewModel = mpVm
+
+                        val roomState by mpVm.activeRoomState.collectAsStateWithLifecycle()
+                        val observedRoom = (roomState as? UiState.Success)?.data
+                        activeMpRoom = observedRoom
+
+                        val opponentInput by mpVm.opponentInputState.collectAsStateWithLifecycle()
+                        val liveState by mpVm.liveState.collectAsStateWithLifecycle()
+
+                        LaunchedEffect(observedRoom?.roomCode, observedRoom?.status, observedRoom?.roundNumber, observedRoom?.memberUids?.size) {
+                            val room = observedRoom ?: return@LaunchedEffect
+                            if (room.status == "dueling" && room.memberUids.size == 2 && mpUid in room.memberUids) {
+                                vm.startMultiplayerBout(
+                                    room = room,
+                                    localUid = mpUid,
+                                    onSendInput = mpVm::enqueueInput,
+                                    onPublishLiveState = mpVm::enqueueLiveState,
+                                )
+                            } else if (room.status == "finished" && vm.multiplayerSession.value != null) {
+                                mpVm.stopCombatSync()
+                                mpVm.selectRoom(null)
+                                vm.exitMultiplayerToLobby()
+                            }
+                        }
+
+                        LaunchedEffect(opponentInput) {
+                            vm.onRemoteEnemyInputReceived(opponentInput)
+                        }
+
+                        LaunchedEffect(liveState) {
+                            vm.onRemoteLiveStateReceived(liveState)
+                        }
+                    }
+                } else {
+                    activeMpViewModel = null
+                    activeMpRoom = null
+                }
 
                 Box(modifier = Modifier.fillMaxSize()) {
                     if (revealMainUnderlay || !showIntroSplash || screen != ScreenRoute.TITLE) {
@@ -44,11 +127,16 @@ class MainActivity : ComponentActivity() {
                                 cheats = cheats,
                                 onEnterLists = { vm.startTournamentBout() },
                                 onOpenArmory = { vm.navigateTo(ScreenRoute.ARMORY) },
+                                onOpenMultiplayer = { vm.navigateTo(ScreenRoute.MULTIPLAYER) },
                                 onToggleMute = { vm.toggleMute() },
                                 onUnlockCheats = { vm.tryUnlockCheats(it) },
                                 onLockCheats = { vm.lockCheats() },
                                 onActivateCheat = { vm.activateCheat(it) },
                                 onClearAllCheats = { vm.clearAllCheats() },
+                                onSetGoreQuality = { vm.setGoreQuality(it) },
+                                onSetEffectsQuality = { vm.setEffectsQuality(it) },
+                                onSetDetailsQuality = { vm.setDetailsQuality(it) },
+                                onApplyQualityPreset = { vm.applyQualityPreset(it) },
                             )
                             ScreenRoute.ARMORY -> ArmoryScreen(
                                 progress = progress,
@@ -64,10 +152,58 @@ class MainActivity : ComponentActivity() {
                                 onStartBout = { tier -> vm.startFreeBout(tier) },
                                 onBack = { vm.navigateTo(ScreenRoute.TITLE) },
                             )
+                            ScreenRoute.MULTIPLAYER -> {
+                                val mpVm = activeMpViewModel
+                                if (currentUser == null || mpVm == null) {
+                                    MultiplayerAuthScreen(
+                                        onAuthSuccess = { /* authStateFlow updates automatically */ },
+                                        onBack = { vm.navigateTo(ScreenRoute.TITLE) },
+                                    )
+                                } else {
+                                    MultiplayerLobbyScreen(
+                                        mpViewModel = mpVm,
+                                        progress = progress,
+                                        onBackToTitle = { vm.navigateTo(ScreenRoute.TITLE) },
+                                        onSignedOut = { /* authStateFlow reverts to null, gating UI */ },
+                                    )
+                                }
+                            }
                             ScreenRoute.ARENA -> ArenaScreen(
                                 viewModel = vm,
                                 onExitToTitle = { vm.navigateTo(ScreenRoute.TITLE) },
                                 onOpenArmory = { vm.navigateTo(ScreenRoute.ARMORY) },
+                                onMultiplayerRematch = {
+                                    val room = activeMpRoom
+                                    val mpVm = activeMpViewModel
+                                    val session = mpSession
+                                    if (room != null && mpVm != null && session != null) {
+                                        val winner = when (vm.hudState.value.boutOutcome) {
+                                            BoutOutcome.VICTORY -> session.localUid
+                                            BoutOutcome.DEFEAT -> session.opponentUid
+                                            else -> null
+                                        }
+                                        mpVm.advanceRematch(room, room.roundNumber + 1L, winner)
+                                    }
+                                },
+                                onMultiplayerExit = {
+                                    val mpVm = activeMpViewModel
+                                    val session = mpSession
+                                    if (mpVm != null && session != null) {
+                                        val hudOutcome = vm.hudState.value.boutOutcome
+                                        val localWon = when (hudOutcome) {
+                                            BoutOutcome.VICTORY -> true
+                                            BoutOutcome.DEFEAT -> false
+                                            else -> null
+                                        }
+                                        val winner = when (hudOutcome) {
+                                            BoutOutcome.VICTORY -> session.localUid
+                                            BoutOutcome.DEFEAT -> session.opponentUid
+                                            else -> null
+                                        }
+                                        mpVm.finishRoomAndExit(session.roomCode, winner, localWon)
+                                    }
+                                    vm.exitMultiplayerToLobby()
+                                },
                             )
                         }
                     }

@@ -1,0 +1,346 @@
+{
+  "entities": {
+    "Duelist": {
+      "title": "Duelist",
+      "description": "Public non-PII fighter profile for online knights available for multiplayer duels and invites.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "description": "Firebase Auth UID of the player."
+        },
+        "knightName": {
+          "type": "string",
+          "description": "Public knight display name (no email or PII)."
+        },
+        "weaponName": {
+          "type": "string",
+          "description": "Selected WeaponType enum name."
+        },
+        "tierName": {
+          "type": "string",
+          "description": "Selected ArmorTier enum name."
+        },
+        "helmetName": {
+          "type": "string",
+          "description": "Selected HelmetPiece enum name."
+        },
+        "chestplateName": {
+          "type": "string",
+          "description": "Selected ChestplatePiece enum name."
+        },
+        "leggingsName": {
+          "type": "string",
+          "description": "Selected LeggingsPiece enum name."
+        },
+        "footingsName": {
+          "type": "string",
+          "description": "Selected FootingsPiece enum name."
+        },
+        "wins": {
+          "type": "integer",
+          "description": "Total multiplayer victories."
+        },
+        "losses": {
+          "type": "integer",
+          "description": "Total multiplayer defeats."
+        },
+        "online": {
+          "type": "boolean",
+          "description": "Whether the duelist is currently online in multiplayer."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp updated via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "knightName",
+        "weaponName",
+        "tierName",
+        "helmetName",
+        "chestplateName",
+        "leggingsName",
+        "footingsName",
+        "wins",
+        "losses",
+        "online",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DuelRoom": {
+      "title": "DuelRoom",
+      "description": "A multiplayer duel room supporting public browsing, random matchmaking, and invite-code joining.",
+      "type": "object",
+      "properties": {
+        "roomCode": {
+          "type": "string",
+          "description": "Room invite code matching the Firestore document ID."
+        },
+        "title": {
+          "type": "string",
+          "description": "Display title of the lists room."
+        },
+        "hostId": {
+          "type": "string",
+          "description": "UID of the room host."
+        },
+        "hostName": {
+          "type": "string"
+        },
+        "hostWeapon": { "type": "string" },
+        "hostTier": { "type": "string" },
+        "hostArmor": {
+          "type": "array",
+          "description": "4-element list of [helmet, chestplate, leggings, footings]."
+        },
+        "guestId": {
+          "type": "string",
+          "description": "Optional UID of the challenger who joined."
+        },
+        "guestName": { "type": "string" },
+        "guestWeapon": { "type": "string" },
+        "guestTier": { "type": "string" },
+        "guestArmor": {
+          "type": "array",
+          "description": "Optional 4-element list of [helmet, chestplate, leggings, footings]."
+        },
+        "memberUids": {
+          "type": "array",
+          "description": "1 or 2 participant UIDs."
+        },
+        "openPublic": {
+          "type": "boolean",
+          "description": "True if listed in Rooms & eligible for Random duel."
+        },
+        "publicWaiting": {
+          "type": "boolean",
+          "description": "True iff openPublic is true, status is waiting, and guestId is absent."
+        },
+        "hostReady": {
+          "type": "boolean"
+        },
+        "guestReady": {
+          "type": "boolean"
+        },
+        "status": {
+          "type": "string",
+          "enum": ["waiting", "dueling", "finished"]
+        },
+        "roundNumber": {
+          "type": "integer"
+        },
+        "winnerId": {
+          "type": "string"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp updated via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "roomCode",
+        "title",
+        "hostId",
+        "hostName",
+        "hostWeapon",
+        "hostTier",
+        "hostArmor",
+        "memberUids",
+        "openPublic",
+        "publicWaiting",
+        "hostReady",
+        "guestReady",
+        "status",
+        "roundNumber",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "DuelInput": {
+      "title": "DuelInput",
+      "description": "Real-time player control input stream for a duelist inside a room.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "moveX": { "type": "number" },
+        "handTargetX": { "type": "number" },
+        "handTargetY": { "type": "number" },
+        "bladeLocalAngle": { "type": "number" },
+        "wantsGuard": { "type": "boolean" },
+        "wantsHalfSword": { "type": "boolean" },
+        "triggerKick": { "type": "boolean" },
+        "draggingBlade": { "type": "boolean" },
+        "thrustBoost": { "type": "number" },
+        "standUpTaps": { "type": "integer" },
+        "yielded": { "type": "boolean" },
+        "seq": { "type": "integer" },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp updated via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "userId",
+        "memberUids",
+        "moveX",
+        "handTargetX",
+        "handTargetY",
+        "bladeLocalAngle",
+        "wantsGuard",
+        "wantsHalfSword",
+        "triggerKick",
+        "draggingBlade",
+        "thrustBoost",
+        "standUpTaps",
+        "yielded",
+        "seq",
+        "updatedAt"
+      ]
+    },
+    "DuelLiveState": {
+      "title": "DuelLiveState",
+      "description": "Authoritative physics state broadcast by the room host.",
+      "type": "object",
+      "properties": {
+        "hostId": { "type": "string" },
+        "memberUids": { "type": "array" },
+        "roundNumber": { "type": "integer" },
+        "boutTime": { "type": "number" },
+        "outcome": { "type": "string", "enum": ["NONE", "HOST_WIN", "GUEST_WIN", "HOST_YIELD", "GUEST_YIELD"] },
+        "statusBanner": { "type": "string" },
+        "landedHits": { "type": "integer" },
+        "parries": { "type": "integer" },
+        "gapCrits": { "type": "integer" },
+        "p1X": { "type": "number" },
+        "p1Vx": { "type": "number" },
+        "p1Hp": { "type": "number" },
+        "p1Stamina": { "type": "number" },
+        "p1Balance": { "type": "number" },
+        "p1Bleed": { "type": "number" },
+        "p1HandX": { "type": "number" },
+        "p1HandY": { "type": "number" },
+        "p1BladeAngle": { "type": "number" },
+        "p1Lean": { "type": "number" },
+        "p1Grip": { "type": "string" },
+        "p1Guard": { "type": "boolean" },
+        "p1Fallen": { "type": "boolean" },
+        "p1Dead": { "type": "boolean" },
+        "p1Decap": { "type": "boolean" },
+        "p1HelmOff": { "type": "boolean" },
+        "p1StandUp": { "type": "number" },
+        "p2X": { "type": "number" },
+        "p2Vx": { "type": "number" },
+        "p2Hp": { "type": "number" },
+        "p2Stamina": { "type": "number" },
+        "p2Balance": { "type": "number" },
+        "p2Bleed": { "type": "number" },
+        "p2HandX": { "type": "number" },
+        "p2HandY": { "type": "number" },
+        "p2BladeAngle": { "type": "number" },
+        "p2Lean": { "type": "number" },
+        "p2Grip": { "type": "string" },
+        "p2Guard": { "type": "boolean" },
+        "p2Fallen": { "type": "boolean" },
+        "p2Dead": { "type": "boolean" },
+        "p2Decap": { "type": "boolean" },
+        "p2HelmOff": { "type": "boolean" },
+        "p2StandUp": { "type": "number" },
+        "seq": { "type": "integer" },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp updated via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "hostId",
+        "memberUids",
+        "roundNumber",
+        "boutTime",
+        "outcome",
+        "statusBanner",
+        "landedHits",
+        "parries",
+        "gapCrits",
+        "p1X", "p1Vx", "p1Hp", "p1Stamina", "p1Balance", "p1Bleed", "p1HandX", "p1HandY", "p1BladeAngle", "p1Lean", "p1Grip", "p1Guard", "p1Fallen", "p1Dead", "p1Decap", "p1HelmOff", "p1StandUp",
+        "p2X", "p2Vx", "p2Hp", "p2Stamina", "p2Balance", "p2Bleed", "p2HandX", "p2HandY", "p2BladeAngle", "p2Lean", "p2Grip", "p2Guard", "p2Fallen", "p2Dead", "p2Decap", "p2HelmOff", "p2StandUp",
+        "seq",
+        "updatedAt"
+      ]
+    },
+    "RoomInvite": {
+      "title": "RoomInvite",
+      "description": "Direct in-app duel invitation sent from a room host to another duelist.",
+      "type": "object",
+      "properties": {
+        "roomId": { "type": "string" },
+        "roomTitle": { "type": "string" },
+        "fromUid": { "type": "string" },
+        "fromName": { "type": "string" },
+        "toUid": { "type": "string" },
+        "toName": { "type": "string" },
+        "status": { "type": "string", "enum": ["pending", "accepted", "declined"] },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp set via FieldValue.serverTimestamp()."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp updated via FieldValue.serverTimestamp()."
+        }
+      },
+      "required": [
+        "roomId",
+        "roomTitle",
+        "fromUid",
+        "fromName",
+        "toUid",
+        "toName",
+        "status",
+        "createdAt",
+        "updatedAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/duelists/{userId}": {
+      "schema": { "$ref": "#/entities/Duelist" },
+      "description": "Online fighter profiles for inviting opponents."
+    },
+    "/rooms/{roomId}": {
+      "schema": { "$ref": "#/entities/DuelRoom" },
+      "description": "Multiplayer duel rooms indexed by roomCode."
+    },
+    "/rooms/{roomId}/inputs/{userId}": {
+      "schema": { "$ref": "#/entities/DuelInput" },
+      "description": "Live combat inputs for each duelist in the room."
+    },
+    "/rooms/{roomId}/state/{stateId}": {
+      "schema": { "$ref": "#/entities/DuelLiveState" },
+      "description": "Host-authoritative live physics state ('live')."
+    },
+    "/invites/{inviteId}": {
+      "schema": { "$ref": "#/entities/RoomInvite" },
+      "description": "Direct multiplayer room invitations."
+    }
+  }
+}

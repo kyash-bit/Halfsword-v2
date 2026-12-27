@@ -38,6 +38,7 @@ internal object ArmorRenderer {
     private val stroke20 = Stroke(width = 2.0f, join = StrokeJoin.Round, cap = StrokeCap.Round)
     private val strokeMail = Stroke(width = 1.35f)
     private val strokeCache = HashMap<Int, Stroke>(24)
+    internal var activeDetailLevel: QualityLevel = QualityLevel.HIGH
 
     private fun cachedStroke(width: Float, join: StrokeJoin = StrokeJoin.Round, cap: StrokeCap = StrokeCap.Round): Stroke {
         val q = (width * 4f).toInt().coerceIn(2, 200)
@@ -84,6 +85,7 @@ internal object ArmorRenderer {
     }
 
     private fun DrawScope.drawRivet(center: Offset, radius: Float, rivetCol: Color) {
+        if (activeDetailLevel == QualityLevel.NONE) return
         val r = radius.coerceAtLeast(1.6f)
         drawCircle(inkColor, r * 1.35f, center)
         drawCircle(rivetCol, r, center)
@@ -93,7 +95,9 @@ internal object ArmorRenderer {
     private fun DrawScope.drawStrap(a: Offset, b: Offset, width: Float, bucklePosFrac: Float, buckleCol: Color, inkW: Float) {
         drawLine(inkColor, a, b, strokeWidth = width + inkW * 0.75f, cap = StrokeCap.Butt)
         drawLine(leatherDark, a, b, strokeWidth = width, cap = StrokeCap.Butt)
-        drawLine(leatherMid, Offset(a.x, a.y - width * 0.16f), Offset(b.x, b.y - width * 0.16f), strokeWidth = width * 0.32f, cap = StrokeCap.Butt)
+        if (activeDetailLevel >= QualityLevel.MEDIUM) {
+            drawLine(leatherMid, Offset(a.x, a.y - width * 0.16f), Offset(b.x, b.y - width * 0.16f), strokeWidth = width * 0.32f, cap = StrokeCap.Butt)
+        }
         val bx = a.x + (b.x - a.x) * bucklePosFrac
         val by = a.y + (b.y - a.y) * bucklePosFrac
         val bw = (width * 1.35f).coerceAtLeast(4f)
@@ -111,13 +115,16 @@ internal object ArmorRenderer {
         rows: Int,
         inkAlpha: Float = 0.52f,
     ) {
-        val stepX = (halfW * 2f) / cols.coerceAtLeast(1)
-        val stepY = (halfH * 2f) / rows.coerceAtLeast(1)
+        if (activeDetailLevel == QualityLevel.NONE) return
+        val effCols = if (activeDetailLevel == QualityLevel.LOW) (cols / 2).coerceAtLeast(1) else cols
+        val effRows = if (activeDetailLevel == QualityLevel.LOW) (rows / 2).coerceAtLeast(1) else rows
+        val stepX = (halfW * 2f) / effCols
+        val stepY = (halfH * 2f) / effRows
         val r = ringR.coerceAtLeast(2.0f)
-        for (ry in 0 until rows) {
+        for (ry in 0 until effRows) {
             val y = cy - halfH + (ry + 0.5f) * stepY
             val stagger = if (ry % 2 == 1) stepX * 0.45f else 0f
-            for (rx in 0 until cols) {
+            for (rx in 0 until effCols) {
                 val x = cx - halfW + (rx + 0.35f) * stepX + stagger
                 if (x > cx + halfW - r * 0.4f) continue
                 val center = Offset(x, y)
@@ -211,7 +218,7 @@ internal object ArmorRenderer {
         ppu: Float,
         inkW: Float,
     ) {
-        if (!chestplate.hasCape) return
+        if (!chestplate.hasCape || activeDetailLevel == QualityLevel.NONE) return
         val base = overrideTunicHex?.let { shade(Color(it), 0.72f) } ?: Color(chestplate.capeColorHex)
         val trim = Color(chestplate.accentHex)
         val dark = shade(base, 0.56f)

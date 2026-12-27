@@ -199,4 +199,48 @@ class PhysicsEngineTest {
         assertFalse(engine.enemy.tipX.isNaN())
         assertFalse(engine.player.hp.isNaN())
     }
+
+    @Test
+    fun qualitySettingsNoneClearsAndSuppressesGoreAndEffects() {
+        val engine = PhysicsEngine()
+        engine.applyQualitySettings(
+            gore = com.example.game.QualityLevel.ULTRA_HIGH,
+            effects = com.example.game.QualityLevel.ULTRA_HIGH,
+            details = com.example.game.QualityLevel.ULTRA_HIGH,
+        )
+        engine.startBout(
+            playerTier = ArmorTier.PEASANT,
+            playerWeapon = WeaponType.LONGSWORD,
+            enemyTier = ArmorTier.PEASANT,
+            enemyWeapon = WeaponType.LONGSWORD,
+        )
+        engine.player.x = -0.55f
+        engine.enemy.x = 0.55f
+        val chop = FighterControlInput(
+            handTargetX = 0.65f,
+            handTargetY = 1.05f,
+            bladeLocalAngle = -0.55f,
+            isDraggingBlade = true,
+        )
+        repeat(25) { engine.stepFrame(1f / 60f, chop) }
+
+        engine.applyQualitySettings(
+            gore = com.example.game.QualityLevel.NONE,
+            effects = com.example.game.QualityLevel.NONE,
+            details = com.example.game.QualityLevel.NONE,
+        )
+        assertTrue(engine.particles.isEmpty())
+        assertTrue(engine.bloodDecals.isEmpty())
+        assertTrue(engine.screenBloodDrops.isEmpty())
+        assertTrue(engine.player.wounds.isEmpty())
+        assertTrue(engine.enemy.wounds.isEmpty())
+        assertTrue(engine.player.trail.isEmpty())
+        assertEquals(0f, engine.shakeIntensity, 0.0001f)
+
+        repeat(30) { engine.stepFrame(1f / 60f, chop) }
+        assertTrue("Expected zero particles when Gore & Effects are NONE", engine.particles.isEmpty())
+        assertTrue("Expected zero decals when Gore is NONE", engine.bloodDecals.isEmpty())
+        assertTrue("Expected zero screen drops when Gore is NONE", engine.screenBloodDrops.isEmpty())
+        assertTrue("Expected zero sword trail samples when Effects is NONE", engine.player.trail.isEmpty())
+    }
 }

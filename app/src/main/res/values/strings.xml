@@ -11,6 +11,12 @@
     <string name="action_standard_grip">STANDARD</string>
     <string name="action_kick">KICK</string>
     <string name="action_guard">GUARD</string>
+    <string name="action_settings">SETTINGS</string>
+    <string name="action_multiplayer">MULTIPLAYER</string>
+    <string name="action_rooms">ROOMS</string>
+    <string name="action_invite">INVITE</string>
+    <string name="action_random">RANDOM</string>
+    <string name="action_duel">DUEL</string>
     <string name="label_victory">VICTORY</string>
     <string name="label_defeat">FALLEN</string>
     <string name="label_yield">YIELDED</string>
@@ -20,6 +26,9 @@
     <string name="cd_audio_toggle">Toggle combat audio</string>
     <string name="cd_back">Go back</string>
     <string name="cd_pause">Pause bout</string>
+    <string name="cd_settings">Open settings</string>
+    <string name="cd_multiplayer">Open multiplayer arena</string>
+    <string name="cd_sign_out">Sign out of Google account</string>
     <string name="cd_title_hero">Two medieval knights locked in half-sword combat inside a muddy torchlit pit</string>
     <string name="cd_arena_backdrop">Medieval tournament list pit with timber fences and distant castle battlements</string>
 </resources>

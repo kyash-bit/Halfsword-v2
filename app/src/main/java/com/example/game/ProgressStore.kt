@@ -29,6 +29,9 @@ class ProgressStore(private val context: Context) {
         val SELECTED_LEGGINGS = stringPreferencesKey("selected_leggings")
         val SELECTED_FOOTINGS = stringPreferencesKey("selected_footings")
         val MUTED = booleanPreferencesKey("muted")
+        val GORE_QUALITY = stringPreferencesKey("gore_quality")
+        val EFFECTS_QUALITY = stringPreferencesKey("effects_quality")
+        val DETAILS_QUALITY = stringPreferencesKey("details_quality")
     }
 
     val progressFlow: Flow<ProgressState> = context.ironboundDataStore.data.map { prefs ->
@@ -59,6 +62,9 @@ class ProgressStore(private val context: Context) {
             selectedLeggings = LeggingsPiece.entries.find { it.name == prefs[Keys.SELECTED_LEGGINGS] } ?: defaultLoadout.leggings,
             selectedFootings = FootingsPiece.entries.find { it.name == prefs[Keys.SELECTED_FOOTINGS] } ?: defaultLoadout.footings,
             muted = prefs[Keys.MUTED] ?: false,
+            goreQuality = QualityLevel.entries.find { it.name == prefs[Keys.GORE_QUALITY] } ?: QualityLevel.HIGH,
+            effectsQuality = QualityLevel.entries.find { it.name == prefs[Keys.EFFECTS_QUALITY] } ?: QualityLevel.HIGH,
+            detailsQuality = QualityLevel.entries.find { it.name == prefs[Keys.DETAILS_QUALITY] } ?: QualityLevel.HIGH,
         )
     }
 
@@ -207,5 +213,29 @@ class ProgressStore(private val context: Context) {
 
     suspend fun setMuted(muted: Boolean) {
         context.ironboundDataStore.edit { it[Keys.MUTED] = muted }
+    }
+
+    suspend fun setGoreQuality(level: QualityLevel) {
+        context.ironboundDataStore.edit { it[Keys.GORE_QUALITY] = level.name }
+    }
+
+    suspend fun setEffectsQuality(level: QualityLevel) {
+        context.ironboundDataStore.edit { it[Keys.EFFECTS_QUALITY] = level.name }
+    }
+
+    suspend fun setDetailsQuality(level: QualityLevel) {
+        context.ironboundDataStore.edit { it[Keys.DETAILS_QUALITY] = level.name }
+    }
+
+    suspend fun setAllQualityLevels(
+        gore: QualityLevel,
+        effects: QualityLevel,
+        details: QualityLevel,
+    ) {
+        context.ironboundDataStore.edit {
+            it[Keys.GORE_QUALITY] = gore.name
+            it[Keys.EFFECTS_QUALITY] = effects.name
+            it[Keys.DETAILS_QUALITY] = details.name
+        }
     }
 }

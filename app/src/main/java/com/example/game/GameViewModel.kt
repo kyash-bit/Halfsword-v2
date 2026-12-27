@@ -36,6 +36,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private val _cheats = MutableStateFlow(CheatState())
     val cheats: StateFlow<CheatState> = _cheats.asStateFlow()
 
+    private val _multiplayerSession = MutableStateFlow<ActiveMultiplayerSession?>(null)
+    val multiplayerSession: StateFlow<ActiveMultiplayerSession?> = _multiplayerSession.asStateFlow()
+
     // Player live control state mutated from multi-touch pointers in ArenaScreen
     private val playerInput = FighterControlInput()
     private var isPaused = false
@@ -45,6 +48,16 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private var winStreak = 0
     private var outcomeRecordedForBout = false
     private var lastBoutGoldReward = 0
+
+    // Multiplayer sync state
+    private var localStandUpTapCount = 0L
+    private var remoteStandUpTapLast = 0L
+    private var localYielded = false
+    private var liveStateSeq = 0L
+    private var mpMemberUids: List<String> = emptyList()
+    private var mpInputCallback: ((String, List<String>, FighterControlInput, Long, Boolean, Boolean) -> Unit)? = null
+    private var mpLiveStateCallback: ((String, DuelLiveStateDoc, Boolean) -> Unit)? = null
+    private var lastPublishedMpOutcome = BoutOutcome.NONE
 
     // Touch-drag reference for smooth direct blade control
     private var dragLocalX = 0.34f
@@ -64,16 +77,119 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             progressStore.progressFlow.collect { state ->
                 _progress.value = state
                 audioEngine.muted = state.muted
+                physics.applyQualitySettings(
+                    gore = state.goreQuality,
+                    effects = state.effectsQuality,
+                    details = state.detailsQuality,
+                )
             }
         }
     }
 
     fun navigateTo(route: ScreenRoute) {
+        if (route != ScreenRoute.ARENA) {
+            _multiplayerSession.value = null
+            mpInputCallback = null
+            mpLiveStateCallback = null
+        }
         _screen.value = route
         isPaused = false
     }
 
+    fun startMultiplayerBout(
+        room: DuelRoom,
+        localUid: String,
+        onSendInput: (String, List<String>, FighterControlInput, Long, Boolean, Boolean) -> Unit,
+        onPublishLiveState: (String, DuelLiveStateDoc, Boolean) -> Unit,
+    ) {
+        val currentSession = _multiplayerSession.value
+        if (_screen.value == ScreenRoute.ARENA &&
+            currentSession != null &&
+            currentSession.roomCode == room.roomCode &&
+            currentSession.roundNumber == room.roundNumber
+        ) {
+            return
+        }
+
+        val isHost = room.hostId == localUid
+        val opponentUid = room.memberUids.firstOrNull { it != localUid }.orEmpty()
+        val guestName = room.guestName ?: "Challenger"
+        val session = ActiveMultiplayerSession(
+            roomCode = room.roomCode,
+            isHost = isHost,
+            localUid = localUid,
+            opponentUid = opponentUid,
+            localName = if (isHost) room.hostName else guestName,
+            opponentName = if (isHost) guestName else room.hostName,
+            roundNumber = room.roundNumber,
+        )
+
+        isTournamentMode = false
+        _multiplayerSession.value = session
+        mpMemberUids = room.memberUids
+        mpInputCallback = onSendInput
+        mpLiveStateCallback = onPublishLiveState
+        localStandUpTapCount = 0L
+        remoteStandUpTapLast = 0L
+        localYielded = false
+        liveStateSeq = 0L
+        lastPublishedMpOutcome = BoutOutcome.NONE
+        outcomeRecordedForBout = false
+        lastBoutGoldReward = 0
+        isPaused = false
+
+        resetInputs()
+        physics.startMultiplayerBout(
+            hostName = room.hostName,
+            hostTier = room.hostTierEnum(),
+            hostWeapon = room.hostWeaponEnum(),
+            hostLoadout = room.hostLoadout(),
+            guestName = guestName,
+            guestTier = room.guestTierEnum(),
+            guestWeapon = room.guestWeaponEnum(),
+            guestLoadout = room.guestLoadout(),
+            isLocalHost = isHost,
+            roundNumber = room.roundNumber,
+        )
+        _hudState.value = physics.snapshotHud(false, false, 0, winStreak, 0, session)
+        _screen.value = ScreenRoute.ARENA
+    }
+
+    fun onRemoteEnemyInputReceived(doc: DuelInputDoc?) {
+        val session = _multiplayerSession.value ?: return
+        if (!session.isHost || doc == null) return
+        physics.remoteEnemyInput = doc.toControlInput()
+        if (doc.standUpTaps > remoteStandUpTapLast) {
+            val delta = (doc.standUpTaps - remoteStandUpTapLast).coerceAtMost(4L).toInt()
+            repeat(delta) { physics.onEnemyStandUpTap() }
+            remoteStandUpTapLast = doc.standUpTaps
+        }
+        if (doc.yielded && physics.outcome == BoutOutcome.NONE) {
+            physics.outcome = BoutOutcome.VICTORY
+            physics.multiplayerOutcomeCode = "GUEST_YIELD"
+            physics.statusBanner = "${physics.enemy.displayName.uppercase()} YIELDED"
+            physics.statusBannerTimer = 99f
+        }
+    }
+
+    fun onRemoteLiveStateReceived(doc: DuelLiveStateDoc?) {
+        val session = _multiplayerSession.value ?: return
+        if (session.isHost || doc == null) return
+        physics.applyLiveStateDoc(doc, localIsHost = false)
+    }
+
+    fun exitMultiplayerToLobby() {
+        _multiplayerSession.value = null
+        mpInputCallback = null
+        mpLiveStateCallback = null
+        isPaused = false
+        _screen.value = ScreenRoute.MULTIPLAYER
+    }
+
     fun startTournamentBout(level: Int? = null) {
+        _multiplayerSession.value = null
+        mpInputCallback = null
+        mpLiveStateCallback = null
         isTournamentMode = true
         val chosenLevel = (level ?: _progress.value.highestLevelReached).coerceAtLeast(1)
         currentLevel = chosenLevel
@@ -102,6 +218,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun startFreeBout(enemyTier: ArmorTier) {
+        _multiplayerSession.value = null
+        mpInputCallback = null
+        mpLiveStateCallback = null
         isTournamentMode = false
         currentTierIndex = enemyTier.tierNumber - 1
         currentLevel = enemyTier.tierNumber
@@ -426,14 +545,88 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { progressStore.setMuted(newMuted) }
     }
 
+    fun setGoreQuality(level: QualityLevel) {
+        _progress.update { it.copy(goreQuality = level) }
+        physics.applyQualitySettings(
+            gore = level,
+            effects = _progress.value.effectsQuality,
+            details = _progress.value.detailsQuality,
+        )
+        viewModelScope.launch { progressStore.setGoreQuality(level) }
+    }
+
+    fun setEffectsQuality(level: QualityLevel) {
+        _progress.update { it.copy(effectsQuality = level) }
+        physics.applyQualitySettings(
+            gore = _progress.value.goreQuality,
+            effects = level,
+            details = _progress.value.detailsQuality,
+        )
+        viewModelScope.launch { progressStore.setEffectsQuality(level) }
+    }
+
+    fun setDetailsQuality(level: QualityLevel) {
+        _progress.update { it.copy(detailsQuality = level) }
+        physics.applyQualitySettings(
+            gore = _progress.value.goreQuality,
+            effects = _progress.value.effectsQuality,
+            details = level,
+        )
+        viewModelScope.launch { progressStore.setDetailsQuality(level) }
+    }
+
+    fun applyQualityPreset(level: QualityLevel) {
+        _progress.update {
+            it.copy(
+                goreQuality = level,
+                effectsQuality = level,
+                detailsQuality = level,
+            )
+        }
+        physics.applyQualitySettings(gore = level, effects = level, details = level)
+        viewModelScope.launch { progressStore.setAllQualityLevels(level, level, level) }
+    }
+
     fun togglePause() {
         if (physics.outcome != BoutOutcome.NONE) return
+        if (_multiplayerSession.value != null) {
+            // Online matches keep running live; opening pause toggles local menu only
+            isPaused = !isPaused
+            _hudState.update { it.copy(isPaused = isPaused) }
+            return
+        }
         isPaused = !isPaused
         _hudState.update { it.copy(isPaused = isPaused) }
     }
 
     fun yieldBout() {
         if (physics.outcome != BoutOutcome.NONE) return
+        val session = _multiplayerSession.value
+        if (session != null) {
+            isPaused = false
+            if (session.isHost) {
+                physics.outcome = BoutOutcome.YIELD
+                physics.multiplayerOutcomeCode = "HOST_YIELD"
+                physics.statusBanner = "YIELDED"
+                physics.statusBannerTimer = 99f
+                val doc = physics.toLiveStateDoc(session.localUid, mpMemberUids, session.roundNumber, ++liveStateSeq)
+                mpLiveStateCallback?.invoke(session.roomCode, doc, true)
+            } else {
+                localYielded = true
+                mpInputCallback?.invoke(
+                    session.roomCode,
+                    mpMemberUids,
+                    playerInput,
+                    localStandUpTapCount,
+                    true,
+                    true,
+                )
+            }
+            winStreak = 0
+            outcomeRecordedForBout = true
+            _hudState.value = physics.snapshotHud(false, false, currentTierIndex, winStreak, lastBoutGoldReward, session)
+            return
+        }
         physics.outcome = BoutOutcome.YIELD
         physics.statusBanner = "YIELDED"
         winStreak = 0
@@ -443,12 +636,15 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     // ---- Player live input hooks ----
 
+    private fun localFighter(): Fighter =
+        if (_multiplayerSession.value?.isHost == false) physics.enemy else physics.player
+
     fun setMoveInput(moveX: Float) {
         playerInput.moveX = moveX.coerceIn(-1f, 1f)
     }
 
     fun toggleHalfSword() {
-        if (!physics.player.weapon.canHalfSword) return
+        if (!localFighter().weapon.canHalfSword) return
         playerInput.wantsHalfSword = !playerInput.wantsHalfSword
     }
 
@@ -461,9 +657,24 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun onStandUpTap() {
-        if (isPaused || physics.outcome != BoutOutcome.NONE) return
-        if (physics.player.isFallen && physics.player.hp > 0.015f) {
-            physics.onPlayerStandUpTap()
+        if (physics.outcome != BoutOutcome.NONE) return
+        val session = _multiplayerSession.value
+        if (session == null && isPaused) return
+        val lf = localFighter()
+        if (lf.isFallen && lf.hp > 0.015f) {
+            if (session != null && !session.isHost) {
+                localStandUpTapCount++
+                mpInputCallback?.invoke(
+                    session.roomCode,
+                    mpMemberUids,
+                    playerInput,
+                    localStandUpTapCount,
+                    localYielded,
+                    true,
+                )
+            } else {
+                physics.onPlayerStandUpTap()
+            }
             _hapticEvent.value = 0.24f
         }
     }
@@ -475,7 +686,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         // Scale gently by sqrt(density) so swings cover the same comfortable thumb distance on all phones
         val dpiNorm = sqrt(max(1.0f, densityScale))
         val posScale = (0.0062f / dpiNorm).coerceIn(0.0022f, 0.0068f)
-        val facing = physics.player.facing
+        val facing = localFighter().facing
 
         val forwardDelta = dxPx * posScale * facing
         val upDelta = -dyPx * posScale
@@ -518,9 +729,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun onBladeQuickThrust() {
         dragLocalX = 0.72f
-        dragLocalY = if (physics.player.gripMode == GripMode.HALF_SWORD) 1.48f else 1.28f
+        val lf = localFighter()
+        dragLocalY = if (lf.gripMode == GripMode.HALF_SWORD) 1.48f else 1.28f
         thrustPulse = 1.0f
-        dragAngle = if (physics.player.gripMode == GripMode.HALF_SWORD) 0.14f else 0.04f
+        dragAngle = if (lf.gripMode == GripMode.HALF_SWORD) 0.14f else 0.04f
         playerInput.handTargetX = dragLocalX
         playerInput.handTargetY = dragLocalY
         playerInput.bladeLocalAngle = dragAngle
@@ -528,6 +740,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun onBladeQuickSlash() {
+        val lf = localFighter()
         // Alternate crisp overhead chop <-> rising diagonal cut for snappy one-tap fencing
         val startHigh = dragAngle < 0.85f
         if (startHigh) {
@@ -535,14 +748,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             dragLocalY = 0.92f
             dragAngle = -0.78f
             // Whip from overhead downward through opponent's torso/head
-            physics.player.bladeAngle = if (physics.player.facing > 0) 2.15f else (PI.toFloat() - 2.15f)
-            physics.player.bladeAngVel = -physics.player.facing * 12f
+            lf.bladeAngle = if (lf.facing > 0) 2.15f else (PI.toFloat() - 2.15f)
+            lf.bladeAngVel = -lf.facing * 12f
         } else {
             dragLocalX = 0.60f
             dragLocalY = 1.56f
             dragAngle = 1.15f
-            physics.player.bladeAngle = if (physics.player.facing > 0) -0.95f else (PI.toFloat() + 0.95f)
-            physics.player.bladeAngVel = physics.player.facing * 11f
+            lf.bladeAngle = if (lf.facing > 0) -0.95f else (PI.toFloat() + 0.95f)
+            lf.bladeAngVel = lf.facing * 11f
         }
         playerInput.handTargetX = dragLocalX
         playerInput.handTargetY = dragLocalY
@@ -556,7 +769,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun tickFrame(deltaSeconds: Float) {
-        if (_screen.value != ScreenRoute.ARENA || isPaused) return
+        val session = _multiplayerSession.value
+        if (_screen.value != ScreenRoute.ARENA || (isPaused && session == null)) return
 
         // Return thrust boost smoothly
         thrustPulse = (thrustPulse - deltaSeconds * 3.6f).coerceAtLeast(0f)
@@ -578,7 +792,33 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             playerInput.bladeLocalAngle = dragAngle
         }
 
-        physics.stepFrame(deltaSeconds, playerInput)
+        val kickUrgent = playerInput.triggerKick
+        if (session != null) {
+            if (session.isHost) {
+                physics.stepFrame(deltaSeconds, playerInput)
+                val outcomeChanged = physics.outcome != BoutOutcome.NONE && lastPublishedMpOutcome == BoutOutcome.NONE
+                if (outcomeChanged) lastPublishedMpOutcome = physics.outcome
+                val liveDoc = physics.toLiveStateDoc(
+                    hostId = session.localUid,
+                    memberUids = mpMemberUids,
+                    roundNumber = session.roundNumber,
+                    seq = ++liveStateSeq,
+                )
+                mpLiveStateCallback?.invoke(session.roomCode, liveDoc, outcomeChanged)
+            } else {
+                physics.stepFrame(deltaSeconds, FighterControlInput())
+                mpInputCallback?.invoke(
+                    session.roomCode,
+                    mpMemberUids,
+                    playerInput,
+                    localStandUpTapCount,
+                    localYielded,
+                    kickUrgent,
+                )
+            }
+        } else {
+            physics.stepFrame(deltaSeconds, playerInput)
+        }
         playerInput.triggerKick = false
 
         // Dispatch audio events (deduplicated per frame)
@@ -624,29 +864,46 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         // Record outcome once
         if (physics.outcome != BoutOutcome.NONE && !outcomeRecordedForBout) {
             outcomeRecordedForBout = true
-            when (physics.outcome) {
-                BoutOutcome.VICTORY -> {
-                    winStreak++
-                    val bossBonus = if (physics.enemy.isBoss) 150 else 0
-                    val streakBonus = (winStreak * 12).coerceAtMost(120)
-                    val baseGold = 55 + currentLevel * 22 + physics.gapCrits * 15 + bossBonus + streakBonus
-                    val goldEarned = (baseGold * _cheats.value.mods.goldRewardMult).toInt().coerceAtLeast(baseGold)
-                    lastBoutGoldReward = goldEarned
-                    _progress.update { it.copy(gold = it.gold + goldEarned) }
-                    audioEngine.play(CombatSound.CoinPurse)
-                    viewModelScope.launch {
-                        progressStore.recordVictory(
-                            levelCleared = currentLevel,
-                            streak = winStreak,
-                            gapCritsEarned = physics.gapCrits,
-                            goldEarned = goldEarned,
-                        )
+            if (session != null) {
+                when (physics.outcome) {
+                    BoutOutcome.VICTORY -> {
+                        winStreak++
+                        val goldEarned = 85 + physics.gapCrits * 15
+                        lastBoutGoldReward = goldEarned
+                        _progress.update { it.copy(gold = it.gold + goldEarned) }
+                        audioEngine.play(CombatSound.CoinPurse)
+                        viewModelScope.launch { progressStore.addGold(goldEarned) }
                     }
+                    BoutOutcome.DEFEAT, BoutOutcome.YIELD -> {
+                        winStreak = 0
+                    }
+                    BoutOutcome.NONE -> Unit
                 }
-                BoutOutcome.DEFEAT, BoutOutcome.YIELD -> {
-                    winStreak = 0
+            } else {
+                when (physics.outcome) {
+                    BoutOutcome.VICTORY -> {
+                        winStreak++
+                        val bossBonus = if (physics.enemy.isBoss) 150 else 0
+                        val streakBonus = (winStreak * 12).coerceAtMost(120)
+                        val baseGold = 55 + currentLevel * 22 + physics.gapCrits * 15 + bossBonus + streakBonus
+                        val goldEarned = (baseGold * _cheats.value.mods.goldRewardMult).toInt().coerceAtLeast(baseGold)
+                        lastBoutGoldReward = goldEarned
+                        _progress.update { it.copy(gold = it.gold + goldEarned) }
+                        audioEngine.play(CombatSound.CoinPurse)
+                        viewModelScope.launch {
+                            progressStore.recordVictory(
+                                levelCleared = currentLevel,
+                                streak = winStreak,
+                                gapCritsEarned = physics.gapCrits,
+                                goldEarned = goldEarned,
+                            )
+                        }
+                    }
+                    BoutOutcome.DEFEAT, BoutOutcome.YIELD -> {
+                        winStreak = 0
+                    }
+                    BoutOutcome.NONE -> Unit
                 }
-                BoutOutcome.NONE -> Unit
             }
         }
 
@@ -664,6 +921,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             prevHud.playerDead != (p.isDead || p.isDecapitated) ||
             prevHud.playerBleeding != (p.bleedRate > 0f) ||
             prevHud.enemyBleeding != (e.bleedRate > 0f) ||
+            prevHud.enemyGuard != e.guardHold ||
+            prevHud.enemyGrip != e.gripMode ||
+            prevHud.enemyFallen != e.isFallen ||
+            prevHud.enemyDead != (e.isDead || e.isDecapitated) ||
             prevHud.cheatsActive != physics.cheats.anyCombatActive ||
             prevHud.landedHits != physics.landedHits ||
             prevHud.parries != physics.parries ||
@@ -674,7 +935,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             (prevHud.boutDurationSec < 6f) != (physics.boutTime < 6f)
         if (discreteChanged || hudSyncTick >= 5) {
             hudSyncTick = 0
-            _hudState.value = physics.snapshotHud(isPaused, isTournamentMode, currentTierIndex, winStreak, lastBoutGoldReward)
+            _hudState.value = physics.snapshotHud(isPaused, isTournamentMode, currentTierIndex, winStreak, lastBoutGoldReward, session)
         }
         _frameCounter.value = _frameCounter.value + 1L
     }

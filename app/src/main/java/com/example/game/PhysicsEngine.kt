@@ -69,9 +69,165 @@ class PhysicsEngine {
     private val demoAiLeft = AiDuelist(0x1F9B47L)
     var isDemoMode = false
         private set
+    var isMultiplayerMode = false
+        private set
+    var isMultiplayerHost = false
+        private set
+    var remoteEnemyInput = FighterControlInput()
+    var multiplayerOutcomeCode = "NONE"
     var cheats: CheatState = CheatState()
+    var goreQuality: QualityLevel = QualityLevel.HIGH
+    var effectsQuality: QualityLevel = QualityLevel.HIGH
+    var detailsQuality: QualityLevel = QualityLevel.HIGH
     private var demoRestartTimer = 0f
+    private var guestLastAppliedSeq = -1L
     private val rng = Random(System.nanoTime())
+
+    private fun allowCheats(): Boolean = !isDemoMode && !isMultiplayerMode
+
+    fun applyQualitySettings(
+        gore: QualityLevel,
+        effects: QualityLevel,
+        details: QualityLevel,
+    ) {
+        goreQuality = gore
+        effectsQuality = effects
+        detailsQuality = details
+
+        if (gore == QualityLevel.NONE) {
+            bloodDecals.clear()
+            screenBloodDrops.clear()
+            if (::player.isInitialized) {
+                player.wounds.clear()
+                player.woundCount = 0
+                player.bloodCoat = 0f
+                player.arterialSpurtTimer = 0f
+            }
+            if (::enemy.isInitialized) {
+                enemy.wounds.clear()
+                enemy.woundCount = 0
+                enemy.bloodCoat = 0f
+                enemy.arterialSpurtTimer = 0f
+            }
+            var i = 0
+            while (i < particles.size) {
+                val k = particles[i].kind
+                if (k == ParticleKind.BLOOD || k == ParticleKind.ARTERIAL_DROP ||
+                    k == ParticleKind.BLOOD_MIST || k == ParticleKind.FLESH_CHUNK || k == ParticleKind.BONE_SHARD
+                ) {
+                    removeParticleAt(i)
+                } else {
+                    i++
+                }
+            }
+        } else {
+            val decalCap = maxBloodDecalsCap()
+            while (bloodDecals.size > decalCap) {
+                bloodDecals.removeAt(0)
+            }
+            val dropCap = maxScreenBloodCap()
+            while (screenBloodDrops.size > dropCap) {
+                screenBloodDrops.removeAt(0)
+            }
+        }
+
+        if (effects == QualityLevel.NONE) {
+            shakeIntensity = 0f
+            shakeX = 0f
+            shakeY = 0f
+            if (::player.isInitialized) player.trail.clear()
+            if (::enemy.isInitialized) enemy.trail.clear()
+            var i = 0
+            while (i < particles.size) {
+                val k = particles[i].kind
+                if (k == ParticleKind.SPARK || k == ParticleKind.DUST ||
+                    k == ParticleKind.WOOD || k == ParticleKind.SHOCK_RING
+                ) {
+                    removeParticleAt(i)
+                } else {
+                    i++
+                }
+            }
+        } else {
+            val trailCap = maxTrailSamplesCap()
+            if (::player.isInitialized) {
+                while (player.trail.size > trailCap) player.trail.removeAt(0)
+            }
+            if (::enemy.isInitialized) {
+                while (enemy.trail.size > trailCap) enemy.trail.removeAt(0)
+            }
+        }
+
+        val pCap = maxParticlesCap()
+        while (particles.size > pCap) {
+            removeParticleAt(particles.lastIndex)
+        }
+    }
+
+    private fun maxParticlesCap(): Int {
+        val goreCap = when (goreQuality) {
+            QualityLevel.NONE -> 0
+            QualityLevel.LOW -> 48
+            QualityLevel.MEDIUM -> 105
+            QualityLevel.HIGH -> MAX_PARTICLES
+            QualityLevel.ULTRA_HIGH -> 320
+        }
+        val fxCap = when (effectsQuality) {
+            QualityLevel.NONE -> 0
+            QualityLevel.LOW -> 40
+            QualityLevel.MEDIUM -> 90
+            QualityLevel.HIGH -> MAX_PARTICLES
+            QualityLevel.ULTRA_HIGH -> 260
+        }
+        return max(goreCap, fxCap)
+    }
+
+    private fun maxBloodDecalsCap(): Int = when (goreQuality) {
+        QualityLevel.NONE -> 0
+        QualityLevel.LOW -> 20
+        QualityLevel.MEDIUM -> 50
+        QualityLevel.HIGH -> MAX_BLOOD_DECALS
+        QualityLevel.ULTRA_HIGH -> 160
+    }
+
+    private fun maxScreenBloodCap(): Int = when (goreQuality) {
+        QualityLevel.NONE, QualityLevel.LOW -> 0
+        QualityLevel.MEDIUM -> 2
+        QualityLevel.HIGH -> 6
+        QualityLevel.ULTRA_HIGH -> 12
+    }
+
+    private fun maxTrailSamplesCap(): Int = when (effectsQuality) {
+        QualityLevel.NONE -> 0
+        QualityLevel.LOW -> 4
+        QualityLevel.MEDIUM -> 6
+        QualityLevel.HIGH -> MAX_TRAIL_SAMPLES
+        QualityLevel.ULTRA_HIGH -> 14
+    }
+
+    private fun goreCountMult(): Float = when (goreQuality) {
+        QualityLevel.NONE -> 0f
+        QualityLevel.LOW -> 0.30f
+        QualityLevel.MEDIUM -> 0.65f
+        QualityLevel.HIGH -> 1.0f
+        QualityLevel.ULTRA_HIGH -> 1.60f
+    }
+
+    private fun effectsCountMult(): Float = when (effectsQuality) {
+        QualityLevel.NONE -> 0f
+        QualityLevel.LOW -> 0.35f
+        QualityLevel.MEDIUM -> 0.65f
+        QualityLevel.HIGH -> 1.0f
+        QualityLevel.ULTRA_HIGH -> 1.60f
+    }
+
+    private fun effectsShakeMult(): Float = when (effectsQuality) {
+        QualityLevel.NONE -> 0f
+        QualityLevel.LOW -> 0.40f
+        QualityLevel.MEDIUM -> 0.70f
+        QualityLevel.HIGH -> 1.0f
+        QualityLevel.ULTRA_HIGH -> 1.45f
+    }
 
     fun startBout(
         playerTier: ArmorTier,
@@ -132,7 +288,62 @@ class PhysicsEngine {
         updateDerivedPose(player, 0f)
         updateDerivedPose(enemy, 0f)
         isDemoMode = false
+        isMultiplayerMode = false
+        isMultiplayerHost = false
+        remoteEnemyInput = FighterControlInput()
+        multiplayerOutcomeCode = "NONE"
+        guestLastAppliedSeq = -1L
         demoRestartTimer = 0f
+    }
+
+    fun startMultiplayerBout(
+        hostName: String,
+        hostTier: ArmorTier,
+        hostWeapon: WeaponType,
+        hostLoadout: ArmorLoadout,
+        guestName: String,
+        guestTier: ArmorTier,
+        guestWeapon: WeaponType,
+        guestLoadout: ArmorLoadout,
+        isLocalHost: Boolean,
+        roundNumber: Long,
+    ) {
+        startBout(
+            playerTier = hostTier,
+            playerWeapon = hostWeapon,
+            enemyTier = guestTier,
+            enemyWeapon = guestWeapon,
+            playerLoadout = hostLoadout,
+            enemyLoadout = guestLoadout,
+        )
+        player = Fighter(
+            isPlayer = true,
+            tier = hostTier,
+            weapon = hostWeapon,
+            startX = -1.35f,
+            facingDir = 1f,
+            customArmorLoadout = hostLoadout,
+            customDisplayName = hostName,
+        )
+        enemy = Fighter(
+            isPlayer = false,
+            tier = guestTier,
+            weapon = guestWeapon,
+            startX = 1.35f,
+            facingDir = -1f,
+            customArmorLoadout = guestLoadout,
+            customDisplayName = guestName,
+        )
+        updateDerivedPose(player, 0f)
+        updateDerivedPose(enemy, 0f)
+        isDemoMode = false
+        isMultiplayerMode = true
+        isMultiplayerHost = isLocalHost
+        remoteEnemyInput = FighterControlInput()
+        multiplayerOutcomeCode = "NONE"
+        guestLastAppliedSeq = -1L
+        statusBanner = "ROUND $roundNumber"
+        statusBannerTimer = 1.6f
     }
 
     /**
@@ -185,39 +396,52 @@ class PhysicsEngine {
      * Each tap drives the ragdoll upward; stopping lets gravity pull them back down.
      */
     fun onPlayerStandUpTap() {
-        if (!player.isFallen || player.isDead || outcome != BoutOutcome.NONE) return
-        player.standUpProgress = (player.standUpProgress + 0.14f).coerceAtMost(1.0f)
-        player.lastStandUpTapAge = 0f
+        onFighterStandUpTap(player)
+    }
+
+    fun onEnemyStandUpTap() {
+        onFighterStandUpTap(enemy)
+    }
+
+    private fun onFighterStandUpTap(f: Fighter) {
+        if (!f.isFallen || f.isDead || outcome != BoutOutcome.NONE) return
+        f.standUpProgress = (f.standUpProgress + 0.14f).coerceAtMost(1.0f)
+        f.lastStandUpTapAge = 0f
         // Upward struggle burst so each tap visibly lifts head/chest/pelvis & plants hands
-        val pelvis = player.ragdollNodes[NodeIdx.PELVIS]
-        val chest = player.ragdollNodes[NodeIdx.CHEST]
-        val head = player.ragdollNodes[NodeIdx.HEAD]
-        val lHand = player.ragdollNodes[NodeIdx.L_HAND]
-        val rHand = player.ragdollNodes[NodeIdx.R_HAND]
+        val pelvis = f.ragdollNodes[NodeIdx.PELVIS]
+        val chest = f.ragdollNodes[NodeIdx.CHEST]
+        val head = f.ragdollNodes[NodeIdx.HEAD]
+        val lHand = f.ragdollNodes[NodeIdx.L_HAND]
+        val rHand = f.ragdollNodes[NodeIdx.R_HAND]
         pelvis.prevY = pelvis.y + 0.014f
         chest.prevY = chest.y + 0.022f
         head.prevY = head.y + 0.024f
         lHand.y = min(lHand.y, 0.08f)
         rHand.y = min(rHand.y, 0.08f)
         spawnDustBurst(pelvis.x, 0.04f, 4)
-        if (player.groanCooldown <= 0f) {
+        if (f.groanCooldown <= 0f) {
             soundQueue.add(CombatSound.EffortGrunt)
-            player.groanCooldown = 0.42f
+            f.groanCooldown = 0.42f
         }
         hapticPulseStrength = max(hapticPulseStrength, 0.16f)
-        if (player.standUpProgress >= 1.0f) {
-            recoverFromKnockdown(player)
+        if (f.standUpProgress >= 1.0f) {
+            recoverFromKnockdown(f)
         }
     }
 
     fun stepFrame(deltaSeconds: Float, playerInput: FighterControlInput) {
         val dtClamped = deltaSeconds.coerceIn(0f, 0.05f)
-        val simScale = if (!isDemoMode) cheats.mods.timeScale.coerceIn(0.15f, 2.5f) else 1f
+        if (isMultiplayerMode && !isMultiplayerHost) {
+            stepGuestVisualFrame(dtClamped)
+            return
+        }
+        val simScale = if (allowCheats()) cheats.mods.timeScale.coerceIn(0.15f, 2.5f) else 1f
         accumulator = (accumulator + dtClamped * simScale).coerceAtMost(FIXED_DT * 3f)
 
         // Camera shake decay runs even during hit-stop for visceral punch
-        if (shakeIntensity > 0.001f) {
-            val shScale = if (!isDemoMode) cheats.mods.shakeMult else 1f
+        val fxShake = effectsShakeMult()
+        if (fxShake > 0f && shakeIntensity > 0.001f) {
+            val shScale = (if (allowCheats()) cheats.mods.shakeMult else 1f) * fxShake
             shakeX = (rng.nextFloat() * 2f - 1f) * shakeIntensity * shScale
             shakeY = (rng.nextFloat() * 2f - 1f) * shakeIntensity * shScale
             shakeIntensity *= (1f - min(1f, dtClamped * 14f))
@@ -249,18 +473,75 @@ class PhysicsEngine {
         updateCamera(dtClamped)
     }
 
+    private fun stepGuestVisualFrame(dt: Float) {
+        val fxShake = effectsShakeMult()
+        if (fxShake > 0f && shakeIntensity > 0.001f) {
+            shakeX = (rng.nextFloat() * 2f - 1f) * shakeIntensity * fxShake
+            shakeY = (rng.nextFloat() * 2f - 1f) * shakeIntensity * fxShake
+            shakeIntensity *= (1f - min(1f, dt * 14f))
+        } else {
+            shakeX = 0f
+            shakeY = 0f
+            shakeIntensity = 0f
+        }
+        if (statusBannerTimer > 0f) {
+            statusBannerTimer -= dt
+            if (statusBannerTimer <= 0f && outcome == BoutOutcome.NONE) {
+                statusBanner = ""
+            }
+        }
+        if (outcome == BoutOutcome.NONE) {
+            boutTime += dt
+        }
+        for (f in arrayOf(player, enemy)) {
+            if (f.hitFlashTimer > 0f) f.hitFlashTimer -= dt
+            for (i in f.trail.lastIndex downTo 0) {
+                val s = f.trail[i]
+                s.life -= dt
+                if (s.life <= 0f) f.trail.removeAt(i)
+            }
+            val absVx = abs(f.vx)
+            if (!f.isFallen && absVx > 0.12f) {
+                f.gaitPhase += f.vx * f.facing * dt * 4.4f
+            } else if (!f.isFallen) {
+                f.gaitPhase += (0f - sin(f.gaitPhase)) * min(1f, dt * 3f)
+            }
+            if (!f.isFallen) {
+                f.x = (f.x + f.vx * dt).coerceIn(-ARENA_HALF_WIDTH + 0.35f, ARENA_HALF_WIDTH - 0.35f)
+                updateDerivedPose(f, dt)
+            } else if (outcome == BoutOutcome.NONE) {
+                stepRagdoll(f, dt)
+                updateDerivedPose(f, dt)
+            }
+            updateCape(f, dt)
+        }
+        if (!player.isFallen && !enemy.isFallen) {
+            val dx = enemy.x - player.x
+            if (abs(dx) > 0.14f) {
+                player.facing = if (dx >= 0f) 1f else -1f
+                enemy.facing = if (dx >= 0f) -1f else 1f
+            }
+        }
+        updateDroppedWeapons(dt)
+        updateSeveredParts(dt)
+        updateParticlesAndEffects(dt)
+        updateCamera(dt)
+    }
+
     private fun stepPhysics(dt: Float, playerInput: FighterControlInput) {
         if (outcome == BoutOutcome.NONE) {
             boutTime += dt
         }
 
-        val enemyInput = if (!isDemoMode && cheats.mods.enemyPassive) {
-            FighterControlInput()
-        } else {
-            val raw = aiDuelist.computeInput(enemy, player, dt, boutTime)
-            if (!isDemoMode && cheats.mods.aiDefenseMult < 0.5f) raw.wantsGuard = false
-            if (!isDemoMode && cheats.mods.aiAggressionMult < 0.35f) raw.triggerKick = false
-            raw
+        val enemyInput = when {
+            isMultiplayerHost -> remoteEnemyInput
+            allowCheats() && cheats.mods.enemyPassive -> FighterControlInput()
+            else -> {
+                val raw = aiDuelist.computeInput(enemy, player, dt, boutTime)
+                if (allowCheats() && cheats.mods.aiDefenseMult < 0.5f) raw.wantsGuard = false
+                if (allowCheats() && cheats.mods.aiAggressionMult < 0.35f) raw.triggerKick = false
+                raw
+            }
         }
 
         updateFighterCore(player, playerInput, dt)
@@ -342,27 +623,30 @@ class PhysicsEngine {
         }
 
         // Pulsing arterial fountain spurting from decapitated neck / fatal throat wound
+        val goreScale = goreCountMult()
         if (f.arterialSpurtTimer > 0f) {
             f.arterialSpurtTimer -= dt
-            f.arterialSpurtPhase += dt * 9.5f
-            val pulse = max(0f, sin(f.arterialSpurtPhase))
-            if (rng.nextFloat() < dt * (22f + pulse * 48f)) {
-                val neckNode = if (f.isFallen) f.ragdollNodes[NodeIdx.CHEST] else null
-                val sx = if (f.isFallen && neckNode != null) neckNode.x + f.facing * 0.08f else f.neckPos.x
-                val sy = if (f.isFallen && neckNode != null) max(0.08f, neckNode.y + 0.06f) else f.neckPos.y
-                val artMult = if (!isDemoMode) cheats.mods.arterialMult else 1f
-                val spurtPower = (1.6f + pulse * 3.8f) * artMult * (0.4f + 0.6f * (f.arterialSpurtTimer / 4.2f).coerceIn(0f, 1f))
-                val dirAngle = if (f.isFallen) (PI.toFloat() * 0.5f + (rng.nextFloat() - 0.5f) * 0.72f) else (PI.toFloat() * 0.42f - f.facing * 0.25f + (rng.nextFloat() - 0.5f) * 0.45f)
-                spawnParticle(
-                    x = sx,
-                    y = sy,
-                    vx = cos(dirAngle) * spurtPower,
-                    vy = sin(dirAngle) * spurtPower + 0.6f,
-                    life = 0.52f + rng.nextFloat() * 0.35f,
-                    size = 0.028f + rng.nextFloat() * 0.026f,
-                    kind = ParticleKind.ARTERIAL_DROP,
-                    colorHex = activeBloodColor(bright = rng.nextFloat() < 0.6f),
-                )
+            if (goreScale > 0f) {
+                f.arterialSpurtPhase += dt * 9.5f
+                val pulse = max(0f, sin(f.arterialSpurtPhase))
+                if (rng.nextFloat() < dt * (22f + pulse * 48f) * goreScale) {
+                    val neckNode = if (f.isFallen) f.ragdollNodes[NodeIdx.CHEST] else null
+                    val sx = if (f.isFallen && neckNode != null) neckNode.x + f.facing * 0.08f else f.neckPos.x
+                    val sy = if (f.isFallen && neckNode != null) max(0.08f, neckNode.y + 0.06f) else f.neckPos.y
+                    val artMult = if (!isDemoMode) cheats.mods.arterialMult else 1f
+                    val spurtPower = (1.6f + pulse * 3.8f) * artMult * (0.4f + 0.6f * (f.arterialSpurtTimer / 4.2f).coerceIn(0f, 1f))
+                    val dirAngle = if (f.isFallen) (PI.toFloat() * 0.5f + (rng.nextFloat() - 0.5f) * 0.72f) else (PI.toFloat() * 0.42f - f.facing * 0.25f + (rng.nextFloat() - 0.5f) * 0.45f)
+                    spawnParticle(
+                        x = sx,
+                        y = sy,
+                        vx = cos(dirAngle) * spurtPower,
+                        vy = sin(dirAngle) * spurtPower + 0.6f,
+                        life = 0.52f + rng.nextFloat() * 0.35f,
+                        size = 0.028f + rng.nextFloat() * 0.026f,
+                        kind = ParticleKind.ARTERIAL_DROP,
+                        colorHex = activeBloodColor(bright = rng.nextFloat() < 0.6f),
+                    )
+                }
             }
         }
 
@@ -372,10 +656,11 @@ class PhysicsEngine {
             if (!f.hasDroppedWeapon) {
                 dropWeapon(f)
             }
-            // Player struggle decay: stop spamming and you drop right back down!
-            if (f.isPlayer && !f.isDead && !isDemoMode && outcome == BoutOutcome.NONE) {
+            // Struggle decay: stop spamming and you drop right back down!
+            if ((f.isPlayer || isMultiplayerHost) && !f.isDead && !isDemoMode && outcome == BoutOutcome.NONE) {
                 if (f.lastStandUpTapAge > 0.28f) {
-                    f.standUpProgress = max(0f, f.standUpProgress - (0.56f / cheats.mods.standUpMult.coerceAtLeast(0.5f)) * dt)
+                    val suMult = if (allowCheats()) cheats.mods.standUpMult.coerceAtLeast(0.5f) else 1f
+                    f.standUpProgress = max(0f, f.standUpProgress - (0.56f / suMult) * dt)
                 }
             }
             // Periodic suffering groans while knocked down alive
@@ -387,8 +672,8 @@ class PhysicsEngine {
                 }
             }
             // Arterial oozing & expanding crimson blood pools under fallen wounded fighters
-            if (f.woundCount > 0 || f.isDecapitated) {
-                if (rng.nextFloat() < dt * (3.6f + f.woundCount * 1.2f).coerceAtMost(12f)) {
+            if (goreScale > 0f && (f.woundCount > 0 || f.isDecapitated)) {
+                if (rng.nextFloat() < dt * (3.6f + f.woundCount * 1.2f).coerceAtMost(12f) * goreScale) {
                     val bleedNode = f.ragdollNodes[if (f.isDecapitated || rng.nextBoolean()) NodeIdx.CHEST else NodeIdx.HEAD]
                     spawnParticle(
                         x = bleedNode.x + (rng.nextFloat() - 0.5f) * 0.14f,
@@ -401,7 +686,7 @@ class PhysicsEngine {
                         colorHex = if (rng.nextBoolean()) 0xFF9C1611 else 0xFF660B08,
                     )
                 }
-                if (rng.nextFloat() < dt * 2.2f) {
+                if (rng.nextFloat() < dt * 2.2f * goreScale) {
                     growBloodPoolAt(f.ragdollNodes[NodeIdx.CHEST].x, dt)
                 }
             }
@@ -412,29 +697,31 @@ class PhysicsEngine {
         }
 
         // Passive HP regeneration cheat for player
-        if (f.isPlayer && !f.isDead && !isDemoMode && cheats.mods.hpRegenPerSec > 0f) {
+        if (f.isPlayer && !f.isDead && allowCheats() && cheats.mods.hpRegenPerSec > 0f) {
             f.hp = (f.hp + cheats.mods.hpRegenPerSec * dt).coerceAtMost(1f)
         }
 
         // Bleed over time (God Mode / Clot Blood prevent player bleed damage)
         if (f.bleedRate > 0f) {
-            val bleedBlocked = f.isPlayer && (cheats.godMode || cheats.mods.noBleed) && !isDemoMode
+            val bleedBlocked = f.isPlayer && (cheats.godMode || cheats.mods.noBleed) && allowCheats()
             if (!bleedBlocked) {
                 f.hp = max(0f, f.hp - f.bleedRate * dt)
             }
-            f.bloodDripTimer -= dt
-            if (f.bloodDripTimer <= 0f) {
-                f.bloodDripTimer = (0.18f / (0.6f + f.bleedRate * 22f)).coerceIn(0.05f, 0.24f)
-                spawnParticle(
-                    x = f.chestPos.x + (rng.nextFloat() - 0.5f) * 0.16f,
-                    y = f.chestPos.y - 0.06f,
-                    vx = (rng.nextFloat() - 0.5f) * 0.55f,
-                    vy = -0.1f + rng.nextFloat() * 0.35f,
-                    life = 0.55f,
-                    size = 0.028f + rng.nextFloat() * 0.024f,
-                    kind = ParticleKind.BLOOD,
-                    colorHex = activeBloodColor(bright = rng.nextBoolean()),
-                )
+            if (goreScale > 0f) {
+                f.bloodDripTimer -= dt * goreScale
+                if (f.bloodDripTimer <= 0f) {
+                    f.bloodDripTimer = (0.18f / (0.6f + f.bleedRate * 22f)).coerceIn(0.05f, 0.24f)
+                    spawnParticle(
+                        x = f.chestPos.x + (rng.nextFloat() - 0.5f) * 0.16f,
+                        y = f.chestPos.y - 0.06f,
+                        vx = (rng.nextFloat() - 0.5f) * 0.55f,
+                        vy = -0.1f + rng.nextFloat() * 0.35f,
+                        life = 0.55f,
+                        size = 0.028f + rng.nextFloat() * 0.024f,
+                        kind = ParticleKind.BLOOD,
+                        colorHex = activeBloodColor(bright = rng.nextBoolean()),
+                    )
+                }
             }
         }
 
@@ -443,7 +730,7 @@ class PhysicsEngine {
         if (desiredGrip != f.gripMode) {
             f.gripMode = desiredGrip
             soundQueue.add(CombatSound.GripShift)
-            if (f.isPlayer) {
+            if (f.isPlayer || isMultiplayerMode) {
                 addCallout(
                     text = if (desiredGrip == GripMode.HALF_SWORD) "HALF-SWORD" else "STANDARD",
                     x = f.x,
@@ -475,16 +762,16 @@ class PhysicsEngine {
         // Stamina & balance recovery (infinite stamina / iron balance / regen cheats)
         val weight = f.armorLoadout.weightMultiplier
         val legDamagePenalty = 1f - (1f - f.zoneHp[HitZone.LEGS.ordinal]) * 0.5f
-        val stamMult = if (f.isPlayer && !isDemoMode) cheats.mods.staminaRegenMult else 1f
-        val balMult = if (f.isPlayer && !isDemoMode) cheats.mods.balanceRegenMult else 1f
+        val stamMult = if (f.isPlayer && allowCheats()) cheats.mods.staminaRegenMult else 1f
+        val balMult = if (f.isPlayer && allowCheats()) cheats.mods.balanceRegenMult else 1f
         val staminaRegen = (if (input.isDraggingBlade || f.guardHold) 0.09f else 0.22f) * stamMult
-        if (f.isPlayer && cheats.infiniteStamina && !isDemoMode) {
+        if (f.isPlayer && cheats.infiniteStamina && allowCheats()) {
             f.stamina = 1.0f
         } else {
             f.stamina = (f.stamina + staminaRegen * dt / weight).coerceIn(0f, 1f)
         }
         val balanceRegen = (if (f.stunTimer > 0f) 0.08f else 0.28f * legDamagePenalty) * balMult
-        if (f.isPlayer && cheats.ironBalance && !isDemoMode) {
+        if (f.isPlayer && cheats.ironBalance && allowCheats()) {
             f.balance = 1.0f
         } else {
             f.balance = (f.balance + balanceRegen * dt).coerceIn(0f, 1f)
@@ -492,7 +779,7 @@ class PhysicsEngine {
 
         // Footwork movement physics
         val movePower = (if (f.stunTimer > 0f) 0.35f else 1f) * legDamagePenalty / sqrt(weight)
-        val cheatSpeed = if (!isDemoMode) {
+        val cheatSpeed = if (allowCheats()) {
             if (f.isPlayer) cheats.mods.moveSpeedMult else cheats.mods.enemySpeedMult
         } else 1f
         val maxSpeed = 2.65f * movePower * cheatSpeed
@@ -733,14 +1020,17 @@ class PhysicsEngine {
         solveTwoBoneElbow(f.chestPos.x - f.facing * 0.08f, f.chestPos.y, f.offHandPos.x, f.offHandPos.y, offElbowBend, f.offElbowPos)
 
         // Add swing motion trail ribbon when moving swiftly
-        val tipSpeed = sqrt(f.tipVx * f.tipVx + f.tipVy * f.tipVy)
-        if (tipSpeed > 2.6f && dt > 0f) {
-            if (f.trail.size >= MAX_TRAIL_SAMPLES) {
-                f.trail.removeAt(0)
+        val maxTrail = maxTrailSamplesCap()
+        if (maxTrail > 0) {
+            val tipSpeed = sqrt(f.tipVx * f.tipVx + f.tipVy * f.tipVy)
+            if (tipSpeed > 2.6f && dt > 0f) {
+                while (f.trail.size >= maxTrail) {
+                    f.trail.removeAt(0)
+                }
+                val midX = (f.bladeStartX + f.tipX) * 0.5f
+                val midY = (f.bladeStartY + f.tipY) * 0.5f
+                f.trail.add(TrailSample(f.tipX, f.tipY, midX, midY, 0.11f))
             }
-            val midX = (f.bladeStartX + f.tipX) * 0.5f
-            val midY = (f.bladeStartY + f.tipY) * 0.5f
-            f.trail.add(TrailSample(f.tipX, f.tipY, midX, midY, 0.11f))
         }
     }
 
@@ -847,10 +1137,10 @@ class PhysicsEngine {
         val dist = attacker.frontFootPos.distTo(defender.pelvisPos)
         if (dist < 0.44f) {
             attacker.kickHitApplied = true
-            val kickForce = if (attacker.isPlayer && !isDemoMode) cheats.mods.kickForceMult else 1f
+            val kickForce = if (attacker.isPlayer && allowCheats()) cheats.mods.kickForceMult else 1f
             defender.vx += attacker.facing * 3.8f * kickForce
-            val defIron = defender.isPlayer && (cheats.ironBalance || cheats.mods.noKnockdown) && !isDemoMode
-            val defGod = defender.isPlayer && cheats.godMode && !isDemoMode
+            val defIron = defender.isPlayer && (cheats.ironBalance || cheats.mods.noKnockdown) && allowCheats()
+            val defGod = defender.isPlayer && cheats.godMode && allowCheats()
             if (!defIron) {
                 defender.balance = max(0f, defender.balance - (0.38f * kickForce / defender.poiseScale))
                 defender.stunTimer = max(defender.stunTimer, 0.42f)
@@ -930,8 +1220,8 @@ class PhysicsEngine {
             val isHalfSwordThrust = isThrust && attacker.gripMode == GripMode.HALF_SWORD && tipDist < zRadius + 0.16f
 
             // Tougher armor mitigation & grounded multi-exchange duel pacing (no one-touch kills)
-            val baseArmor = (defender.armorFor(zone) + if (defender.isPlayer && !isDemoMode) cheats.mods.playerDefenseBonus else 0f).coerceIn(0f, 0.96f)
-            val penCheat = if (attacker.isPlayer && !isDemoMode) cheats.mods.armorPenBonus else 0f
+            val baseArmor = (defender.armorFor(zone) + if (defender.isPlayer && allowCheats()) cheats.mods.playerDefenseBonus else 0f).coerceIn(0f, 0.96f)
+            val penCheat = if (attacker.isPlayer && allowCheats()) cheats.mods.armorPenBonus else 0f
             val effectivePen = (attacker.weapon.armorPen + penCheat + (if (isHalfSwordThrust) 0.36f else if (isThrust) 0.14f else 0f)).coerceIn(0f, 0.96f)
             val armorBlock = (baseArmor * (1f - effectivePen * 0.80f)).coerceIn(0f, 0.90f)
 
@@ -953,18 +1243,18 @@ class PhysicsEngine {
 
             val fleshDamage = rawDamage * (1f - armorBlock) * zoneMult
             val plateImpact = rawDamage * armorBlock * 0.22f + bluntShock * 0.44f * zoneMult
-            val dmgCheat = if (!isDemoMode) {
+            val dmgCheat = if (allowCheats()) {
                 if (attacker.isPlayer) cheats.mods.playerDmgMult else cheats.mods.enemyDmgMult
             } else 1f
             val scaledRaw = (fleshDamage + plateImpact * 0.60f) * attacker.damageScale * dmgCheat / defender.hpScale
-            val isGodTarget = defender.isPlayer && cheats.godMode && !isDemoMode
-            val isIronTarget = defender.isPlayer && (cheats.ironBalance || cheats.mods.noKnockdown) && !isDemoMode
-            val isOhkHit = attacker.isPlayer && (cheats.oneHitKill || cheats.mods.enemyFragile) && !isDemoMode
+            val isGodTarget = defender.isPlayer && cheats.godMode && allowCheats()
+            val isIronTarget = defender.isPlayer && (cheats.ironBalance || cheats.mods.noKnockdown) && allowCheats()
+            val isOhkHit = attacker.isPlayer && (cheats.oneHitKill || cheats.mods.enemyFragile) && allowCheats()
             // Cap single-blow damage so normal enemies always survive multiple clean strikes
             val finalDamage = when {
                 isGodTarget -> 0f
                 isOhkHit -> 1.0f
-                attacker.isPlayer && !isDemoMode && cheats.mods.playerDmgMult > 1.05f -> scaledRaw.coerceIn(0.02f, 1.0f)
+                attacker.isPlayer && allowCheats() && cheats.mods.playerDmgMult > 1.05f -> scaledRaw.coerceIn(0.02f, 1.0f)
                 else -> scaledRaw.coerceIn(0.010f, 0.28f)
             }
 
@@ -973,10 +1263,10 @@ class PhysicsEngine {
             defender.hitFlashTimer = 0.22f
             defender.hitFlashZone = zone
             defender.hp = if (isGodTarget) defender.hp else max(0f, defender.hp - finalDamage)
-            if (attacker.isPlayer && !isDemoMode && cheats.mods.vampireMode && finalDamage > 0f) {
+            if (attacker.isPlayer && allowCheats() && cheats.mods.vampireMode && finalDamage > 0f) {
                 attacker.hp = (attacker.hp + finalDamage * 0.25f).coerceAtMost(1f)
             }
-            if (defender.isPlayer && !isDemoMode && cheats.mods.thornsPct > 0f && scaledRaw > 0f) {
+            if (defender.isPlayer && allowCheats() && cheats.mods.thornsPct > 0f && scaledRaw > 0f) {
                 attacker.hp = max(0f, attacker.hp - scaledRaw * cheats.mods.thornsPct)
             }
             if (!isGodTarget) {
@@ -985,7 +1275,7 @@ class PhysicsEngine {
             if (!isIronTarget) {
                 defender.balance = max(0f, defender.balance - ((0.10f + bluntShock * 0.36f) * zoneMult / defender.poiseScale))
             }
-            val kbCheat = if (attacker.isPlayer && !isDemoMode) cheats.mods.knockbackMult else 1f
+            val kbCheat = if (attacker.isPlayer && allowCheats()) cheats.mods.knockbackMult else 1f
             defender.vx += attacker.facing * (0.95f + velocityFactor * 1.15f) * kbCheat
             defender.leanVel -= attacker.facing * (2.0f + velocityFactor * 1.6f) * kbCheat.coerceAtMost(3f)
             defender.lastHitZone = zone
@@ -1034,15 +1324,17 @@ class PhysicsEngine {
                     attacker.weapon.bluntDamage > attacker.weapon.cutDamage -> WoundKind.CRUSH
                     else -> WoundKind.SLASH
                 }
-                val goreMult = if (!isDemoMode) cheats.mods.goreMult.coerceIn(1f, 3.5f) else 1.0f
+                val goreMult = if (allowCheats()) cheats.mods.goreMult.coerceIn(1f, 3.5f) else 1.0f
                 if (fleshDamage > 0.024f || willBeLethal || isOhkHit) {
-                    defender.woundCount++
+                    if (goreQuality != QualityLevel.NONE) {
+                        defender.woundCount++
+                        attacker.bloodCoat = (attacker.bloodCoat + fleshDamage * 2.8f + 0.22f).coerceAtMost(1.0f)
+                        recordWound(defender, zone, woundKind, attacker.bladeAngle, finalDamage.coerceAtLeast(0.10f))
+                    }
                     if (!isGodTarget) {
-                        val bleedCheat = if (attacker.isPlayer && !isDemoMode) cheats.mods.bleedMult else 1f
+                        val bleedCheat = if (attacker.isPlayer && allowCheats()) cheats.mods.bleedMult else 1f
                         defender.bleedRate = (defender.bleedRate + fleshDamage * 0.105f * bleedCheat).coerceAtMost(0.20f)
                     }
-                    attacker.bloodCoat = (attacker.bloodCoat + fleshDamage * 2.8f + 0.22f).coerceAtMost(1.0f)
-                    recordWound(defender, zone, woundKind, attacker.bladeAngle, finalDamage.coerceAtLeast(0.10f))
 
                     val baseDrops = when {
                         willBeLethal && (zone == HitZone.HEAD || zone == HitZone.NECK) -> 24
@@ -1054,7 +1346,7 @@ class PhysicsEngine {
                     if (isGapCrit || finalDamage > 0.09f || attacker.weapon.bluntDamage >= 0.24f || attacker.weapon.cutDamage >= 0.30f) {
                         spawnFleshChunks(zx, zy, attacker.facing, ((if (isGapCrit || willBeLethal) 4 else 2) * goreMult).toInt().coerceAtMost(6))
                     }
-                    if (attacker.weapon.bluntDamage >= 0.28f || (willBeLethal && zone == HitZone.HEAD) || (goreMult > 1.5f && !isDemoMode)) {
+                    if (attacker.weapon.bluntDamage >= 0.28f || (willBeLethal && zone == HitZone.HEAD) || (goreMult > 1.5f && allowCheats())) {
                         spawnBoneShards(zx, zy, attacker.facing, ((if (willBeLethal) 4 else 2) * goreMult).toInt().coerceAtMost(6))
                         soundQueue.add(CombatSound.BoneBreak)
                     }
@@ -1086,10 +1378,10 @@ class PhysicsEngine {
 
                 // Decapitation OR flying helmet on brutal lethal head/neck blows!
                 val isSharpWeapon = attacker.weapon.cutDamage >= 0.24f || isHalfSwordThrust
-                val forceDecap = attacker.isPlayer && (cheats.instantBehead || cheats.mods.alwaysDismember) && !isDemoMode && willBeLethal && !defender.isDecapitated
+                val forceDecap = attacker.isPlayer && (cheats.instantBehead || cheats.mods.alwaysDismember) && allowCheats() && willBeLethal && !defender.isDecapitated
                 val canDecap = forceDecap || (willBeLethal && (zone == HitZone.NECK || zone == HitZone.HEAD) &&
                     isSharpWeapon && !defender.isDecapitated && (isGapCrit || finalDamage > 0.12f || rng.nextFloat() < 0.68f))
-                val forceHelmPop = attacker.isPlayer && !isDemoMode && cheats.mods.helmPopAlways && !defender.helmPoppedOff &&
+                val forceHelmPop = attacker.isPlayer && allowCheats() && cheats.mods.helmPopAlways && !defender.helmPoppedOff &&
                     defender.armorLoadout.helmet != HelmetPiece.BARE_COIF
                 val canPopHelm = forceHelmPop || (willBeLethal && !canDecap && zone == HitZone.HEAD &&
                     defender.armorLoadout.helmet != HelmetPiece.BARE_COIF && !defender.helmPoppedOff)
@@ -1100,7 +1392,7 @@ class PhysicsEngine {
                     triggerHelmPopOff(defender, attacker.facing * (2.2f + velocityFactor * 1.5f))
                 }
 
-                val hsScale = if (!isDemoMode) cheats.mods.hitstopMult else 1f
+                val hsScale = if (allowCheats()) cheats.mods.hitstopMult else 1f
                 defender.stunTimer = max(defender.stunTimer, (0.14f + finalDamage * 0.72f).coerceAtMost(0.58f))
                 hitStopTimer = max(hitStopTimer, (0.026f + finalDamage * 0.08f).coerceIn(0.026f, 0.082f) * hsScale)
                 shakeIntensity = max(shakeIntensity, (0.08f + finalDamage * 0.38f).coerceIn(0.08f, 0.32f))
@@ -1164,8 +1456,10 @@ class PhysicsEngine {
                 fallen.ragdollNodes[NodeIdx.HEAD].prevY -= 1.2f * FIXED_DT
             }
 
-            fallen.woundCount++
-            attacker.bloodCoat = (attacker.bloodCoat + 0.22f).coerceAtMost(1.0f)
+            if (goreQuality != QualityLevel.NONE) {
+                fallen.woundCount++
+                attacker.bloodCoat = (attacker.bloodCoat + 0.22f).coerceAtMost(1.0f)
+            }
             spawnBloodSpray(n.x, max(0.08f, n.y), attacker.facing, 20, severe = true)
             spawnFleshChunks(n.x, max(0.08f, n.y), attacker.facing, 4)
             if (attacker.weapon.bluntDamage >= 0.26f) {
@@ -1255,7 +1549,15 @@ class PhysicsEngine {
     }
 
     private fun recordWound(f: Fighter, zone: HitZone, kind: WoundKind, bladeAngle: Float, dmg: Float) {
-        if (f.wounds.size >= 18) f.wounds.removeAt(0)
+        if (goreQuality == QualityLevel.NONE) return
+        val maxWounds = when (goreQuality) {
+            QualityLevel.NONE -> 0
+            QualityLevel.LOW -> 4
+            QualityLevel.MEDIUM -> 10
+            QualityLevel.HIGH -> 18
+            QualityLevel.ULTRA_HIGH -> 28
+        }
+        if (f.wounds.size >= maxWounds) f.wounds.removeAt(0)
         f.wounds.add(
             BodyWound(
                 zone = zone,
@@ -1427,8 +1729,8 @@ class PhysicsEngine {
             if (n.x > ARENA_HALF_WIDTH - 0.25f) n.x = ARENA_HALF_WIDTH - 0.25f
         }
 
-        // Physical stand-up lift when player is spamming taps (both hands push off dirt while knees tuck!)
-        if (f.isPlayer && !f.isDead && f.standUpProgress > 0.01f) {
+        // Physical stand-up lift when fighter is spamming taps (both hands push off dirt while knees tuck!)
+        if ((f.isPlayer || isMultiplayerHost) && !f.isDead && f.standUpProgress > 0.01f) {
             val p = f.standUpProgress
             val pelvis = nodes[NodeIdx.PELVIS]
             val chest = nodes[NodeIdx.CHEST]
@@ -1601,8 +1903,10 @@ class PhysicsEngine {
                 sp.x = ARENA_HALF_WIDTH - 0.18f
                 sp.vx = -abs(sp.vx) * 0.45f
             }
-            if (sp.isHeadWithHelm && (abs(sp.vx) > 0.3f || abs(sp.vy) > 0.5f)) {
-                sp.bloodTrailTimer -= dt
+            if (sp.isHeadWithHelm && goreQuality != QualityLevel.NONE && goreQuality != QualityLevel.LOW &&
+                (abs(sp.vx) > 0.3f || abs(sp.vy) > 0.5f)
+            ) {
+                sp.bloodTrailTimer -= dt * goreCountMult()
                 if (sp.bloodTrailTimer <= 0f) {
                     sp.bloodTrailTimer = 0.04f
                     spawnParticle(
@@ -1621,6 +1925,27 @@ class PhysicsEngine {
     }
 
     private fun checkBoutOutcome() {
+        if (isMultiplayerHost) {
+            if (enemy.isFallen && (enemy.isDead || enemy.hp <= 0.08f || (!enemy.isDead && enemy.standUpProgress <= 0.01f && enemy.fallTimer > 9.5f))) {
+                outcome = BoutOutcome.VICTORY
+                multiplayerOutcomeCode = "HOST_WIN"
+                statusBanner = "${player.displayName.uppercase()} WINS"
+                statusBannerTimer = 99f
+                soundQueue.add(CombatSound.CrowdCheer)
+            } else if (player.isFallen && (player.isDead || player.hp <= 0.05f || (!player.isDead && player.standUpProgress <= 0.01f && player.fallTimer > 9.5f))) {
+                outcome = BoutOutcome.DEFEAT
+                multiplayerOutcomeCode = "GUEST_WIN"
+                statusBanner = "${enemy.displayName.uppercase()} WINS"
+                statusBannerTimer = 99f
+                soundQueue.add(CombatSound.CrowdCheer)
+            } else if (enemy.hp <= 0.0f) {
+                triggerKnockdown(enemy, player.facing * 2.5f, isLethal = true)
+            } else if (player.hp <= 0.0f) {
+                triggerKnockdown(player, enemy.facing * 2.5f, isLethal = true)
+            }
+            return
+        }
+
         if (enemy.isFallen && (enemy.isDead || enemy.hp <= 0.08f || enemy.fallTimer > 2.2f)) {
             outcome = BoutOutcome.VICTORY
             statusBanner = "VICTORY"
@@ -1795,7 +2120,9 @@ class PhysicsEngine {
     }
 
     private fun spawnSparkBurst(x: Float, y: Float, count: Int) {
-        repeat(count) {
+        if (effectsQuality == QualityLevel.NONE) return
+        val scaled = (count * effectsCountMult()).toInt().coerceAtLeast(1)
+        repeat(scaled) {
             val a = rng.nextFloat() * PI.toFloat() * 2f
             val spd = 1.8f + rng.nextFloat() * 5.8f
             spawnParticle(
@@ -1812,7 +2139,10 @@ class PhysicsEngine {
     }
 
     private fun spawnBloodSpray(x: Float, y: Float, dir: Float, count: Int, severe: Boolean = false) {
-        repeat(count) {
+        if (goreQuality == QualityLevel.NONE) return
+        val mult = goreCountMult()
+        val scaled = (count * mult).toInt().coerceAtLeast(if (goreQuality == QualityLevel.LOW) 2 else 4)
+        repeat(scaled) {
             val spread = (rng.nextFloat() - 0.5f) * (if (severe) 1.75f else 1.45f)
             val spd = (if (severe) 2.2f else 1.4f) + rng.nextFloat() * 6.2f
             val isBright = rng.nextFloat() < 0.45f
@@ -1827,18 +2157,24 @@ class PhysicsEngine {
                 colorHex = activeBloodColor(bright = isBright),
             )
         }
-        // Translucent crimson aerosol mist on brutal slashes/crushes
-        spawnBloodMist(x, y, dir, if (severe) 3 else 1)
+        // Translucent crimson aerosol mist on brutal slashes/crushes (Medium+)
+        if (goreQuality >= QualityLevel.MEDIUM) {
+            spawnBloodMist(x, y, dir, if (severe) 3 else 1)
+        }
         // Directional streak + coagulating floor pools across the mud yard
         addBloodDecal(x + dir * (0.14f + rng.nextFloat() * 0.45f), if (severe) 0.28f + rng.nextFloat() * 0.26f else 0.20f + rng.nextFloat() * 0.18f, BloodDecalKind.POOL, dir)
-        addBloodDecal(x + dir * (0.48f + rng.nextFloat() * 0.72f), 0.16f + rng.nextFloat() * 0.18f, BloodDecalKind.STREAK, dir)
-        if (severe) {
+        if (goreQuality >= QualityLevel.MEDIUM) {
+            addBloodDecal(x + dir * (0.48f + rng.nextFloat() * 0.72f), 0.16f + rng.nextFloat() * 0.18f, BloodDecalKind.STREAK, dir)
+        }
+        if (severe && goreQuality >= QualityLevel.HIGH) {
             addBloodDecal(x + dir * (0.25f + rng.nextFloat() * 0.95f), 0.14f + rng.nextFloat() * 0.16f, BloodDecalKind.SPLATTER, dir)
         }
     }
 
     private fun spawnBloodMist(x: Float, y: Float, dir: Float, count: Int) {
-        repeat(count) {
+        if (goreQuality < QualityLevel.MEDIUM) return
+        val scaled = (count * goreCountMult()).toInt().coerceAtLeast(1)
+        repeat(scaled) {
             spawnParticle(
                 x = x + (rng.nextFloat() - 0.5f) * 0.14f,
                 y = y + (rng.nextFloat() - 0.5f) * 0.14f,
@@ -1853,7 +2189,9 @@ class PhysicsEngine {
     }
 
     private fun spawnFleshChunks(x: Float, y: Float, dir: Float, count: Int) {
-        repeat(count) {
+        if (goreQuality < QualityLevel.MEDIUM) return
+        val scaled = (count * goreCountMult()).toInt().coerceAtLeast(1)
+        repeat(scaled) {
             val spd = 1.8f + rng.nextFloat() * 4.5f
             val spread = (rng.nextFloat() - 0.5f) * 1.35f
             spawnParticle(
@@ -1870,7 +2208,9 @@ class PhysicsEngine {
     }
 
     private fun spawnBoneShards(x: Float, y: Float, dir: Float, count: Int) {
-        repeat(count) {
+        if (goreQuality < QualityLevel.MEDIUM) return
+        val scaled = (count * goreCountMult()).toInt().coerceAtLeast(1)
+        repeat(scaled) {
             val spd = 2.0f + rng.nextFloat() * 4.6f
             val spread = (rng.nextFloat() - 0.5f) * 1.55f
             spawnParticle(
@@ -1887,8 +2227,11 @@ class PhysicsEngine {
     }
 
     private fun spawnScreenBlood(count: Int) {
-        repeat(count) {
-            if (screenBloodDrops.size >= 12) screenBloodDrops.removeAt(0)
+        val maxCap = maxScreenBloodCap()
+        if (maxCap <= 0) return
+        val scaled = (count * goreCountMult()).toInt().coerceIn(1, maxCap)
+        repeat(scaled) {
+            if (screenBloodDrops.size >= maxCap) screenBloodDrops.removeAt(0)
             val leftEdge = rng.nextBoolean()
             val xFrac = if (leftEdge) 0.03f + rng.nextFloat() * 0.22f else 0.75f + rng.nextFloat() * 0.22f
             screenBloodDrops.add(
@@ -1905,7 +2248,10 @@ class PhysicsEngine {
     }
 
     private fun spawnDustBurst(x: Float, y: Float, count: Int) {
-        repeat(count) {
+        if (effectsQuality == QualityLevel.NONE) return
+        if (effectsQuality == QualityLevel.LOW && count <= 3) return
+        val scaled = (count * effectsCountMult()).toInt().coerceAtLeast(1)
+        repeat(scaled) {
             spawnParticle(
                 x = x + (rng.nextFloat() - 0.5f) * 0.18f,
                 y = y + rng.nextFloat() * 0.08f,
@@ -1920,7 +2266,9 @@ class PhysicsEngine {
     }
 
     private fun spawnWoodBurst(x: Float, y: Float, count: Int) {
-        repeat(count) {
+        if (effectsQuality == QualityLevel.NONE) return
+        val scaled = (count * effectsCountMult()).toInt().coerceAtLeast(1)
+        repeat(scaled) {
             spawnParticle(
                 x = x,
                 y = y,
@@ -1935,6 +2283,7 @@ class PhysicsEngine {
     }
 
     private fun spawnShockRing(x: Float, y: Float, colorHex: Long) {
+        if (effectsQuality < QualityLevel.MEDIUM) return
         spawnParticle(x, y, 0f, 0f, 0.22f, 0.06f, ParticleKind.SHOCK_RING, colorHex)
     }
 
@@ -1948,9 +2297,11 @@ class PhysicsEngine {
         kind: ParticleKind,
         colorHex: Long,
     ) {
-        if (particles.size >= MAX_PARTICLES) {
+        val cap = maxParticlesCap()
+        if (cap <= 0) return
+        if (particles.size >= cap) {
             val idx = particleOverwriteIdx % particles.size
-            particleOverwriteIdx = (idx + 1) % MAX_PARTICLES
+            particleOverwriteIdx = (idx + 1) % cap
             val p = particles[idx]
             p.x = x
             p.y = y
@@ -1972,6 +2323,8 @@ class PhysicsEngine {
         kind: BloodDecalKind = BloodDecalKind.POOL,
         dirX: Float = 1f,
     ) {
+        val maxDecals = maxBloodDecalsCap()
+        if (maxDecals <= 0) return
         val clampedX = x.coerceIn(-ARENA_HALF_WIDTH + 0.1f, ARENA_HALF_WIDTH - 0.1f)
         val depthZ = (rng.nextFloat() - 0.45f) * 0.42f
         val startRad = if (kind == BloodDecalKind.POOL) radius * 0.72f else radius
@@ -1994,7 +2347,7 @@ class PhysicsEngine {
             }
         }
 
-        if (bloodDecals.size >= MAX_BLOOD_DECALS) {
+        if (bloodDecals.size >= maxDecals) {
             val last = bloodDecals.size - 1
             // Swap-remove an older floor decal at index 0 to keep array shifting minimal
             bloodDecals[0] = bloodDecals[last]
@@ -2016,7 +2369,10 @@ class PhysicsEngine {
     }
 
     private fun addFenceSplatter(x: Float, worldY: Float) {
-        if (bloodDecals.size >= MAX_BLOOD_DECALS) {
+        if (goreQuality < QualityLevel.MEDIUM) return
+        val maxDecals = maxBloodDecalsCap()
+        if (maxDecals <= 0) return
+        if (bloodDecals.size >= maxDecals) {
             bloodDecals.removeAt(0)
         }
         bloodDecals.add(
@@ -2033,6 +2389,7 @@ class PhysicsEngine {
     }
 
     private fun growBloodPoolAt(x: Float, dt: Float) {
+        if (goreQuality == QualityLevel.NONE) return
         var nearest: BloodDecal? = null
         var bestDist = 0.55f
         for (d in bloodDecals) {
@@ -2157,51 +2514,263 @@ class PhysicsEngine {
         triggerKnockdown(enemy, player.facing * 3.4f, isLethal = true)
     }
 
+    fun toLiveStateDoc(
+        hostId: String,
+        memberUids: List<String>,
+        roundNumber: Long,
+        seq: Long,
+    ): DuelLiveStateDoc = DuelLiveStateDoc(
+        id = "live",
+        hostId = hostId,
+        memberUids = memberUids,
+        roundNumber = roundNumber.coerceIn(1L, 999L),
+        boutTime = boutTime.toDouble().coerceIn(0.0, 3599.0),
+        outcome = multiplayerOutcomeCode,
+        statusBanner = statusBanner.take(40),
+        landedHits = landedHits.toLong().coerceIn(0L, 10000L),
+        parries = parries.toLong().coerceIn(0L, 10000L),
+        gapCrits = gapCrits.toLong().coerceIn(0L, 10000L),
+        p1X = player.x.toDouble().coerceIn(-9.5, 9.5),
+        p1Vx = player.vx.toDouble().coerceIn(-29.0, 29.0),
+        p1Hp = player.hp.toDouble().coerceIn(0.0, 1.5),
+        p1Stamina = player.stamina.toDouble().coerceIn(0.0, 1.5),
+        p1Balance = player.balance.toDouble().coerceIn(0.0, 1.5),
+        p1Bleed = player.bleedRate.toDouble().coerceIn(0.0, 5.0),
+        p1HandX = player.handX.toDouble().coerceIn(-9.5, 9.5),
+        p1HandY = player.handY.toDouble().coerceIn(-1.9, 4.9),
+        p1BladeAngle = player.bladeAngle.toDouble().coerceIn(-19.0, 19.0),
+        p1Lean = player.leanAngle.toDouble().coerceIn(-2.9, 2.9),
+        p1Grip = player.gripMode.name,
+        p1Guard = player.guardHold,
+        p1Fallen = player.isFallen,
+        p1Dead = player.isDead,
+        p1Decap = player.isDecapitated,
+        p1HelmOff = player.helmPoppedOff,
+        p1StandUp = player.standUpProgress.toDouble().coerceIn(0.0, 1.5),
+        p2X = enemy.x.toDouble().coerceIn(-9.5, 9.5),
+        p2Vx = enemy.vx.toDouble().coerceIn(-29.0, 29.0),
+        p2Hp = enemy.hp.toDouble().coerceIn(0.0, 1.5),
+        p2Stamina = enemy.stamina.toDouble().coerceIn(0.0, 1.5),
+        p2Balance = enemy.balance.toDouble().coerceIn(0.0, 1.5),
+        p2Bleed = enemy.bleedRate.toDouble().coerceIn(0.0, 5.0),
+        p2HandX = enemy.handX.toDouble().coerceIn(-9.5, 9.5),
+        p2HandY = enemy.handY.toDouble().coerceIn(-1.9, 4.9),
+        p2BladeAngle = enemy.bladeAngle.toDouble().coerceIn(-19.0, 19.0),
+        p2Lean = enemy.leanAngle.toDouble().coerceIn(-2.9, 2.9),
+        p2Grip = enemy.gripMode.name,
+        p2Guard = enemy.guardHold,
+        p2Fallen = enemy.isFallen,
+        p2Dead = enemy.isDead,
+        p2Decap = enemy.isDecapitated,
+        p2HelmOff = enemy.helmPoppedOff,
+        p2StandUp = enemy.standUpProgress.toDouble().coerceIn(0.0, 1.5),
+        seq = seq,
+    )
+
+    fun applyLiveStateDoc(doc: DuelLiveStateDoc, localIsHost: Boolean) {
+        if (!isMultiplayerMode || localIsHost) return
+        if (doc.seq <= guestLastAppliedSeq && doc.outcome == "NONE") return
+        guestLastAppliedSeq = doc.seq
+
+        boutTime = doc.boutTime.toFloat()
+        landedHits = doc.landedHits.toInt()
+        if (doc.parries > parries) {
+            parries = doc.parries.toInt()
+            soundQueue.add(CombatSound.SteelClashHigh)
+            spawnSparkBurst((player.x + enemy.x) * 0.5f, 1.3f, 8)
+            hapticPulseStrength = max(hapticPulseStrength, 0.45f)
+        }
+        gapCrits = doc.gapCrits.toInt()
+        if (doc.statusBanner.isNotBlank()) {
+            statusBanner = doc.statusBanner
+            statusBannerTimer = 1.6f
+        }
+
+        applySnapshotToFighter(
+            f = player,
+            dirX = enemy.facing * -1f,
+            x = doc.p1X.toFloat(),
+            vx = doc.p1Vx.toFloat(),
+            hp = doc.p1Hp.toFloat(),
+            stamina = doc.p1Stamina.toFloat(),
+            balance = doc.p1Balance.toFloat(),
+            bleed = doc.p1Bleed.toFloat(),
+            handX = doc.p1HandX.toFloat(),
+            handY = doc.p1HandY.toFloat(),
+            bladeAngle = doc.p1BladeAngle.toFloat(),
+            lean = doc.p1Lean.toFloat(),
+            gripName = doc.p1Grip,
+            guard = doc.p1Guard,
+            fallen = doc.p1Fallen,
+            dead = doc.p1Dead,
+            decap = doc.p1Decap,
+            helmOff = doc.p1HelmOff,
+            standUp = doc.p1StandUp.toFloat(),
+        )
+        applySnapshotToFighter(
+            f = enemy,
+            dirX = player.facing,
+            x = doc.p2X.toFloat(),
+            vx = doc.p2Vx.toFloat(),
+            hp = doc.p2Hp.toFloat(),
+            stamina = doc.p2Stamina.toFloat(),
+            balance = doc.p2Balance.toFloat(),
+            bleed = doc.p2Bleed.toFloat(),
+            handX = doc.p2HandX.toFloat(),
+            handY = doc.p2HandY.toFloat(),
+            bladeAngle = doc.p2BladeAngle.toFloat(),
+            lean = doc.p2Lean.toFloat(),
+            gripName = doc.p2Grip,
+            guard = doc.p2Guard,
+            fallen = doc.p2Fallen,
+            dead = doc.p2Dead,
+            decap = doc.p2Decap,
+            helmOff = doc.p2HelmOff,
+            standUp = doc.p2StandUp.toFloat(),
+        )
+
+        multiplayerOutcomeCode = doc.outcome
+        outcome = when (doc.outcome) {
+            "HOST_WIN" -> BoutOutcome.DEFEAT
+            "GUEST_WIN" -> BoutOutcome.VICTORY
+            "HOST_YIELD" -> BoutOutcome.VICTORY
+            "GUEST_YIELD" -> BoutOutcome.YIELD
+            else -> BoutOutcome.NONE
+        }
+        if (outcome == BoutOutcome.VICTORY) {
+            soundQueue.add(CombatSound.CrowdCheer)
+        }
+    }
+
+    private fun applySnapshotToFighter(
+        f: Fighter,
+        dirX: Float,
+        x: Float,
+        vx: Float,
+        hp: Float,
+        stamina: Float,
+        balance: Float,
+        bleed: Float,
+        handX: Float,
+        handY: Float,
+        bladeAngle: Float,
+        lean: Float,
+        gripName: String,
+        guard: Boolean,
+        fallen: Boolean,
+        dead: Boolean,
+        decap: Boolean,
+        helmOff: Boolean,
+        standUp: Float,
+    ) {
+        val hpDrop = f.hp - hp
+        if (hpDrop > 0.01f) {
+            f.hitFlashTimer = 0.20f
+            f.hitFlashZone = HitZone.TORSO
+            spawnBloodSpray(f.chestPos.x, f.chestPos.y, dirX, 14, severe = hpDrop > 0.12f)
+            soundQueue.add(CombatSound.FleshCut)
+            hapticPulseStrength = max(hapticPulseStrength, 0.55f)
+            shakeIntensity = max(shakeIntensity, 0.09f)
+        }
+        f.x = x
+        f.vx = vx
+        f.hp = hp
+        f.stamina = stamina
+        f.balance = balance
+        f.bleedRate = bleed
+        f.handX = handX
+        f.handY = handY
+        f.bladeAngle = bladeAngle
+        f.leanAngle = lean
+        f.gripMode = if (gripName == GripMode.HALF_SWORD.name) GripMode.HALF_SWORD else GripMode.STANDARD
+        f.guardHold = guard
+        f.standUpProgress = standUp
+
+        if (decap && !f.isDecapitated) {
+            triggerDecapitation(f, dirX * 3.2f)
+        } else if (helmOff && !f.helmPoppedOff) {
+            triggerHelmPopOff(f, dirX * 2.6f)
+        }
+        if (fallen && !f.isFallen) {
+            triggerKnockdown(f, dirX * 2.4f, isLethal = dead)
+        } else if (!fallen && f.isFallen) {
+            recoverFromKnockdown(f)
+        }
+        f.isFallen = fallen
+        f.isDead = dead
+        updateDerivedPose(f, 0f)
+    }
+
     fun snapshotHud(
         isPaused: Boolean,
         isTournamentMode: Boolean,
         currentTierIndex: Int,
         winStreak: Int,
         goldReward: Int = 0,
-    ): CombatHudState = CombatHudState(
-        playerHp = player.hp,
-        playerStamina = player.stamina,
-        playerBalance = player.balance,
-        playerBleeding = player.bleedRate > 0.004f,
-        playerFallen = player.isFallen,
-        playerDead = player.isDead,
-        playerStandUpProgress = player.standUpProgress,
-        playerGrip = player.gripMode,
-        playerCanHalfSword = player.weapon.canHalfSword,
-        playerGuard = player.guardHold,
-        playerWeaponName = player.weapon.displayName,
-        playerTierTitle = player.tier.title,
-        enemyHp = enemy.hp,
-        enemyStamina = enemy.stamina,
-        enemyBalance = enemy.balance,
-        enemyBleeding = enemy.bleedRate > 0.004f,
-        enemyName = enemy.displayName,
-        enemyTierTitle = enemy.rankTitle,
-        enemyWeaponName = enemy.weapon.displayName,
-        enemyGrip = enemy.gripMode,
-        boutOutcome = outcome,
-        boutDurationSec = boutTime,
-        landedHits = landedHits,
-        parries = parries,
-        gapCrits = gapCrits,
-        isPaused = isPaused,
-        isTournamentMode = isTournamentMode,
-        currentTierIndex = currentTierIndex,
-        enemyLevel = enemy.level,
-        isBossLevel = enemy.isBoss,
-        winStreak = winStreak,
-        statusBanner = statusBanner,
-        kickReady = player.kickCooldown <= 0f,
-        lastHitZone = lastHitZone,
-        lastHitTime = lastHitTime,
-        goldReward = goldReward,
-        cheatsActive = cheats.anyCombatActive,
-    )
+        multiplayerSession: ActiveMultiplayerSession? = null,
+    ): CombatHudState {
+        val isMp = multiplayerSession != null || isMultiplayerMode
+        val isLocalHost = multiplayerSession?.isHost ?: true
+        val leftName = if (isMp) {
+            if (isLocalHost) "${player.displayName.uppercase()} (YOU)" else player.displayName.uppercase()
+        } else {
+            "YOU"
+        }
+        val rightName = if (isMp) {
+            if (!isLocalHost) "${enemy.displayName.uppercase()} (YOU)" else enemy.displayName.uppercase()
+        } else {
+            enemy.displayName
+        }
+        return CombatHudState(
+            playerHp = player.hp,
+            playerStamina = player.stamina,
+            playerBalance = player.balance,
+            playerBleeding = player.bleedRate > 0.004f,
+            playerFallen = player.isFallen,
+            playerDead = player.isDead,
+            playerStandUpProgress = player.standUpProgress,
+            playerGrip = player.gripMode,
+            playerCanHalfSword = player.weapon.canHalfSword,
+            playerGuard = player.guardHold,
+            playerWeaponName = player.weapon.displayName,
+            playerTierTitle = player.tier.title,
+            playerName = leftName,
+            isMultiplayer = isMp,
+            isLocalHost = isLocalHost,
+            multiplayerRound = (multiplayerSession?.roundNumber ?: 1L).toInt(),
+            enemyHp = enemy.hp,
+            enemyStamina = enemy.stamina,
+            enemyBalance = enemy.balance,
+            enemyBleeding = enemy.bleedRate > 0.004f,
+            enemyName = rightName,
+            enemyTierTitle = enemy.rankTitle,
+            enemyWeaponName = enemy.weapon.displayName,
+            enemyGrip = enemy.gripMode,
+            enemyFallen = enemy.isFallen,
+            enemyDead = enemy.isDead,
+            enemyStandUpProgress = enemy.standUpProgress,
+            enemyCanHalfSword = enemy.weapon.canHalfSword,
+            enemyGuard = enemy.guardHold,
+            enemyKickReady = enemy.kickCooldown <= 0f,
+            boutOutcome = outcome,
+            boutDurationSec = boutTime,
+            landedHits = landedHits,
+            parries = parries,
+            gapCrits = gapCrits,
+            isPaused = isPaused,
+            isTournamentMode = isTournamentMode && !isMp,
+            currentTierIndex = currentTierIndex,
+            enemyLevel = enemy.level,
+            isBossLevel = !isMp && enemy.isBoss,
+            winStreak = winStreak,
+            statusBanner = statusBanner,
+            kickReady = player.kickCooldown <= 0f,
+            lastHitZone = lastHitZone,
+            lastHitTime = lastHitTime,
+            goldReward = goldReward,
+            cheatsActive = allowCheats() && cheats.anyCombatActive,
+        )
+    }
 
     private fun pointToSegmentDist(px: Float, py: Float, ax: Float, ay: Float, bx: Float, by: Float): Float {
         val abx = bx - ax

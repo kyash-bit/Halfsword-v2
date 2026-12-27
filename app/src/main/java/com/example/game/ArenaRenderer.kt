@@ -140,8 +140,17 @@ class ArenaRenderer {
         val wx: (Float) -> Float = { x -> w * 0.46f + x * ppu }
         val wy: (Float) -> Float = { y -> floorY - y * ppu }
 
+        ArmorRenderer.activeDetailLevel = QualityLevel.HIGH
         drawShadow(fighter, wx, floorY, ppu)
-        drawFighter(fighter, wx, wy, ppu, frameTimeSec)
+        drawFighter(
+            f = fighter,
+            wx = wx,
+            wy = wy,
+            ppu = ppu,
+            frameTimeSec = frameTimeSec,
+            goreQuality = QualityLevel.HIGH,
+            effectsQuality = QualityLevel.HIGH,
+        )
     }
 
     private val inkColor = Color(0xFF141110)
@@ -192,6 +201,10 @@ class ArenaRenderer {
         val leftCornerX = wx(-PhysicsEngine.ARENA_HALF_WIDTH)
         val rightCornerX = wx(PhysicsEngine.ARENA_HALF_WIDTH)
 
+        val goreQ = engine.goreQuality
+        val fxQ = engine.effectsQuality
+        val detQ = engine.detailsQuality
+
         with(ArenaBackdropRenderer) {
             // 1. Stormy sky, god-rays, circling ravens, mountains, treeline, citadel & pavilions
             drawSkyAndCitadel(
@@ -203,6 +216,8 @@ class ArenaRenderer {
                 camWorldX = camWorldX,
                 ppu = ppu,
                 frameTimeSec = frameTimeSec,
+                detailsQuality = detQ,
+                effectsQuality = fxQ,
             )
 
             // 2. Royal Canopy Box + flanking 3D perspective grandstands with cheering medieval crowd
@@ -214,6 +229,7 @@ class ArenaRenderer {
                 leftCornerX = leftCornerX,
                 rightCornerX = rightCornerX,
                 frameTimeSec = frameTimeSec,
+                detailsQuality = detQ,
             )
 
             // 3. Detailed 3D one-point perspective mud yard, stone curb, puddles, ruts & duel ring
@@ -226,6 +242,7 @@ class ArenaRenderer {
                 floorTopY = floorTopY,
                 ppu = ppu,
                 wx = ::wx,
+                detailsQuality = detQ,
             )
 
             // 4. Detailed 3D perspective fences, weapon rack, barrels, shields, banners & burning braziers
@@ -239,34 +256,47 @@ class ArenaRenderer {
                 ppu = ppu,
                 frameTimeSec = frameTimeSec,
                 wx = ::wx,
+                detailsQuality = detQ,
+                effectsQuality = fxQ,
             )
         }
 
         // 4b. Persistent blood splatters on the back arena fence & across the perspective mud yard
-        with(GoreRenderer) {
-            drawFenceBloodSplatters(engine.bloodDecals, backFenceBaseY, ppu, ::wx)
-            drawFloorBloodDecals(engine.bloodDecals, floorTopY, ppu, ::wx)
+        if (goreQ != QualityLevel.NONE && engine.bloodDecals.isNotEmpty()) {
+            with(GoreRenderer) {
+                if (goreQ >= QualityLevel.MEDIUM) {
+                    drawFenceBloodSplatters(engine.bloodDecals, backFenceBaseY, ppu, ::wx)
+                }
+                drawFloorBloodDecals(engine.bloodDecals, floorTopY, ppu, ::wx)
+            }
         }
 
         // 3. Dropped weapons resting in the dirt
         for (dw in engine.droppedWeapons) {
-            drawDroppedWeapon(dw, ::wx, ::wy, ppu)
+            drawDroppedWeapon(dw, ::wx, ::wy, ppu, goreQuality = goreQ)
         }
 
         // 4. Cast shadows under both fighters
-        drawShadow(engine.player, ::wx, floorTopY, ppu)
-        drawShadow(engine.enemy, ::wx, floorTopY, ppu)
+        if (detQ != QualityLevel.NONE) {
+            drawShadow(engine.player, ::wx, floorTopY, ppu)
+            drawShadow(engine.enemy, ::wx, floorTopY, ppu)
+        }
 
         // 5. Render fighters + rolling severed heads / popped helmets
-        if (engine.enemy.isFallen && !engine.player.isFallen) {
-            drawFighter(engine.enemy, ::wx, ::wy, ppu, frameTimeSec)
-            drawFighter(engine.player, ::wx, ::wy, ppu, frameTimeSec)
-        } else {
-            drawFighter(engine.enemy, ::wx, ::wy, ppu, frameTimeSec)
-            drawFighter(engine.player, ::wx, ::wy, ppu, frameTimeSec)
-        }
-        with(GoreRenderer) {
-            drawSeveredParts(engine.severedParts, ppu, ::wx, ::wy)
+        ArmorRenderer.activeDetailLevel = detQ
+        try {
+            if (engine.enemy.isFallen && !engine.player.isFallen) {
+                drawFighter(engine.enemy, ::wx, ::wy, ppu, frameTimeSec, goreQ, fxQ)
+                drawFighter(engine.player, ::wx, ::wy, ppu, frameTimeSec, goreQ, fxQ)
+            } else {
+                drawFighter(engine.enemy, ::wx, ::wy, ppu, frameTimeSec, goreQ, fxQ)
+                drawFighter(engine.player, ::wx, ::wy, ppu, frameTimeSec, goreQ, fxQ)
+            }
+            with(GoreRenderer) {
+                drawSeveredParts(engine.severedParts, ppu, ::wx, ::wy)
+            }
+        } finally {
+            ArmorRenderer.activeDetailLevel = QualityLevel.HIGH
         }
 
         // 6. Subtle diegetic blade-guidance arc for the player (hidden on title demo duel)
@@ -281,6 +311,7 @@ class ArenaRenderer {
             val py = wy(p.y)
             when (p.kind) {
                 ParticleKind.SPARK -> {
+                    if (fxQ == QualityLevel.NONE) continue
                     val tailX = px - p.vx * 0.016f * ppu
                     val tailY = py + p.vy * 0.016f * ppu
                     drawLine(
@@ -296,11 +327,13 @@ class ArenaRenderer {
                 ParticleKind.BLOOD_MIST,
                 ParticleKind.FLESH_CHUNK,
                 ParticleKind.BONE_SHARD -> {
+                    if (goreQ == QualityLevel.NONE) continue
                     with(GoreRenderer) {
                         drawGoreParticle(p, px, py, ppu, alpha)
                     }
                 }
                 ParticleKind.DUST -> {
+                    if (fxQ == QualityLevel.NONE) continue
                     val expand = 1f + (1f - alpha) * 1.4f
                     drawCircle(
                         color = Color(p.colorHex).copy(alpha = alpha * 0.34f),
@@ -309,6 +342,7 @@ class ArenaRenderer {
                     )
                 }
                 ParticleKind.WOOD -> {
+                    if (fxQ == QualityLevel.NONE) continue
                     drawRect(
                         color = Color(p.colorHex).copy(alpha = alpha),
                         topLeft = Offset(px - 3f, py - 2f),
@@ -316,6 +350,7 @@ class ArenaRenderer {
                     )
                 }
                 ParticleKind.SHOCK_RING -> {
+                    if (fxQ < QualityLevel.MEDIUM) continue
                     val rad = (p.size + (1f - alpha) * 0.38f) * ppu
                     drawCircle(
                         color = Color(p.colorHex).copy(alpha = alpha * 0.75f),
@@ -328,7 +363,14 @@ class ArenaRenderer {
         }
 
         // 8. Drifting warm embers in the air for cinematic atmosphere
-        for (i in 0 until 8) {
+        val emberCount = when (fxQ) {
+            QualityLevel.NONE -> 0
+            QualityLevel.LOW -> 2
+            QualityLevel.MEDIUM -> 4
+            QualityLevel.HIGH -> 8
+            QualityLevel.ULTRA_HIGH -> 16
+        }
+        for (i in 0 until emberCount) {
             val seed = i * 1.37f
             val ex = ((seed * 197f + frameTimeSec * (18f + i * 3f)) % (w + 40f)) - 20f
             val ey = (h * 0.65f) - ((seed * 113f + frameTimeSec * (26f + i * 5f)) % (h * 0.58f))
@@ -361,11 +403,11 @@ class ArenaRenderer {
 
         // 10. Foreground diorama depth framing (dark lower edge & corner grass silhouettes)
         with(ArenaBackdropRenderer) {
-            drawForegroundFraming(w = w, h = h, ppu = ppu, frameTimeSec = frameTimeSec)
+            drawForegroundFraming(w = w, h = h, ppu = ppu, frameTimeSec = frameTimeSec, detailsQuality = detQ)
         }
 
         // 11. Sliding camera-lens blood droplets on brutal hits
-        if (engine.screenBloodDrops.isNotEmpty()) {
+        if (goreQ >= QualityLevel.MEDIUM && engine.screenBloodDrops.isNotEmpty()) {
             with(GoreRenderer) {
                 drawScreenBloodDrops(engine.screenBloodDrops, w, h)
             }
@@ -379,7 +421,7 @@ class ArenaRenderer {
         }
 
         // 13. Low-HP arterial edge vignette on player injury (fast 4-edge bars instead of per-frame RadialGradient)
-        if (engine.player.hp < 0.42f || engine.player.bleedRate > 0.006f) {
+        if (fxQ != QualityLevel.NONE && (engine.player.hp < 0.42f || engine.player.bleedRate > 0.006f)) {
             val pulse = 0.72f + sin(frameTimeSec * 5.2f) * 0.28f
             val intensity = ((0.45f - engine.player.hp).coerceAtLeast(0.08f) * 1.15f * pulse).coerceAtMost(0.55f)
             val edgeCol = Color(0xFF7E120E).copy(alpha = intensity * 0.52f)
@@ -410,6 +452,8 @@ class ArenaRenderer {
         wy: (Float) -> Float,
         ppu: Float,
         frameTimeSec: Float,
+        goreQuality: QualityLevel,
+        effectsQuality: QualityLevel,
     ) {
         val loadout = f.armorLoadout
         val metal = Color(f.metalTintHex)
@@ -466,7 +510,7 @@ class ArenaRenderer {
             )
 
             // Persistent gritty blood smears & per-zone slash/stab/crush wounds
-            if (f.woundCount > 0) {
+            if (goreQuality != QualityLevel.NONE && f.woundCount > 0) {
                 val smearAlpha = (0.54f + f.woundCount * 0.12f).coerceAtMost(0.95f)
                 val cx = (pelvis.x + chest.x) * 0.5f + f.facing * 0.04f * ppu
                 val cy = (pelvis.y + chest.y) * 0.5f
@@ -515,15 +559,17 @@ class ArenaRenderer {
                         ppu = ppu,
                         inkW = inkW,
                         isFlashing = flash > 0.2f && f.hitFlashZone == HitZone.HEAD,
-                        isWounded = f.woundCount > 0 && f.zoneHp[HitZone.HEAD.ordinal] < 0.85f,
+                        isWounded = goreQuality != QualityLevel.NONE && f.woundCount > 0 && f.zoneHp[HitZone.HEAD.ordinal] < 0.85f,
                         isPlayer = f.isPlayer,
                         isBoss = f.isBoss,
                     )
                 }
             }
 
-            with(GoreRenderer) {
-                drawBodyWounds(f, pelvis, chest, neck, head, fElbow, fKnee, ppu, frameTimeSec)
+            if (goreQuality != QualityLevel.NONE) {
+                with(GoreRenderer) {
+                    drawBodyWounds(f, pelvis, chest, neck, head, fElbow, fKnee, ppu, frameTimeSec)
+                }
             }
         }
 
@@ -540,14 +586,15 @@ class ArenaRenderer {
         }
 
         // Crisp swing ribbon trail
-        if (!f.isFallen && f.trail.size >= 2) {
+        if (effectsQuality != QualityLevel.NONE && !f.isFallen && f.trail.size >= 2) {
             tmpPath.reset()
             for (i in f.trail.indices) {
                 val s = f.trail[i]
                 val p = Offset(wx(s.tipX), wy(s.tipY))
                 if (i == 0) tmpPath.moveTo(p.x, p.y) else tmpPath.lineTo(p.x, p.y)
             }
-            val tw = (f.weapon.bladeThickness * ppu * 1.45f).coerceIn(5f, 16f)
+            val trailScale = if (effectsQuality == QualityLevel.ULTRA_HIGH) 1.75f else 1.45f
+            val tw = (f.weapon.bladeThickness * ppu * trailScale).coerceIn(5f, 18f)
             if (kotlin.math.abs(tw - cachedTrailWidth) > 0.4f) {
                 cachedTrailWidth = tw
                 cachedTrailStroke = Stroke(width = tw, cap = StrokeCap.Round)
@@ -561,7 +608,7 @@ class ArenaRenderer {
 
         // Active weapon
         if (!f.isFallen && !f.hasDroppedWeapon) {
-            drawWeaponInHand(f, wx, wy, ppu)
+            drawWeaponInHand(f, wx, wy, ppu, goreQuality)
         }
 
         // Front sword arm + pauldron/besagew/couter/gauntlet drawn OVER weapon grip
@@ -580,18 +627,30 @@ class ArenaRenderer {
 
 
 
-    private fun DrawScope.drawWeaponInHand(f: Fighter, wx: (Float) -> Float, wy: (Float) -> Float, ppu: Float) {
+    private fun DrawScope.drawWeaponInHand(
+        f: Fighter,
+        wx: (Float) -> Float,
+        wy: (Float) -> Float,
+        ppu: Float,
+        goreQuality: QualityLevel,
+    ) {
         drawWeaponGeometry(
             weapon = f.weapon,
             pommel = Offset(wx(f.pommelX), wy(f.pommelY)),
             tip = Offset(wx(f.tipX), wy(f.tipY)),
             ppu = ppu,
             isHalfSword = f.gripMode == GripMode.HALF_SWORD,
-            bloodCoat = f.bloodCoat,
+            bloodCoat = if (goreQuality == QualityLevel.NONE) 0f else f.bloodCoat,
         )
     }
 
-    private fun DrawScope.drawDroppedWeapon(dw: DroppedWeapon, wx: (Float) -> Float, wy: (Float) -> Float, ppu: Float) {
+    private fun DrawScope.drawDroppedWeapon(
+        dw: DroppedWeapon,
+        wx: (Float) -> Float,
+        wy: (Float) -> Float,
+        ppu: Float,
+        goreQuality: QualityLevel,
+    ) {
         val half = dw.weapon.totalLength * 0.5f
         val c = cos(dw.angle)
         val s = sin(dw.angle)
@@ -601,7 +660,7 @@ class ArenaRenderer {
             tip = Offset(wx(dw.x + c * half), wy(dw.y + s * half)),
             ppu = ppu,
             isHalfSword = false,
-            bloodCoat = 0.25f,
+            bloodCoat = if (goreQuality == QualityLevel.NONE) 0f else 0.25f,
         )
     }
 

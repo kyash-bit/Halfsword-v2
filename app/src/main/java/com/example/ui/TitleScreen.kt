@@ -30,9 +30,11 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Paid
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
@@ -72,6 +74,7 @@ import com.example.game.CheatEntry
 import com.example.game.CheatState
 import com.example.game.PhysicsEngine
 import com.example.game.ProgressState
+import com.example.game.QualityLevel
 import com.example.ui.theme.ArterialCrimson
 import com.example.ui.theme.ForgedGold
 import com.example.ui.theme.IronBorder
@@ -88,14 +91,21 @@ fun TitleScreen(
     cheats: CheatState,
     onEnterLists: () -> Unit,
     onOpenArmory: () -> Unit,
+    onOpenMultiplayer: () -> Unit,
     onToggleMute: () -> Unit,
     onUnlockCheats: (String) -> Boolean,
     onLockCheats: () -> Unit,
     onActivateCheat: (CheatEntry) -> String?,
     onClearAllCheats: () -> Unit,
+    onSetGoreQuality: (QualityLevel) -> Unit,
+    onSetEffectsQuality: (QualityLevel) -> Unit,
+    onSetDetailsQuality: (QualityLevel) -> Unit,
+    onApplyQualityPreset: (QualityLevel) -> Unit,
 ) {
     var revealed by remember { mutableStateOf(false) }
     var showCheatsDialog by remember { mutableStateOf(false) }
+    var showSettingsDialog by remember { mutableStateOf(false) }
+    val modalOpen = showCheatsDialog || showSettingsDialog
     val demoEngine = remember { PhysicsEngine().apply { startDemoDuel() } }
     val demoRenderer = remember { ArenaRenderer() }
     var frameCount by remember { mutableLongStateOf(0L) }
@@ -105,8 +115,16 @@ fun TitleScreen(
         revealed = true
     }
 
-    LaunchedEffect(showCheatsDialog) {
-        if (showCheatsDialog) return@LaunchedEffect
+    LaunchedEffect(progress.goreQuality, progress.effectsQuality, progress.detailsQuality) {
+        demoEngine.applyQualitySettings(
+            gore = progress.goreQuality,
+            effects = progress.effectsQuality,
+            details = progress.detailsQuality,
+        )
+    }
+
+    LaunchedEffect(modalOpen) {
+        if (modalOpen) return@LaunchedEffect
         var lastStepNanos = 0L
         while (true) {
             withFrameNanos { nanos ->
@@ -131,7 +149,7 @@ fun TitleScreen(
             .fillMaxSize()
             .background(IronObsidian),
     ) {
-        if (!showCheatsDialog) {
+        if (!modalOpen) {
             // Live coded 3D perspective arena with 2 autonomous AI knights fighting in real time
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val _tick = frameCount
@@ -171,7 +189,7 @@ fun TitleScreen(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.align(Alignment.TopStart),
                 ) {
-                    LiveArenaBadge(paused = showCheatsDialog)
+                    LiveArenaBadge(paused = modalOpen)
 
                     Surface(
                         shape = RoundedCornerShape(4.dp),
@@ -283,7 +301,7 @@ fun TitleScreen(
                     }
                 }
 
-                // Right utility controls: Cheats Ledger + Audio Toggle
+                // Right utility controls: Cheats + Settings + Audio Toggle
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -316,6 +334,34 @@ fun TitleScreen(
                                 text = "CHEATS",
                                 style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.2.sp),
                                 color = if (cheats.unlocked) ForgedGold else ParchmentBright,
+                            )
+                        }
+                    }
+
+                    Surface(
+                        onClick = { showSettingsDialog = true },
+                        shape = RoundedCornerShape(6.dp),
+                        color = IronObsidian.copy(alpha = 0.78f),
+                        border = BorderStroke(1.dp, IronBorder),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("title_settings_button"),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Settings,
+                                contentDescription = stringResource(R.string.cd_settings),
+                                tint = ForgedGold,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Text(
+                                text = stringResource(R.string.action_settings),
+                                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.2.sp),
+                                color = ParchmentBright,
                             )
                         }
                     }
@@ -389,7 +435,7 @@ fun TitleScreen(
 
                         // Right primary actions
                         Row(
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             OutlinedButton(
@@ -406,9 +452,35 @@ fun TitleScreen(
                             ) {
                                 Text(
                                     text = stringResource(R.string.action_armory),
-                                    style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 2.sp),
+                                    style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 1.6.sp),
                                     color = ForgedGold,
-                                    modifier = Modifier.padding(horizontal = 8.dp),
+                                    modifier = Modifier.padding(horizontal = 4.dp),
+                                )
+                            }
+
+                            OutlinedButton(
+                                onClick = onOpenMultiplayer,
+                                shape = RoundedCornerShape(6.dp),
+                                border = BorderStroke(1.25.dp, ForgedGold.copy(alpha = 0.78f)),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    containerColor = IronObsidian.copy(alpha = 0.88f),
+                                    contentColor = ParchmentBright,
+                                ),
+                                modifier = Modifier
+                                    .height(50.dp)
+                                    .testTag("title_multiplayer_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Groups,
+                                    contentDescription = stringResource(R.string.cd_multiplayer),
+                                    tint = ForgedGold,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = stringResource(R.string.action_multiplayer),
+                                    style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 1.4.sp),
+                                    color = ParchmentBright,
                                 )
                             }
 
@@ -430,11 +502,11 @@ fun TitleScreen(
                                     tint = ForgedGold,
                                     modifier = Modifier.size(19.dp),
                                 )
-                                Spacer(modifier = Modifier.width(8.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
                                 Text(
                                     text = stringResource(R.string.action_enter_lists),
-                                    style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 2.sp),
-                                    modifier = Modifier.padding(end = 6.dp),
+                                    style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 1.6.sp),
+                                    modifier = Modifier.padding(end = 4.dp),
                                 )
                             }
                         }
@@ -460,6 +532,18 @@ fun TitleScreen(
                 onActivateCheat = onActivateCheat,
                 onClearAll = onClearAllCheats,
                 onDismiss = { showCheatsDialog = false },
+            )
+        }
+
+        if (showSettingsDialog) {
+            SettingsDialog(
+                progress = progress,
+                onSetGoreQuality = onSetGoreQuality,
+                onSetEffectsQuality = onSetEffectsQuality,
+                onSetDetailsQuality = onSetDetailsQuality,
+                onApplyPreset = onApplyQualityPreset,
+                onToggleMute = onToggleMute,
+                onDismiss = { showSettingsDialog = false },
             )
         }
     }

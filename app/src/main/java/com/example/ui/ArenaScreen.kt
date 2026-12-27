@@ -38,6 +38,7 @@ import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Paid
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.SportsMartialArts
 import androidx.compose.material.icons.filled.VolumeOff
@@ -116,6 +117,8 @@ fun ArenaScreen(
     viewModel: GameViewModel,
     onExitToTitle: () -> Unit,
     onOpenArmory: () -> Unit,
+    onMultiplayerRematch: () -> Unit = {},
+    onMultiplayerExit: () -> Unit = {},
 ) {
     val hapticEvent by viewModel.hapticEvent.collectAsStateWithLifecycle()
     val renderer = remember { ArenaRenderer() }
@@ -123,10 +126,13 @@ fun ArenaScreen(
     val haptics = LocalHapticFeedback.current
     var frameTimeSec by remember { mutableFloatStateOf(0f) }
     var showCheatsDialog by remember { mutableStateOf(false) }
+    var showSettingsDialog by remember { mutableStateOf(false) }
+    val modalOpen = showCheatsDialog || showSettingsDialog
 
     BackHandler {
-        if (viewModel.hudState.value.boutOutcome != BoutOutcome.NONE) {
-            onExitToTitle()
+        val hud = viewModel.hudState.value
+        if (hud.boutOutcome != BoutOutcome.NONE) {
+            if (hud.isMultiplayer) onMultiplayerExit() else onExitToTitle()
         } else {
             viewModel.togglePause()
         }
@@ -141,9 +147,9 @@ fun ArenaScreen(
         }
     }
 
-    // Real-time 60fps simulation pump (paused while browsing Cheats so scrolling is effortless)
-    LaunchedEffect(showCheatsDialog) {
-        if (showCheatsDialog) return@LaunchedEffect
+    // Real-time 60fps simulation pump (paused while browsing Cheats/Settings so UI is effortless)
+    LaunchedEffect(modalOpen) {
+        if (modalOpen) return@LaunchedEffect
         var lastNanos = 0L
         while (true) {
             withFrameNanos { nanos ->
@@ -162,7 +168,7 @@ fun ArenaScreen(
             .fillMaxSize()
             .background(IronObsidian),
     ) {
-        if (!showCheatsDialog) {
+        if (!modalOpen) {
             ArenaCombatCanvas(
                 viewModel = viewModel,
                 renderer = renderer,
@@ -182,8 +188,12 @@ fun ArenaScreen(
             viewModel = viewModel,
             showCheatsDialog = showCheatsDialog,
             onShowCheatsDialog = { showCheatsDialog = it },
+            showSettingsDialog = showSettingsDialog,
+            onShowSettingsDialog = { showSettingsDialog = it },
             onOpenArmory = onOpenArmory,
             onExitToTitle = onExitToTitle,
+            onMultiplayerRematch = onMultiplayerRematch,
+            onMultiplayerExit = onMultiplayerExit,
         )
     }
 }
@@ -206,13 +216,14 @@ private fun ArenaTopHud(viewModel: GameViewModel) {
             verticalAlignment = Alignment.CenterVertically,
         ) {
             FighterVitalityPanel(
-                name = "YOU",
+                name = hud.playerName,
                 subtitle = "${hud.playerTierTitle} • ${hud.playerWeaponName}",
                 hp = hud.playerHp,
                 stamina = hud.playerStamina,
                 balance = hud.playerBalance,
                 bleeding = hud.playerBleeding,
                 isPlayer = true,
+                highlightLocal = hud.isLocalHost,
                 modifier = Modifier.weight(1f),
             )
 
@@ -247,12 +258,17 @@ private fun ArenaTopHud(viewModel: GameViewModel) {
 
             FighterVitalityPanel(
                 name = if (hud.isBossLevel) "★ ${hud.enemyName.uppercase()}" else hud.enemyName.uppercase(),
-                subtitle = "LVL ${hud.enemyLevel} • ${hud.enemyTierTitle} • ${hud.enemyWeaponName}",
+                subtitle = if (hud.isMultiplayer) {
+                    "${hud.enemyTierTitle} • ${hud.enemyWeaponName}"
+                } else {
+                    "LVL ${hud.enemyLevel} • ${hud.enemyTierTitle} • ${hud.enemyWeaponName}"
+                },
                 hp = hud.enemyHp,
                 stamina = hud.enemyStamina,
                 balance = hud.enemyBalance,
                 bleeding = hud.enemyBleeding,
                 isPlayer = false,
+                highlightLocal = hud.isMultiplayer && !hud.isLocalHost,
                 modifier = Modifier.weight(1f),
             )
         }
@@ -301,15 +317,15 @@ private fun ArenaBottomControls(
 ) {
     val controlsFlow = remember(viewModel) {
         viewModel.hudState.map { hud ->
-            val showStandUp = hud.playerFallen && !hud.playerDead && hud.boutOutcome == BoutOutcome.NONE && !hud.isPaused
+            val showStandUp = hud.localFallen && !hud.localDead && hud.boutOutcome == BoutOutcome.NONE && !hud.isPaused
             val vis = hud.boutOutcome == BoutOutcome.NONE && !hud.isPaused && !showStandUp
             BottomControlsUi(
                 visible = vis,
                 showDragHint = vis && hud.boutDurationSec < 6f,
-                playerGrip = hud.playerGrip,
-                playerCanHalfSword = hud.playerCanHalfSword,
-                kickReady = hud.kickReady,
-                playerGuard = hud.playerGuard,
+                playerGrip = hud.localGrip,
+                playerCanHalfSword = hud.localCanHalfSword,
+                kickReady = hud.localKickReady,
+                playerGuard = hud.localGuard,
             )
         }.distinctUntilChanged()
     }
@@ -431,15 +447,19 @@ private fun ArenaOverlays(
     viewModel: GameViewModel,
     showCheatsDialog: Boolean,
     onShowCheatsDialog: (Boolean) -> Unit,
+    showSettingsDialog: Boolean,
+    onShowSettingsDialog: (Boolean) -> Unit,
     onOpenArmory: () -> Unit,
     onExitToTitle: () -> Unit,
+    onMultiplayerRematch: () -> Unit,
+    onMultiplayerExit: () -> Unit,
 ) {
     val overlayFlow = remember(viewModel) {
         viewModel.hudState.map { hud ->
             OverlayModeUi(
                 boutOutcome = hud.boutOutcome,
                 isPaused = hud.isPaused,
-                showStandUpSpam = hud.playerFallen && !hud.playerDead && hud.boutOutcome == BoutOutcome.NONE && !hud.isPaused,
+                showStandUpSpam = hud.localFallen && !hud.localDead && hud.boutOutcome == BoutOutcome.NONE && !hud.isPaused,
             )
         }.distinctUntilChanged()
     }
@@ -449,7 +469,7 @@ private fun ArenaOverlays(
 
     if (mode.showStandUpSpam) {
         val standUpProgress by remember(viewModel) {
-            viewModel.hudState.map { it.playerStandUpProgress }.distinctUntilChanged()
+            viewModel.hudState.map { it.localStandUpProgress }.distinctUntilChanged()
         }.collectAsStateWithLifecycle(initialValue = 0f)
         StandUpSpamOverlay(
             progress = standUpProgress,
@@ -458,6 +478,7 @@ private fun ArenaOverlays(
     }
 
     if (mode.isPaused && mode.boutOutcome == BoutOutcome.NONE) {
+        val hud by viewModel.hudState.collectAsStateWithLifecycle()
         val cheats by viewModel.cheats.collectAsStateWithLifecycle()
         Box(
             modifier = Modifier
@@ -488,34 +509,58 @@ private fun ArenaOverlays(
                     ) {
                         Text("RESUME", style = MaterialTheme.typography.labelLarge)
                     }
-                    OutlinedButton(
-                        onClick = { viewModel.rematch() },
-                        border = BorderStroke(1.dp, ForgedGold.copy(alpha = 0.5f)),
-                        shape = RoundedCornerShape(4.dp),
-                        modifier = Modifier.fillMaxWidth().height(48.dp),
-                    ) {
-                        Text("RESTART BOUT", style = MaterialTheme.typography.labelLarge, color = ParchmentBright)
+                    if (!hud.isMultiplayer) {
+                        OutlinedButton(
+                            onClick = { viewModel.rematch() },
+                            border = BorderStroke(1.dp, ForgedGold.copy(alpha = 0.5f)),
+                            shape = RoundedCornerShape(4.dp),
+                            modifier = Modifier.fillMaxWidth().height(48.dp),
+                        ) {
+                            Text("RESTART BOUT", style = MaterialTheme.typography.labelLarge, color = ParchmentBright)
+                        }
+                        OutlinedButton(
+                            onClick = { onShowCheatsDialog(true) },
+                            border = BorderStroke(1.dp, if (cheats.unlocked) ForgedGold else IronBorder),
+                            shape = RoundedCornerShape(4.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("pause_cheats_button"),
+                        ) {
+                            Icon(
+                                imageVector = if (cheats.unlocked) Icons.Default.LockOpen else Icons.Default.Lock,
+                                contentDescription = null,
+                                tint = if (cheats.unlocked) ForgedGold else ParchmentMuted,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "CHEATS",
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (cheats.unlocked) ForgedGold else ParchmentBright,
+                            )
+                        }
                     }
                     OutlinedButton(
-                        onClick = { onShowCheatsDialog(true) },
-                        border = BorderStroke(1.dp, if (cheats.unlocked) ForgedGold else IronBorder),
+                        onClick = { onShowSettingsDialog(true) },
+                        border = BorderStroke(1.dp, IronBorder),
                         shape = RoundedCornerShape(4.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(48.dp)
-                            .testTag("pause_cheats_button"),
+                            .testTag("pause_settings_button"),
                     ) {
                         Icon(
-                            imageVector = if (cheats.unlocked) Icons.Default.LockOpen else Icons.Default.Lock,
+                            imageVector = Icons.Default.Settings,
                             contentDescription = null,
-                            tint = if (cheats.unlocked) ForgedGold else ParchmentMuted,
+                            tint = ForgedGold,
                             modifier = Modifier.size(16.dp),
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = "CHEATS",
+                            text = stringResource(R.string.action_settings),
                             style = MaterialTheme.typography.labelLarge,
-                            color = if (cheats.unlocked) ForgedGold else ParchmentBright,
+                            color = ParchmentBright,
                         )
                     }
                     OutlinedButton(
@@ -544,14 +589,27 @@ private fun ArenaOverlays(
         )
     }
 
+    if (showSettingsDialog) {
+        val progress by viewModel.progress.collectAsStateWithLifecycle()
+        SettingsDialog(
+            progress = progress,
+            onSetGoreQuality = { viewModel.setGoreQuality(it) },
+            onSetEffectsQuality = { viewModel.setEffectsQuality(it) },
+            onSetDetailsQuality = { viewModel.setDetailsQuality(it) },
+            onApplyPreset = { viewModel.applyQualityPreset(it) },
+            onToggleMute = { viewModel.toggleMute() },
+            onDismiss = { onShowSettingsDialog(false) },
+        )
+    }
+
     AnimatedVisibility(visible = mode.boutOutcome != BoutOutcome.NONE) {
         val hud by viewModel.hudState.collectAsStateWithLifecycle()
         OutcomeOverlay(
             hud = hud,
             onNextChallenger = { viewModel.nextChallenger() },
-            onRematch = { viewModel.rematch() },
+            onRematch = { if (hud.isMultiplayer) onMultiplayerRematch() else viewModel.rematch() },
             onArmory = onOpenArmory,
-            onExit = onExitToTitle,
+            onExit = { if (hud.isMultiplayer) onMultiplayerExit() else onExitToTitle() },
         )
     }
 }
@@ -565,6 +623,7 @@ private fun FighterVitalityPanel(
     balance: Float,
     bleeding: Boolean,
     isPlayer: Boolean,
+    highlightLocal: Boolean = isPlayer,
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -587,7 +646,7 @@ private fun FighterVitalityPanel(
             Text(
                 text = name,
                 style = MaterialTheme.typography.labelMedium,
-                color = if (isPlayer) ForgedGold else ParchmentBright,
+                color = if (highlightLocal) ForgedGold else ParchmentBright,
                 maxLines = 1,
             )
             if (isPlayer && bleeding) {
@@ -906,10 +965,10 @@ private fun OutcomeOverlay(
                     color = titleColor,
                 )
                 Text(
-                    text = if (hud.isBossLevel) {
-                        "BOSS LVL ${hud.enemyLevel}  •  vs ${hud.enemyName} (${hud.enemyTierTitle})"
-                    } else {
-                        "LVL ${hud.enemyLevel}  •  vs ${hud.enemyName} (${hud.enemyTierTitle})"
+                    text = when {
+                        hud.isMultiplayer -> "ROUND ${hud.multiplayerRound}  •  ${hud.playerName} vs ${hud.enemyName}"
+                        hud.isBossLevel -> "BOSS LVL ${hud.enemyLevel}  •  vs ${hud.enemyName} (${hud.enemyTierTitle})"
+                        else -> "LVL ${hud.enemyLevel}  •  vs ${hud.enemyName} (${hud.enemyTierTitle})"
                     },
                     style = MaterialTheme.typography.bodyMedium,
                     color = if (hud.isBossLevel) ForgedGold else ParchmentMuted,
@@ -1005,13 +1064,15 @@ private fun OutcomeOverlay(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    OutlinedButton(
-                        onClick = onArmory,
-                        shape = RoundedCornerShape(4.dp),
-                        border = BorderStroke(1.dp, IronBorder),
-                        modifier = Modifier.weight(1f).height(48.dp),
-                    ) {
-                        Text(stringResource(R.string.action_armory), style = MaterialTheme.typography.labelMedium, color = ForgedGold)
+                    if (!hud.isMultiplayer) {
+                        OutlinedButton(
+                            onClick = onArmory,
+                            shape = RoundedCornerShape(4.dp),
+                            border = BorderStroke(1.dp, IronBorder),
+                            modifier = Modifier.weight(1f).height(48.dp),
+                        ) {
+                            Text(stringResource(R.string.action_armory), style = MaterialTheme.typography.labelMedium, color = ForgedGold)
+                        }
                     }
                     OutlinedButton(
                         onClick = onExit,
@@ -1019,7 +1080,11 @@ private fun OutcomeOverlay(
                         border = BorderStroke(1.dp, IronBorder),
                         modifier = Modifier.weight(1f).height(48.dp),
                     ) {
-                        Text(stringResource(R.string.action_retreat), style = MaterialTheme.typography.labelMedium, color = ParchmentMuted)
+                        Text(
+                            text = if (hud.isMultiplayer) "RETURN TO LOBBY" else stringResource(R.string.action_retreat),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = ParchmentMuted,
+                        )
                     }
                 }
             }

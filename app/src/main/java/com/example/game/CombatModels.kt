@@ -5,6 +5,7 @@ import androidx.compose.runtime.Immutable
 enum class ScreenRoute {
     TITLE,
     ARMORY,
+    MULTIPLAYER,
     ARENA,
 }
 
@@ -389,11 +390,12 @@ class Fighter(
     facingDir: Float,
     val enemyProfile: EnemyProfile? = null,
     val customArmorLoadout: ArmorLoadout? = null,
+    val customDisplayName: String? = null,
 ) {
     val armorLoadout: ArmorLoadout = customArmorLoadout
         ?: enemyProfile?.armorLoadout
         ?: ArmorLoadout.fromTier(tier)
-    val displayName: String get() = enemyProfile?.name ?: tier.opponentName
+    val displayName: String get() = customDisplayName ?: enemyProfile?.name ?: tier.opponentName
     val rankTitle: String get() = enemyProfile?.rankTitle ?: tier.title
     val tunicColorHex: Long get() = enemyProfile?.tunicColorHex ?: armorLoadout.chestplate.tunicColorHex
     val metalTintHex: Long get() = enemyProfile?.metalTintHex ?: armorLoadout.chestplate.metalTintHex
@@ -624,6 +626,10 @@ data class CombatHudState(
     val playerGuard: Boolean = false,
     val playerWeaponName: String = WeaponType.LONGSWORD.displayName,
     val playerTierTitle: String = ArmorTier.COMMONER.title,
+    val playerName: String = "YOU",
+    val isMultiplayer: Boolean = false,
+    val isLocalHost: Boolean = true,
+    val multiplayerRound: Int = 1,
     val enemyHp: Float = 1f,
     val enemyStamina: Float = 1f,
     val enemyBalance: Float = 1f,
@@ -632,6 +638,12 @@ data class CombatHudState(
     val enemyTierTitle: String = ArmorTier.PEASANT.title,
     val enemyWeaponName: String = WeaponType.BILLHOOK.displayName,
     val enemyGrip: GripMode = GripMode.STANDARD,
+    val enemyFallen: Boolean = false,
+    val enemyDead: Boolean = false,
+    val enemyStandUpProgress: Float = 0f,
+    val enemyCanHalfSword: Boolean = true,
+    val enemyGuard: Boolean = false,
+    val enemyKickReady: Boolean = true,
     val boutOutcome: BoutOutcome = BoutOutcome.NONE,
     val boutDurationSec: Float = 0f,
     val landedHits: Int = 0,
@@ -649,7 +661,27 @@ data class CombatHudState(
     val lastHitTime: Float = 0f,
     val goldReward: Int = 0,
     val cheatsActive: Boolean = false,
-)
+) {
+    val localFallen: Boolean get() = if (isLocalHost) playerFallen else enemyFallen
+    val localDead: Boolean get() = if (isLocalHost) playerDead else enemyDead
+    val localStandUpProgress: Float get() = if (isLocalHost) playerStandUpProgress else enemyStandUpProgress
+    val localGrip: GripMode get() = if (isLocalHost) playerGrip else enemyGrip
+    val localCanHalfSword: Boolean get() = if (isLocalHost) playerCanHalfSword else enemyCanHalfSword
+    val localGuard: Boolean get() = if (isLocalHost) playerGuard else enemyGuard
+    val localKickReady: Boolean get() = if (isLocalHost) kickReady else enemyKickReady
+}
+
+@Immutable
+enum class QualityLevel(
+    val label: String,
+    val shortLabel: String,
+) {
+    NONE("None", "None"),
+    LOW("Low", "Low"),
+    MEDIUM("Medium", "Med"),
+    HIGH("High", "High"),
+    ULTRA_HIGH("Ultra High", "Ultra"),
+}
 
 @Immutable
 data class ProgressState(
@@ -668,6 +700,9 @@ data class ProgressState(
     val selectedLeggings: LeggingsPiece = LeggingsPiece.WOOL_HOSE,
     val selectedFootings: FootingsPiece = FootingsPiece.WRAPPED_BOOTS,
     val muted: Boolean = false,
+    val goreQuality: QualityLevel = QualityLevel.HIGH,
+    val effectsQuality: QualityLevel = QualityLevel.HIGH,
+    val detailsQuality: QualityLevel = QualityLevel.HIGH,
 ) {
     fun isWeaponOwned(weapon: WeaponType): Boolean =
         weapon == WeaponType.LONGSWORD || ownedWeapons.contains(weapon.name)

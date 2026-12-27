@@ -709,6 +709,16 @@ data class ProgressState(
     val effectsQuality: QualityLevel = QualityLevel.HIGH,
     val detailsQuality: QualityLevel = QualityLevel.HIGH,
     val uiScale: Float = 0.75f,
+    val masterVolume: Float = 1.0f,
+    val vocalsEnabled: Boolean = true,
+    val hapticsEnabled: Boolean = true,
+    val screenShake: Float = 1.0f,
+    val hitStopEnabled: Boolean = true,
+    val bladeSensitivity: Float = 1.0f,
+    val leftHandedControls: Boolean = false,
+    val showControlHints: Boolean = true,
+    val showCombatCallouts: Boolean = true,
+    val performanceEnhancer: Boolean = false,
 ) {
     fun isWeaponOwned(weapon: WeaponType): Boolean =
         weapon == WeaponType.LONGSWORD || ownedWeapons.contains(weapon.name)

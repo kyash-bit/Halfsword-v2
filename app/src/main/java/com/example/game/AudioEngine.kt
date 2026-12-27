@@ -33,6 +33,8 @@ class AudioEngine(private val cacheDir: File? = null) {
     @Volatile private var soundPool: SoundPool? = null
     @Volatile private var released = false
     @Volatile var muted: Boolean = false
+    @Volatile var masterVolume: Float = 1.0f
+    @Volatile var vocalsEnabled: Boolean = true
 
     init {
         if (cacheDir != null) {
@@ -274,6 +276,18 @@ class AudioEngine(private val cacheDir: File? = null) {
 
     fun play(sound: CombatSound) {
         if (muted || released) return
+        val volScale = masterVolume.coerceIn(0f, 1.0f)
+        if (volScale <= 0.001f) return
+        if (!vocalsEnabled && (
+                sound == CombatSound.PainGroanLight ||
+                    sound == CombatSound.PainGroanHeavy ||
+                    sound == CombatSound.PainGroanHelm ||
+                    sound == CombatSound.DeathRattle ||
+                    sound == CombatSound.EffortGrunt
+                )
+        ) {
+            return
+        }
         val pool = soundPool ?: return
         val variants = soundVariants[sound] ?: return
         if (variants.isEmpty()) return
@@ -305,8 +319,9 @@ class AudioEngine(private val cacheDir: File? = null) {
             CombatSound.FleshGurgle -> 0.88f
             else -> 0.78f
         }
+        val finalVol = (vol * volScale).coerceIn(0f, 1f)
         runCatching {
-            pool.play(soundId, vol, vol, 1, 0, pitchJitter.coerceIn(0.5f, 2.0f))
+            pool.play(soundId, finalVol, finalVol, 1, 0, pitchJitter.coerceIn(0.5f, 2.0f))
         }
     }
 

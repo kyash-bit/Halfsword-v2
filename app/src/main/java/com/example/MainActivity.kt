@@ -156,11 +156,7 @@ class MainActivity : ComponentActivity() {
                                     onLockCheats = { vm.lockCheats() },
                                     onActivateCheat = { vm.activateCheat(it) },
                                     onClearAllCheats = { vm.clearAllCheats() },
-                                    onSetGoreQuality = { vm.setGoreQuality(it) },
-                                    onSetEffectsQuality = { vm.setEffectsQuality(it) },
-                                    onSetDetailsQuality = { vm.setDetailsQuality(it) },
-                                    onApplyQualityPreset = { vm.applyQualityPreset(it) },
-                                    onSetUiScale = { vm.setUiScale(it) },
+                                    settingsActions = vm.settingsActions,
                                 )
                                 ScreenRoute.LOCAL -> LocalModeScreen(
                                     savedSetup = savedLocalSetup,

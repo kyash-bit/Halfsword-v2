@@ -104,10 +104,16 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             progressStore.progressFlow.collect { state ->
                 _progress.value = state
                 audioEngine.muted = state.muted
+                audioEngine.masterVolume = state.masterVolume
+                audioEngine.vocalsEnabled = state.vocalsEnabled
+                physics.screenShakeScale = state.screenShake
+                physics.hitStopEnabled = state.hitStopEnabled
+                physics.showCombatCallouts = state.showCombatCallouts
                 physics.applyQualitySettings(
                     gore = state.goreQuality,
                     effects = state.effectsQuality,
                     details = state.detailsQuality,
+                    enhancer = state.performanceEnhancer,
                 )
             }
         }
@@ -699,10 +705,136 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { progressStore.setAllQualityLevels(level, level, level) }
     }
 
+    fun setPerformanceEnhancer(enabled: Boolean) {
+        _progress.update { it.copy(performanceEnhancer = enabled) }
+        physics.applyQualitySettings(
+            gore = _progress.value.goreQuality,
+            effects = _progress.value.effectsQuality,
+            details = _progress.value.detailsQuality,
+            enhancer = enabled,
+        )
+        viewModelScope.launch { progressStore.setPerformanceEnhancer(enabled) }
+    }
+
     fun setUiScale(scale: Float) {
         val snapped = (kotlin.math.round(scale * 20f) / 20f).coerceIn(0.25f, 2.0f)
         _progress.update { it.copy(uiScale = snapped) }
         viewModelScope.launch { progressStore.setUiScale(snapped) }
+    }
+
+    fun setMasterVolume(volume: Float) {
+        val snapped = (kotlin.math.round(volume * 20f) / 20f).coerceIn(0f, 1f)
+        audioEngine.masterVolume = snapped
+        _progress.update { it.copy(masterVolume = snapped) }
+        viewModelScope.launch { progressStore.setMasterVolume(snapped) }
+    }
+
+    fun setVocalsEnabled(enabled: Boolean) {
+        audioEngine.vocalsEnabled = enabled
+        _progress.update { it.copy(vocalsEnabled = enabled) }
+        viewModelScope.launch { progressStore.setVocalsEnabled(enabled) }
+    }
+
+    fun setHapticsEnabled(enabled: Boolean) {
+        _progress.update { it.copy(hapticsEnabled = enabled) }
+        viewModelScope.launch { progressStore.setHapticsEnabled(enabled) }
+    }
+
+    fun setScreenShake(shake: Float) {
+        val snapped = (kotlin.math.round(shake * 20f) / 20f).coerceIn(0f, 1.5f)
+        physics.screenShakeScale = snapped
+        _progress.update { it.copy(screenShake = snapped) }
+        viewModelScope.launch { progressStore.setScreenShake(snapped) }
+    }
+
+    fun setHitStopEnabled(enabled: Boolean) {
+        physics.hitStopEnabled = enabled
+        _progress.update { it.copy(hitStopEnabled = enabled) }
+        viewModelScope.launch { progressStore.setHitStopEnabled(enabled) }
+    }
+
+    fun setBladeSensitivity(sensitivity: Float) {
+        val snapped = (kotlin.math.round(sensitivity * 20f) / 20f).coerceIn(0.5f, 2.0f)
+        _progress.update { it.copy(bladeSensitivity = snapped) }
+        viewModelScope.launch { progressStore.setBladeSensitivity(snapped) }
+    }
+
+    fun setLeftHandedControls(enabled: Boolean) {
+        _progress.update { it.copy(leftHandedControls = enabled) }
+        viewModelScope.launch { progressStore.setLeftHandedControls(enabled) }
+    }
+
+    fun setShowControlHints(enabled: Boolean) {
+        _progress.update { it.copy(showControlHints = enabled) }
+        viewModelScope.launch { progressStore.setShowControlHints(enabled) }
+    }
+
+    fun setShowCombatCallouts(enabled: Boolean) {
+        physics.showCombatCallouts = enabled
+        _progress.update { it.copy(showCombatCallouts = enabled) }
+        viewModelScope.launch { progressStore.setShowCombatCallouts(enabled) }
+    }
+
+    fun testClashSound() {
+        audioEngine.play(CombatSound.SteelClashHigh)
+    }
+
+    fun resetAllSettings() {
+        audioEngine.muted = false
+        audioEngine.masterVolume = 1.0f
+        audioEngine.vocalsEnabled = true
+        physics.screenShakeScale = 1.0f
+        physics.hitStopEnabled = true
+        physics.showCombatCallouts = true
+        physics.applyQualitySettings(
+            gore = QualityLevel.HIGH,
+            effects = QualityLevel.HIGH,
+            details = QualityLevel.HIGH,
+            enhancer = false,
+        )
+        _progress.update {
+            it.copy(
+                muted = false,
+                goreQuality = QualityLevel.HIGH,
+                effectsQuality = QualityLevel.HIGH,
+                detailsQuality = QualityLevel.HIGH,
+                uiScale = 0.75f,
+                masterVolume = 1.0f,
+                vocalsEnabled = true,
+                hapticsEnabled = true,
+                screenShake = 1.0f,
+                hitStopEnabled = true,
+                bladeSensitivity = 1.0f,
+                leftHandedControls = false,
+                showControlHints = true,
+                showCombatCallouts = true,
+                performanceEnhancer = false,
+            )
+        }
+        viewModelScope.launch { progressStore.resetSettingsToDefaults() }
+    }
+
+    val settingsActions: com.example.ui.SettingsActions by lazy {
+        com.example.ui.SettingsActions(
+            onSetGoreQuality = ::setGoreQuality,
+            onSetEffectsQuality = ::setEffectsQuality,
+            onSetDetailsQuality = ::setDetailsQuality,
+            onApplyPreset = ::applyQualityPreset,
+            onSetPerformanceEnhancer = ::setPerformanceEnhancer,
+            onSetUiScale = ::setUiScale,
+            onToggleMute = ::toggleMute,
+            onSetMasterVolume = ::setMasterVolume,
+            onSetVocalsEnabled = ::setVocalsEnabled,
+            onSetHapticsEnabled = ::setHapticsEnabled,
+            onSetScreenShake = ::setScreenShake,
+            onSetHitStopEnabled = ::setHitStopEnabled,
+            onSetBladeSensitivity = ::setBladeSensitivity,
+            onSetLeftHandedControls = ::setLeftHandedControls,
+            onSetShowControlHints = ::setShowControlHints,
+            onSetShowCombatCallouts = ::setShowCombatCallouts,
+            onTestSound = ::testClashSound,
+            onResetDefaults = ::resetAllSettings,
+        )
     }
 
     fun togglePause() {
@@ -803,7 +935,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     fun onBladeDragDelta(dxPx: Float, dyPx: Float, densityScale: Float) {
         // Scale gently by sqrt(density) so swings cover the same comfortable thumb distance on all phones
         val dpiNorm = sqrt(max(1.0f, densityScale))
-        val posScale = (0.0062f / dpiNorm).coerceIn(0.0022f, 0.0068f)
+        val sens = _progress.value.bladeSensitivity.coerceIn(0.5f, 2.0f)
+        val posScale = ((0.0062f / dpiNorm) * sens).coerceIn(0.0014f, 0.014f)
         val facing = localFighter().facing
 
         val forwardDelta = dxPx * posScale * facing
@@ -915,7 +1048,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun onLocalP2BladeDragDelta(dxPx: Float, dyPx: Float, densityScale: Float) {
         val dpiNorm = sqrt(max(1.0f, densityScale))
-        val posScale = (0.0062f / dpiNorm).coerceIn(0.0022f, 0.0068f)
+        val sens = _progress.value.bladeSensitivity.coerceIn(0.5f, 2.0f)
+        val posScale = ((0.0062f / dpiNorm) * sens).coerceIn(0.0014f, 0.014f)
         val facing = physics.enemy.facing
 
         val forwardDelta = dxPx * posScale * facing

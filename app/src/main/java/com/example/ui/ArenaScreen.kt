@@ -158,8 +158,10 @@ fun ArenaScreen(
     // Trigger Android haptic impulse on steel clashes, kicks, and heavy hits
     LaunchedEffect(hapticEvent) {
         if (hapticEvent > 0.05f) {
-            val type = if (hapticEvent >= 0.55f) HapticFeedbackType.LongPress else HapticFeedbackType.TextHandleMove
-            haptics.performHapticFeedback(type)
+            if (viewModel.progress.value.hapticsEnabled) {
+                val type = if (hapticEvent >= 0.55f) HapticFeedbackType.LongPress else HapticFeedbackType.TextHandleMove
+                haptics.performHapticFeedback(type)
+            }
             viewModel.clearHapticEvent()
         }
     }
@@ -376,9 +378,8 @@ private fun ArenaBottomControls(
         ),
     )
 
+    val progress by viewModel.progress.collectAsStateWithLifecycle()
     val onMoveChange = remember(viewModel) { { dx: Float -> viewModel.setMoveInput(dx) } }
-    val onSlash = remember(viewModel) { { viewModel.onBladeQuickSlash() } }
-    val onThrust = remember(viewModel) { { viewModel.onBladeQuickThrust() } }
     val onToggleHalfSword = remember(viewModel) { { viewModel.toggleHalfSword() } }
     val onKick = remember(viewModel) { { viewModel.triggerKick() } }
     val onGuardChange = remember(viewModel) { { held: Boolean -> viewModel.setGuardHold(held) } }
@@ -399,37 +400,12 @@ private fun ArenaBottomControls(
             .fillMaxWidth()
             .windowInsetsPadding(WindowInsets.safeDrawing),
     ) {
-        Row(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Bottom,
-        ) {
-            FootworkSlider(onMoveChange = onMoveChange)
-
+        val leftHanded = progress.leftHandedControls
+        val actionsColumn: @Composable () -> Unit = {
             Column(
-                horizontalAlignment = Alignment.End,
+                horizontalAlignment = if (leftHanded) Alignment.Start else Alignment.End,
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    CombatActionButton(
-                        label = "SLASH",
-                        enabled = true,
-                        accent = ForgedGold,
-                        onClick = onSlash,
-                        tag = "slash_button",
-                    )
-                    CombatActionButton(
-                        label = "THRUST",
-                        enabled = true,
-                        accent = ArterialCrimson,
-                        onClick = onThrust,
-                        tag = "thrust_button",
-                    )
-                }
-
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     CombatToggleChip(
                         label = if (ui.playerGrip == GripMode.HALF_SWORD) {
@@ -467,7 +443,24 @@ private fun ArenaBottomControls(
             }
         }
 
-        if (ui.showDragHint) {
+        Row(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            if (leftHanded) {
+                actionsColumn()
+                FootworkSlider(onMoveChange = onMoveChange)
+            } else {
+                FootworkSlider(onMoveChange = onMoveChange)
+                actionsColumn()
+            }
+        }
+
+        if (ui.showDragHint && progress.showControlHints) {
             Surface(
                 color = IronCharcoal.copy(alpha = 0.62f),
                 shape = RoundedCornerShape(4.dp),
@@ -477,7 +470,7 @@ private fun ArenaBottomControls(
                     .padding(bottom = 20.dp),
             ) {
                 Text(
-                    text = "DRAG TO SWING  •  TAP SLASH / THRUST",
+                    text = "DRAG TO SWING  •  DOUBLE-TAP TO THRUST",
                     style = MaterialTheme.typography.labelSmall,
                     color = ParchmentMuted,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp),
@@ -642,12 +635,7 @@ private fun ArenaOverlays(
         val progress by viewModel.progress.collectAsStateWithLifecycle()
         SettingsDialog(
             progress = progress,
-            onSetGoreQuality = { viewModel.setGoreQuality(it) },
-            onSetEffectsQuality = { viewModel.setEffectsQuality(it) },
-            onSetDetailsQuality = { viewModel.setDetailsQuality(it) },
-            onApplyPreset = { viewModel.applyQualityPreset(it) },
-            onSetUiScale = { viewModel.setUiScale(it) },
-            onToggleMute = { viewModel.toggleMute() },
+            actions = viewModel.settingsActions,
             onDismiss = { onShowSettingsDialog(false) },
         )
     }
@@ -1405,8 +1393,6 @@ private fun LocalPvpBottomControls(
                     guardActive = ui.playerGuard,
                     mirrorRight = false,
                     onMoveChange = { viewModel.setMoveInput(it) },
-                    onSlash = { viewModel.onBladeQuickSlash() },
-                    onThrust = { viewModel.onBladeQuickThrust() },
                     onKick = { viewModel.triggerKick() },
                     onToggleHalfSword = { viewModel.toggleHalfSword() },
                     onGuardChange = { viewModel.setGuardHold(it) },
@@ -1432,8 +1418,6 @@ private fun LocalPvpBottomControls(
                     guardActive = ui.enemyGuard,
                     mirrorRight = true,
                     onMoveChange = { viewModel.setLocalP2MoveInput(it) },
-                    onSlash = { viewModel.onLocalP2BladeQuickSlash() },
-                    onThrust = { viewModel.onLocalP2BladeQuickThrust() },
                     onKick = { viewModel.triggerLocalP2Kick() },
                     onToggleHalfSword = { viewModel.toggleLocalP2HalfSword() },
                     onGuardChange = { viewModel.setLocalP2GuardHold(it) },
@@ -1453,8 +1437,6 @@ private fun LocalFighterDock(
     guardActive: Boolean,
     mirrorRight: Boolean,
     onMoveChange: (Float) -> Unit,
-    onSlash: () -> Unit,
-    onThrust: () -> Unit,
     onKick: () -> Unit,
     onToggleHalfSword: () -> Unit,
     onGuardChange: (Boolean) -> Unit,
@@ -1488,20 +1470,6 @@ private fun LocalFighterDock(
                 )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                CombatActionButton(
-                    label = "SLASH",
-                    enabled = true,
-                    accent = accent,
-                    onClick = onSlash,
-                    tag = "${prefix}_slash_button",
-                )
-                CombatActionButton(
-                    label = "THRUST",
-                    enabled = true,
-                    accent = ArterialCrimson,
-                    onClick = onThrust,
-                    tag = "${prefix}_thrust_button",
-                )
                 LocalStepButton(
                     isLeft = true,
                     accent = accent,

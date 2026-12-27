@@ -34,6 +34,16 @@ class ProgressStore(private val context: Context) {
         val EFFECTS_QUALITY = stringPreferencesKey("effects_quality")
         val DETAILS_QUALITY = stringPreferencesKey("details_quality")
         val UI_SCALE = floatPreferencesKey("ui_scale")
+        val MASTER_VOLUME = floatPreferencesKey("master_volume")
+        val VOCALS_ENABLED = booleanPreferencesKey("vocals_enabled")
+        val HAPTICS_ENABLED = booleanPreferencesKey("haptics_enabled")
+        val SCREEN_SHAKE = floatPreferencesKey("screen_shake")
+        val HIT_STOP_ENABLED = booleanPreferencesKey("hit_stop_enabled")
+        val BLADE_SENSITIVITY = floatPreferencesKey("blade_sensitivity")
+        val LEFT_HANDED_CONTROLS = booleanPreferencesKey("left_handed_controls")
+        val SHOW_CONTROL_HINTS = booleanPreferencesKey("show_control_hints")
+        val SHOW_COMBAT_CALLOUTS = booleanPreferencesKey("show_combat_callouts")
+        val PERFORMANCE_ENHANCER = booleanPreferencesKey("performance_enhancer")
         val LOCAL_TWO_PLAYER = booleanPreferencesKey("local_two_player")
         val LOCAL_P1_NAME = stringPreferencesKey("local_p1_name")
         val LOCAL_P2_NAME = stringPreferencesKey("local_p2_name")
@@ -116,6 +126,16 @@ class ProgressStore(private val context: Context) {
             effectsQuality = QualityLevel.entries.find { it.name == prefs[Keys.EFFECTS_QUALITY] } ?: QualityLevel.HIGH,
             detailsQuality = QualityLevel.entries.find { it.name == prefs[Keys.DETAILS_QUALITY] } ?: QualityLevel.HIGH,
             uiScale = (prefs[Keys.UI_SCALE] ?: 0.75f).coerceIn(0.25f, 2.0f),
+            masterVolume = (prefs[Keys.MASTER_VOLUME] ?: 1.0f).coerceIn(0f, 1.0f),
+            vocalsEnabled = prefs[Keys.VOCALS_ENABLED] ?: true,
+            hapticsEnabled = prefs[Keys.HAPTICS_ENABLED] ?: true,
+            screenShake = (prefs[Keys.SCREEN_SHAKE] ?: 1.0f).coerceIn(0f, 1.5f),
+            hitStopEnabled = prefs[Keys.HIT_STOP_ENABLED] ?: true,
+            bladeSensitivity = (prefs[Keys.BLADE_SENSITIVITY] ?: 1.0f).coerceIn(0.5f, 2.0f),
+            leftHandedControls = prefs[Keys.LEFT_HANDED_CONTROLS] ?: false,
+            showControlHints = prefs[Keys.SHOW_CONTROL_HINTS] ?: true,
+            showCombatCallouts = prefs[Keys.SHOW_COMBAT_CALLOUTS] ?: true,
+            performanceEnhancer = prefs[Keys.PERFORMANCE_ENHANCER] ?: false,
         )
     }
 
@@ -292,6 +312,66 @@ class ProgressStore(private val context: Context) {
 
     suspend fun setUiScale(scale: Float) {
         context.ironboundDataStore.edit { it[Keys.UI_SCALE] = scale.coerceIn(0.25f, 2.0f) }
+    }
+
+    suspend fun setMasterVolume(volume: Float) {
+        context.ironboundDataStore.edit { it[Keys.MASTER_VOLUME] = volume.coerceIn(0f, 1.0f) }
+    }
+
+    suspend fun setVocalsEnabled(enabled: Boolean) {
+        context.ironboundDataStore.edit { it[Keys.VOCALS_ENABLED] = enabled }
+    }
+
+    suspend fun setHapticsEnabled(enabled: Boolean) {
+        context.ironboundDataStore.edit { it[Keys.HAPTICS_ENABLED] = enabled }
+    }
+
+    suspend fun setScreenShake(shake: Float) {
+        context.ironboundDataStore.edit { it[Keys.SCREEN_SHAKE] = shake.coerceIn(0f, 1.5f) }
+    }
+
+    suspend fun setHitStopEnabled(enabled: Boolean) {
+        context.ironboundDataStore.edit { it[Keys.HIT_STOP_ENABLED] = enabled }
+    }
+
+    suspend fun setBladeSensitivity(sensitivity: Float) {
+        context.ironboundDataStore.edit { it[Keys.BLADE_SENSITIVITY] = sensitivity.coerceIn(0.5f, 2.0f) }
+    }
+
+    suspend fun setLeftHandedControls(enabled: Boolean) {
+        context.ironboundDataStore.edit { it[Keys.LEFT_HANDED_CONTROLS] = enabled }
+    }
+
+    suspend fun setShowControlHints(enabled: Boolean) {
+        context.ironboundDataStore.edit { it[Keys.SHOW_CONTROL_HINTS] = enabled }
+    }
+
+    suspend fun setShowCombatCallouts(enabled: Boolean) {
+        context.ironboundDataStore.edit { it[Keys.SHOW_COMBAT_CALLOUTS] = enabled }
+    }
+
+    suspend fun setPerformanceEnhancer(enabled: Boolean) {
+        context.ironboundDataStore.edit { it[Keys.PERFORMANCE_ENHANCER] = enabled }
+    }
+
+    suspend fun resetSettingsToDefaults() {
+        context.ironboundDataStore.edit {
+            it[Keys.MUTED] = false
+            it[Keys.GORE_QUALITY] = QualityLevel.HIGH.name
+            it[Keys.EFFECTS_QUALITY] = QualityLevel.HIGH.name
+            it[Keys.DETAILS_QUALITY] = QualityLevel.HIGH.name
+            it[Keys.UI_SCALE] = 0.75f
+            it[Keys.MASTER_VOLUME] = 1.0f
+            it[Keys.VOCALS_ENABLED] = true
+            it[Keys.HAPTICS_ENABLED] = true
+            it[Keys.SCREEN_SHAKE] = 1.0f
+            it[Keys.HIT_STOP_ENABLED] = true
+            it[Keys.BLADE_SENSITIVITY] = 1.0f
+            it[Keys.LEFT_HANDED_CONTROLS] = false
+            it[Keys.SHOW_CONTROL_HINTS] = true
+            it[Keys.SHOW_COMBAT_CALLOUTS] = true
+            it[Keys.PERFORMANCE_ENHANCER] = false
+        }
     }
 
     suspend fun saveLocalSetup(setup: GameViewModel.LocalBoutSetup) {

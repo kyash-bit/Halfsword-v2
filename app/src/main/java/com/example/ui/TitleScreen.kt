@@ -99,11 +99,7 @@ fun TitleScreen(
     onLockCheats: () -> Unit,
     onActivateCheat: (CheatEntry) -> String?,
     onClearAllCheats: () -> Unit,
-    onSetGoreQuality: (QualityLevel) -> Unit,
-    onSetEffectsQuality: (QualityLevel) -> Unit,
-    onSetDetailsQuality: (QualityLevel) -> Unit,
-    onApplyQualityPreset: (QualityLevel) -> Unit,
-    onSetUiScale: (Float) -> Unit,
+    settingsActions: SettingsActions,
 ) {
     var revealed by remember { mutableStateOf(false) }
     var showCheatsDialog by remember { mutableStateOf(false) }
@@ -567,12 +563,7 @@ fun TitleScreen(
         if (showSettingsDialog) {
             SettingsDialog(
                 progress = progress,
-                onSetGoreQuality = onSetGoreQuality,
-                onSetEffectsQuality = onSetEffectsQuality,
-                onSetDetailsQuality = onSetDetailsQuality,
-                onApplyPreset = onApplyQualityPreset,
-                onSetUiScale = onSetUiScale,
-                onToggleMute = onToggleMute,
+                actions = settingsActions,
                 onDismiss = { showSettingsDialog = false },
             )
         }

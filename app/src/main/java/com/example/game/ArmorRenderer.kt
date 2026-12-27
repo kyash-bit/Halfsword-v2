@@ -1144,6 +1144,9 @@ internal object ArmorRenderer {
                     drawLine(inkColor, Offset(head.x - facing * r * 0.40f, head.y + r * 0.54f), Offset(head.x + facing * r * 1.00f, head.y + r * 0.54f), strokeWidth = 1.8f)
                     drawPath(tmpPath, inkColor, style = inkStroke)
                     drawRivet(Offset(head.x - facing * r * 0.20f, head.y + r * 0.36f), r * 0.07f, accent)
+                } else {
+                    // Open-faced sallet needs the underlying head/face so the helmet rests on the soldier
+                    drawFace(offsetY = r * 0.10f)
                 }
                 // Swept sallet skull with 3-lame lobster tail & medial comb ridge
                 tmpPath.reset()
@@ -1162,6 +1165,8 @@ internal object ArmorRenderer {
                 drawLine(inkColor, Offset(head.x + facing * r * 0.18f, head.y - r * 0.06f), Offset(head.x + facing * r * 1.16f, head.y - r * 0.02f), strokeWidth = 0.044f * ppu, cap = StrokeCap.Square)
                 if (helmet.visual == HelmetVisual.GOTHIC_SALLET) {
                     drawLine(accent, Offset(head.x - facing * r * 1.54f, head.y + r * 0.34f), Offset(head.x + facing * r * 0.52f, head.y + r * 0.34f), strokeWidth = 0.022f * ppu)
+                } else {
+                    drawLine(accent, Offset(head.x - facing * r * 1.10f, head.y - r * 0.24f), Offset(head.x + facing * r * 1.00f, head.y - r * 0.24f), strokeWidth = 0.022f * ppu)
                 }
             }
             HelmetVisual.EXECUTIONER_MASK -> {

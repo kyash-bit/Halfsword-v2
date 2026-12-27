@@ -227,6 +227,10 @@ class ArenaRenderer {
         val goreQ = engine.goreQuality
         val fxQ = engine.effectsQuality
         val detQ = engine.detailsQuality
+        val perfBoost = engine.performanceEnhancer
+        val lightGore = perfBoost || goreQ <= QualityLevel.LOW
+        val lightFx = perfBoost || fxQ <= QualityLevel.LOW
+        val renderDetQ = if (perfBoost && detQ > QualityLevel.LOW) QualityLevel.LOW else detQ
 
         with(ArenaBackdropRenderer) {
             // 1. Stormy sky, god-rays, circling ravens, mountains, treeline, citadel & pavilions
@@ -239,8 +243,8 @@ class ArenaRenderer {
                 camWorldX = camWorldX,
                 ppu = ppu,
                 frameTimeSec = frameTimeSec,
-                detailsQuality = detQ,
-                effectsQuality = fxQ,
+                detailsQuality = renderDetQ,
+                effectsQuality = if (perfBoost) QualityLevel.LOW else fxQ,
             )
 
             // 2. Royal Canopy Box + flanking 3D perspective grandstands with cheering medieval crowd
@@ -252,7 +256,7 @@ class ArenaRenderer {
                 leftCornerX = leftCornerX,
                 rightCornerX = rightCornerX,
                 frameTimeSec = frameTimeSec,
-                detailsQuality = detQ,
+                detailsQuality = renderDetQ,
             )
 
             // 3. Detailed 3D one-point perspective mud yard, stone curb, puddles, ruts & duel ring
@@ -265,7 +269,7 @@ class ArenaRenderer {
                 floorTopY = floorTopY,
                 ppu = ppu,
                 wx = ::wx,
-                detailsQuality = detQ,
+                detailsQuality = renderDetQ,
             )
 
             // 4. Detailed 3D perspective fences, weapon rack, barrels, shields, banners & burning braziers
@@ -279,18 +283,18 @@ class ArenaRenderer {
                 ppu = ppu,
                 frameTimeSec = frameTimeSec,
                 wx = ::wx,
-                detailsQuality = detQ,
-                effectsQuality = fxQ,
+                detailsQuality = renderDetQ,
+                effectsQuality = if (perfBoost) QualityLevel.LOW else fxQ,
             )
         }
 
-        // 4b. Persistent cached blood splatters on the back arena fence & across the perspective mud yard (1 blit each!)
+        // 4b. Zero-upload direct blood splatters on back fence & floor (zero per-hit GPU texture stalls!)
         if (goreQ != QualityLevel.NONE && engine.bloodDecals.isNotEmpty()) {
             with(GoreRenderer) {
-                if (goreQ >= QualityLevel.MEDIUM) {
-                    drawFenceBloodSplatters(engine.bloodDecals, engine.bloodDecalsResetGen, backFenceBaseY, ppu, ::wx)
+                if (!perfBoost && goreQ >= QualityLevel.MEDIUM) {
+                    drawFenceBloodSplatters(engine.bloodDecals, engine.bloodDecalsResetGen, backFenceBaseY, ppu, ::wx, lightMode = lightGore)
                 }
-                drawFloorBloodDecals(engine.bloodDecals, engine.bloodDecalsResetGen, floorTopY, ppu, ::wx)
+                drawFloorBloodDecals(engine.bloodDecals, engine.bloodDecalsResetGen, floorTopY, ppu, ::wx, lightMode = lightGore)
             }
         }
 
@@ -307,14 +311,14 @@ class ArenaRenderer {
         }
 
         // 5. Render fighters + rolling severed heads / popped helmets
-        ArmorRenderer.activeDetailLevel = detQ
+        ArmorRenderer.activeDetailLevel = renderDetQ
         try {
             if (engine.enemy.isFallen && !engine.player.isFallen) {
-                drawFighter(engine.enemy, ::wx, ::wy, ppu, frameTimeSec, goreQ, fxQ)
-                drawFighter(engine.player, ::wx, ::wy, ppu, frameTimeSec, goreQ, fxQ)
+                drawFighter(engine.enemy, ::wx, ::wy, ppu, frameTimeSec, goreQ, fxQ, perfBoost)
+                drawFighter(engine.player, ::wx, ::wy, ppu, frameTimeSec, goreQ, fxQ, perfBoost)
             } else {
-                drawFighter(engine.enemy, ::wx, ::wy, ppu, frameTimeSec, goreQ, fxQ)
-                drawFighter(engine.player, ::wx, ::wy, ppu, frameTimeSec, goreQ, fxQ)
+                drawFighter(engine.enemy, ::wx, ::wy, ppu, frameTimeSec, goreQ, fxQ, perfBoost)
+                drawFighter(engine.player, ::wx, ::wy, ppu, frameTimeSec, goreQ, fxQ, perfBoost)
             }
             with(GoreRenderer) {
                 drawSeveredParts(engine.severedParts, ppu, ::wx, ::wy)
@@ -333,7 +337,10 @@ class ArenaRenderer {
         val pSize = particles.size
         if (pSize > 0 && (goreQ != QualityLevel.NONE || fxQ != QualityLevel.NONE)) {
             val nc = drawContext.canvas.nativeCanvas
-            val highGore = goreQ >= QualityLevel.HIGH
+            val highGore = !perfBoost && goreQ >= QualityLevel.ULTRA_HIGH
+            val aaParticles = !perfBoost && fxQ >= QualityLevel.ULTRA_HIGH
+            softPaint.isAntiAlias = aaParticles
+            ringPaint.isAntiAlias = aaParticles
             var bloodFreshN = 0
             var bloodFadeN = 0
             var artFreshN = 0
@@ -343,9 +350,9 @@ class ArenaRenderer {
             var boneN = 0
 
             val drawBlood = goreQ != QualityLevel.NONE
-            val drawBloodDetails = goreQ >= QualityLevel.MEDIUM
+            val drawBloodDetails = !perfBoost && goreQ >= QualityLevel.MEDIUM
             val drawFx = fxQ != QualityLevel.NONE
-            val drawFxDetails = fxQ >= QualityLevel.MEDIUM
+            val drawFxDetails = !perfBoost && fxQ >= QualityLevel.MEDIUM
 
             for (i in 0 until pSize) {
                 val p = particles[i]
@@ -537,15 +544,16 @@ class ArenaRenderer {
             fillPaint.alpha = 255
         }
 
-        // 8. Drifting warm embers in the air (0 on None & Low for rock-solid FPS)
-        val emberCount = when (fxQ) {
+        // 8. Drifting warm embers in the air (0 on None, Low, or Performance Enhancer for rock-solid FPS)
+        val emberCount = if (perfBoost) 0 else when (fxQ) {
             QualityLevel.NONE, QualityLevel.LOW -> 0
-            QualityLevel.MEDIUM -> 3
-            QualityLevel.HIGH -> 6
-            QualityLevel.ULTRA_HIGH -> 10
+            QualityLevel.MEDIUM -> 2
+            QualityLevel.HIGH -> 4
+            QualityLevel.ULTRA_HIGH -> 6
         }
         if (emberCount > 0) {
             val nc = drawContext.canvas.nativeCanvas
+            softPaint.isAntiAlias = false
             softPaint.color = 0xFFFFB25A.toInt()
             for (i in 0 until emberCount) {
                 val seed = i * 1.37f
@@ -560,7 +568,7 @@ class ArenaRenderer {
 
         // 9. Floating combat callouts (fast glyph-atlas drop shadow instead of expensive vector STROKE!)
         val callouts = engine.callouts
-        if (callouts.isNotEmpty()) {
+        if (engine.showCombatCallouts && callouts.isNotEmpty()) {
             val nc = drawContext.canvas.nativeCanvas
             for (i in 0 until callouts.size) {
                 val c = callouts[i]
@@ -585,13 +593,13 @@ class ArenaRenderer {
 
         // 10. Foreground diorama depth framing (dark lower edge & corner grass silhouettes)
         with(ArenaBackdropRenderer) {
-            drawForegroundFraming(w = w, h = h, ppu = ppu, frameTimeSec = frameTimeSec, detailsQuality = detQ)
+            drawForegroundFraming(w = w, h = h, ppu = ppu, frameTimeSec = frameTimeSec, detailsQuality = renderDetQ)
         }
 
         // 11. Sliding camera-lens blood droplets on brutal hits
-        if (goreQ >= QualityLevel.MEDIUM && engine.screenBloodDrops.isNotEmpty()) {
+        if (!perfBoost && goreQ >= QualityLevel.MEDIUM && engine.screenBloodDrops.isNotEmpty()) {
             with(GoreRenderer) {
-                drawScreenBloodDrops(engine.screenBloodDrops, w, h, goreQ)
+                drawScreenBloodDrops(engine.screenBloodDrops, w, h, goreQ, lightMode = lightGore)
             }
         }
 
@@ -636,6 +644,7 @@ class ArenaRenderer {
         frameTimeSec: Float,
         goreQuality: QualityLevel,
         effectsQuality: QualityLevel,
+        lightMode: Boolean = false,
     ) {
         val loadout = f.armorLoadout
         val metal = Color(f.metalTintHex)
@@ -750,7 +759,7 @@ class ArenaRenderer {
 
             if (goreQuality != QualityLevel.NONE) {
                 with(GoreRenderer) {
-                    drawBodyWounds(f, pelvis, chest, neck, head, fElbow, fKnee, ppu, frameTimeSec, goreQuality)
+                    drawBodyWounds(f, pelvis, chest, neck, head, fElbow, fKnee, ppu, frameTimeSec, goreQuality, lightMode = lightMode || goreQuality <= QualityLevel.LOW)
                 }
             }
         }
@@ -770,9 +779,9 @@ class ArenaRenderer {
         // Crisp swing ribbon trail
         if (effectsQuality != QualityLevel.NONE && !f.isFallen && f.trail.size >= 2) {
             val trail = f.trail
-            val trailScale = if (effectsQuality == QualityLevel.ULTRA_HIGH) 1.65f else 1.35f
+            val trailScale = if (!lightMode && effectsQuality == QualityLevel.ULTRA_HIGH) 1.65f else 1.35f
             val tw = (f.weapon.bladeThickness * ppu * trailScale).coerceIn(4f, 15f)
-            if (effectsQuality == QualityLevel.LOW) {
+            if (lightMode || effectsQuality == QualityLevel.LOW) {
                 val first = trail[0]
                 val last = trail[trail.size - 1]
                 drawLine(

@@ -3,34 +3,19 @@ package com.example.game
 import android.graphics.Paint
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.BlendMode
-import androidx.compose.ui.graphics.Canvas
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.ImageBitmap
-import androidx.compose.ui.graphics.ImageBitmapConfig
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.StrokeJoin
-import androidx.compose.ui.graphics.drawscope.CanvasDrawScope
 import androidx.compose.ui.graphics.drawscope.DrawScope
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.nativeCanvas
-import androidx.compose.ui.unit.Density
-import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.IntSize
-import androidx.compose.ui.unit.LayoutDirection
-import kotlin.math.cos
 import kotlin.math.max
-import kotlin.math.roundToInt
 import kotlin.math.sin
 
 /**
- * High-performance Bloody Bastards-style gore renderer:
- * - Pre-baked GPU splatter/fence-drip atlas
- * - Persistent offscreen floor & fence blood decal caches (O(1) single-blit per frame regardless of decal count!)
- * - Incremental O(1) stamping when new decals are appended (zero full-layer redraws during normal hits)
- * - Zero-allocation nativeCanvas wound, severed-part, and lens-drop rendering with cached Paints
+ * Ultra-light gore renderer with ZERO per-hit bitmap mutation or GPU texture re-uploads:
+ * - Direct hardware-accelerated nativeCanvas decals (eliminates 10-40ms HWUI upload hitches on blood hits!)
+ * - Cached Paints with AA toggled off in low/enhancer mode for minimal GPU fill-rate cost
+ * - Zero-allocation wound, severed-part, and lens-drop rendering
  */
 object GoreRenderer {
     private val inkColor = Color(0xFF141110)
@@ -39,18 +24,29 @@ object GoreRenderer {
     private val crimsonMid = Color(0xFF9E140E)
     private val arterialBright = Color(0xFFD92118)
     private val boneIvory = Color(0xFFEBE2CA)
-    private val tmpPath = Path()
-    private val splatterStroke = Stroke(width = 2.6f, join = StrokeJoin.Round)
-    private val crushStroke = Stroke(width = 1.8f)
 
     // Pre-baked native Paints (zero per-frame Paint allocation or Compose Color conversion churn)
-    private val woundFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val woundLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val decalFillPaint = Paint().apply {
+        isAntiAlias = false
+        style = Paint.Style.FILL
+    }
+    private val decalLinePaint = Paint().apply {
+        isAntiAlias = false
+        style = Paint.Style.STROKE
+        strokeCap = Paint.Cap.ROUND
+    }
+    private val woundFillPaint = Paint().apply {
+        isAntiAlias = false
+        style = Paint.Style.FILL
+    }
+    private val woundLinePaint = Paint().apply {
+        isAntiAlias = false
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.SQUARE
     }
     private val dropPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
-    private val dropLinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val dropLinePaint = Paint().apply {
+        isAntiAlias = false
         style = Paint.Style.STROKE
         strokeCap = Paint.Cap.BUTT
     }
@@ -62,263 +58,8 @@ object GoreRenderer {
     private const val ARTERIAL_ARGB = 0xFFD92118.toInt()
     private const val SPECULAR_ARGB = 0xFFFF8F85.toInt()
 
-    private const val ATLAS_CELL = 96
-    private const val ATLAS_COLS = 4
-    private const val ATLAS_ROWS = 2
-    private var splatterAtlas: ImageBitmap? = null
-    private val bakeScope = CanvasDrawScope()
-
-    // Persistent cached world-space blood layers (turns 20-80 decal blits into 1 blit per frame!)
-    private const val FLOOR_CACHE_W = 512
-    private const val FLOOR_CACHE_H = 96
-    private const val FLOOR_MIN_X = -PhysicsEngine.ARENA_HALF_WIDTH - 0.65f
-    private const val FLOOR_MAX_X = PhysicsEngine.ARENA_HALF_WIDTH + 0.65f
-    private const val FLOOR_SPAN_X = FLOOR_MAX_X - FLOOR_MIN_X
-    private const val FLOOR_MIN_Y_OFF = -0.26f
-    private const val FLOOR_MAX_Y_OFF = 0.26f
-    private const val FLOOR_SPAN_Y_OFF = FLOOR_MAX_Y_OFF - FLOOR_MIN_Y_OFF
-
-    private const val FENCE_CACHE_W = 512
-    private const val FENCE_CACHE_H = 80
-    private const val FENCE_MIN_Y_OFF = -1.05f
-    private const val FENCE_MAX_Y_OFF = 0.16f
-    private const val FENCE_SPAN_Y_OFF = FENCE_MAX_Y_OFF - FENCE_MIN_Y_OFF
-
-    private var floorCacheBmp: ImageBitmap? = null
-    private var fenceCacheBmp: ImageBitmap? = null
-    private var cachedFloorResetGen = -1
-    private var cachedFloorCount = 0
-    private var cachedFloorHasAny = false
-    private var cachedFenceResetGen = -1
-    private var cachedFenceCount = 0
-    private var cachedFenceHasAny = false
-
-    private val srcCellSize = IntSize(ATLAS_CELL, ATLAS_CELL)
-    private val floorSrcSize = IntSize(FLOOR_CACHE_W, FLOOR_CACHE_H)
-    private val fenceSrcSize = IntSize(FENCE_CACHE_W, FENCE_CACHE_H)
-
-    private fun ensureAtlas(): ImageBitmap {
-        splatterAtlas?.let { return it }
-        val w = ATLAS_COLS * ATLAS_CELL
-        val h = ATLAS_ROWS * ATLAS_CELL
-        val bmp = ImageBitmap(w, h, ImageBitmapConfig.Argb8888)
-        val canvas = Canvas(bmp)
-        bakeScope.draw(
-            density = Density(1f, 1f),
-            layoutDirection = LayoutDirection.Ltr,
-            canvas = canvas,
-            size = Size(w.toFloat(), h.toFloat()),
-        ) {
-            // Row 0: 4 seeded ink-outlined floor blood pools & splatters
-            for (c in 0 until ATLAS_COLS) {
-                val cx = c * ATLAS_CELL + ATLAS_CELL * 0.5f
-                val cy = ATLAS_CELL * 0.5f
-                drawInkSplatterBlob(cx, cy, ATLAS_CELL * 0.34f, ATLAS_CELL * 0.32f, seed = 101 + c * 97, alpha = 1f)
-            }
-            // Row 1: 4 fence splatters with baked plank drip runs
-            for (c in 0 until ATLAS_COLS) {
-                val cx = c * ATLAS_CELL + ATLAS_CELL * 0.5f
-                val cy = ATLAS_CELL + ATLAS_CELL * 0.34f
-                val r = ATLAS_CELL * 0.25f
-                val seed = 313 + c * 61
-                drawInkSplatterBlob(cx, cy, r, r * 0.88f, seed = seed, alpha = 1f)
-                for (k in 0..2) {
-                    val hFrac = ((seed + k * 37) % 100) / 100f
-                    val dx = (hFrac - 0.5f) * r * 1.4f
-                    val len = r * (0.95f + ((seed + k * 19) % 100) / 60f)
-                    drawLine(
-                        color = inkColor.copy(alpha = 0.72f),
-                        start = Offset(cx + dx, cy + r * 0.22f),
-                        end = Offset(cx + dx, cy + len),
-                        strokeWidth = max(3.2f, r * 0.22f),
-                        cap = StrokeCap.Round,
-                    )
-                    drawLine(
-                        color = crimsonMid.copy(alpha = 0.94f),
-                        start = Offset(cx + dx, cy + r * 0.18f),
-                        end = Offset(cx + dx, cy + len * 0.96f),
-                        strokeWidth = max(2f, r * 0.14f),
-                        cap = StrokeCap.Round,
-                    )
-                }
-            }
-        }
-        splatterAtlas = bmp
-        return bmp
-    }
-
-    private fun ensureFloorCache(): ImageBitmap {
-        floorCacheBmp?.let { return it }
-        return ImageBitmap(FLOOR_CACHE_W, FLOOR_CACHE_H, ImageBitmapConfig.Argb8888).also {
-            floorCacheBmp = it
-        }
-    }
-
-    private fun ensureFenceCache(): ImageBitmap {
-        fenceCacheBmp?.let { return it }
-        return ImageBitmap(FENCE_CACHE_W, FENCE_CACHE_H, ImageBitmapConfig.Argb8888).also {
-            fenceCacheBmp = it
-        }
-    }
-
-    fun prewarm() {
-        ensureAtlas()
-        ensureFloorCache()
-        ensureFenceCache()
-    }
-
-    private fun DrawScope.stampFloorDecal(atlas: ImageBitmap, d: BloodDecal) {
-        if (d.kind == BloodDecalKind.FENCE_SPLAT) return
-        val pxPerUnitX = FLOOR_CACHE_W / FLOOR_SPAN_X
-        val pxPerUnitY = FLOOR_CACHE_H / FLOOR_SPAN_Y_OFF
-        val cx = (d.x - FLOOR_MIN_X) * pxPerUnitX
-        val cy = (d.depthZ * 0.36f - FLOOR_MIN_Y_OFF) * pxPerUnitY
-        val rx = d.radiusX * pxPerUnitX
-        val ry = max(3f, d.radiusY * 0.82f * pxPerUnitY)
-        val a = d.alpha.coerceIn(0f, 0.96f)
-
-        when (d.kind) {
-            BloodDecalKind.POOL, BloodDecalKind.SPLATTER -> {
-                val scaleW = if (d.kind == BloodDecalKind.POOL) 2.55f else 2.15f
-                val scaleH = if (d.kind == BloodDecalKind.POOL) 2.75f else 2.25f
-                val dstW = (rx * scaleW).roundToInt().coerceAtLeast(8)
-                val dstH = (ry * scaleH).roundToInt().coerceAtLeast(4)
-                val cell = d.seed and 3
-                drawImage(
-                    image = atlas,
-                    srcOffset = IntOffset(cell * ATLAS_CELL, 0),
-                    srcSize = srcCellSize,
-                    dstOffset = IntOffset((cx - dstW * 0.5f).roundToInt(), (cy - dstH * 0.5f).roundToInt()),
-                    dstSize = IntSize(dstW, dstH),
-                    alpha = a,
-                )
-            }
-            BloodDecalKind.STREAK -> {
-                val stretch = rx * 1.65f
-                val startX = cx - d.dirX * stretch * 0.3f
-                val endX = cx + d.dirX * stretch * 0.7f
-                drawLine(
-                    color = clotDark.copy(alpha = a * 0.88f),
-                    start = Offset(startX, cy),
-                    end = Offset(endX, cy),
-                    strokeWidth = max(2.8f, ry * 0.92f),
-                    cap = StrokeCap.Round,
-                )
-                drawLine(
-                    color = crimsonMid.copy(alpha = a * 0.92f),
-                    start = Offset(startX, cy),
-                    end = Offset(endX, cy),
-                    strokeWidth = max(1.8f, ry * 0.62f),
-                    cap = StrokeCap.Round,
-                )
-            }
-            BloodDecalKind.SMEAR -> {
-                drawOval(
-                    color = venousDark.copy(alpha = a * 0.86f),
-                    topLeft = Offset(cx - rx, cy - ry * 0.48f),
-                    size = Size(rx * 2.0f, ry * 0.96f),
-                )
-            }
-            BloodDecalKind.FENCE_SPLAT -> Unit
-        }
-    }
-
-    private fun DrawScope.stampFenceDecal(atlas: ImageBitmap, d: BloodDecal) {
-        if (d.kind != BloodDecalKind.FENCE_SPLAT) return
-        val pxPerUnitX = FENCE_CACHE_W / FLOOR_SPAN_X
-        val pxPerUnitY = FENCE_CACHE_H / FENCE_SPAN_Y_OFF
-        val cx = (d.x - FLOOR_MIN_X) * pxPerUnitX
-        val cy = (-d.fenceY * 0.85f - FENCE_MIN_Y_OFF) * pxPerUnitY
-        val r = (d.radiusX * pxPerUnitX * 0.72f).coerceIn(6f, 26f)
-        val boxW = (r * 3.8f).roundToInt().coerceAtLeast(14)
-        val cell = d.seed and 3
-        drawImage(
-            image = atlas,
-            srcOffset = IntOffset(cell * ATLAS_CELL, ATLAS_CELL),
-            srcSize = srcCellSize,
-            dstOffset = IntOffset((cx - boxW * 0.5f).roundToInt(), (cy - boxW * 0.34f).roundToInt()),
-            dstSize = IntSize(boxW, boxW),
-            alpha = d.alpha.coerceIn(0f, 0.94f),
-        )
-    }
-
-    private fun updateFloorCacheIfNeeded(decals: List<BloodDecal>, resetGen: Int) {
-        val count = decals.size
-        val needsFullRebuild = resetGen != cachedFloorResetGen || count < cachedFloorCount
-        val needsAppend = !needsFullRebuild && count > cachedFloorCount
-        if (!needsFullRebuild && !needsAppend) return
-
-        val atlas = ensureAtlas()
-        val cache = ensureFloorCache()
-        val canvas = Canvas(cache)
-        val startIdx = if (needsFullRebuild) 0 else cachedFloorCount
-        var hasAny = if (needsFullRebuild) false else cachedFloorHasAny
-
-        bakeScope.draw(
-            density = Density(1f, 1f),
-            layoutDirection = LayoutDirection.Ltr,
-            canvas = canvas,
-            size = Size(FLOOR_CACHE_W.toFloat(), FLOOR_CACHE_H.toFloat()),
-        ) {
-            if (needsFullRebuild) {
-                drawRect(
-                    color = Color.Transparent,
-                    topLeft = Offset.Zero,
-                    size = Size(FLOOR_CACHE_W.toFloat(), FLOOR_CACHE_H.toFloat()),
-                    blendMode = BlendMode.Clear,
-                )
-            }
-            for (i in startIdx until count) {
-                val d = decals[i]
-                if (d.kind != BloodDecalKind.FENCE_SPLAT) {
-                    stampFloorDecal(atlas, d)
-                    hasAny = true
-                }
-            }
-        }
-        cachedFloorResetGen = resetGen
-        cachedFloorCount = count
-        cachedFloorHasAny = hasAny
-    }
-
-    private fun updateFenceCacheIfNeeded(decals: List<BloodDecal>, resetGen: Int) {
-        val count = decals.size
-        val needsFullRebuild = resetGen != cachedFenceResetGen || count < cachedFenceCount
-        val needsAppend = !needsFullRebuild && count > cachedFenceCount
-        if (!needsFullRebuild && !needsAppend) return
-
-        val atlas = ensureAtlas()
-        val cache = ensureFenceCache()
-        val canvas = Canvas(cache)
-        val startIdx = if (needsFullRebuild) 0 else cachedFenceCount
-        var hasAny = if (needsFullRebuild) false else cachedFenceHasAny
-
-        bakeScope.draw(
-            density = Density(1f, 1f),
-            layoutDirection = LayoutDirection.Ltr,
-            canvas = canvas,
-            size = Size(FENCE_CACHE_W.toFloat(), FENCE_CACHE_H.toFloat()),
-        ) {
-            if (needsFullRebuild) {
-                drawRect(
-                    color = Color.Transparent,
-                    topLeft = Offset.Zero,
-                    size = Size(FENCE_CACHE_W.toFloat(), FENCE_CACHE_H.toFloat()),
-                    blendMode = BlendMode.Clear,
-                )
-            }
-            for (i in startIdx until count) {
-                val d = decals[i]
-                if (d.kind == BloodDecalKind.FENCE_SPLAT) {
-                    stampFenceDecal(atlas, d)
-                    hasAny = true
-                }
-            }
-        }
-        cachedFenceResetGen = resetGen
-        cachedFenceCount = count
-        cachedFenceHasAny = hasAny
-    }
+    // No-op kept for startup hook compatibility (zero bitmap RAM / bake cost!)
+    fun prewarm() = Unit
 
     fun DrawScope.drawFenceBloodSplatters(
         decals: List<BloodDecal>,
@@ -326,21 +67,38 @@ object GoreRenderer {
         backFenceBaseY: Float,
         ppu: Float,
         wx: (Float) -> Float,
+        lightMode: Boolean = false,
     ) {
-        updateFenceCacheIfNeeded(decals, resetGen)
-        if (!cachedFenceHasAny) return
-        val cache = fenceCacheBmp ?: return
-        val leftX = wx(FLOOR_MIN_X)
-        val rightX = wx(FLOOR_MAX_X)
-        val topY = backFenceBaseY + FENCE_MIN_Y_OFF * ppu
-        val botY = backFenceBaseY + FENCE_MAX_Y_OFF * ppu
-        drawImage(
-            image = cache,
-            srcOffset = IntOffset.Zero,
-            srcSize = fenceSrcSize,
-            dstOffset = IntOffset(leftX.roundToInt(), topY.roundToInt()),
-            dstSize = IntSize((rightX - leftX).roundToInt().coerceAtLeast(1), (botY - topY).roundToInt().coerceAtLeast(1)),
-        )
+        if (lightMode) return
+        val count = decals.size
+        if (count == 0) return
+        val nc = drawContext.canvas.nativeCanvas
+        decalFillPaint.isAntiAlias = false
+        decalLinePaint.isAntiAlias = false
+
+        for (i in 0 until count) {
+            val d = decals[i]
+            if (d.kind != BloodDecalKind.FENCE_SPLAT) continue
+            val cx = wx(d.x)
+            val cy = backFenceBaseY - d.fenceY * 0.85f * ppu
+            val r = (d.radiusX * ppu * 0.62f).coerceIn(6f, 24f)
+            val a255 = (d.alpha.coerceIn(0f, 0.90f) * 255f).toInt()
+            if (a255 < 10) continue
+
+            decalFillPaint.color = VENOUS_ARGB
+            decalFillPaint.alpha = a255
+            nc.drawOval(cx - r * 1.1f, cy - r * 0.85f, cx + r * 1.1f, cy + r * 0.85f, decalFillPaint)
+
+            // Baked-style plank drip run without any offscreen bitmap upload
+            val dripOff = (((d.seed and 7) - 3.5f) / 7f) * r
+            val dripLen = r * (1.25f + (d.seed % 5) * 0.25f)
+            decalLinePaint.color = CRIMSON_ARGB
+            decalLinePaint.alpha = (a255 * 0.92f).toInt()
+            decalLinePaint.strokeWidth = max(2.2f, r * 0.22f)
+            nc.drawLine(cx + dripOff, cy + r * 0.15f, cx + dripOff, cy + dripLen, decalLinePaint)
+        }
+        decalFillPaint.alpha = 255
+        decalLinePaint.alpha = 255
     }
 
     fun DrawScope.drawFloorBloodDecals(
@@ -349,46 +107,61 @@ object GoreRenderer {
         floorTopY: Float,
         ppu: Float,
         wx: (Float) -> Float,
+        lightMode: Boolean = false,
     ) {
-        updateFloorCacheIfNeeded(decals, resetGen)
-        if (!cachedFloorHasAny) return
-        val cache = floorCacheBmp ?: return
-        val leftX = wx(FLOOR_MIN_X)
-        val rightX = wx(FLOOR_MAX_X)
-        val topY = floorTopY + FLOOR_MIN_Y_OFF * ppu
-        val botY = floorTopY + FLOOR_MAX_Y_OFF * ppu
-        drawImage(
-            image = cache,
-            srcOffset = IntOffset.Zero,
-            srcSize = floorSrcSize,
-            dstOffset = IntOffset(leftX.roundToInt(), topY.roundToInt()),
-            dstSize = IntSize((rightX - leftX).roundToInt().coerceAtLeast(1), (botY - topY).roundToInt().coerceAtLeast(1)),
-        )
-    }
+        val count = decals.size
+        if (count == 0) return
+        val nc = drawContext.canvas.nativeCanvas
+        decalFillPaint.isAntiAlias = false
+        decalLinePaint.isAntiAlias = false
 
-    private fun DrawScope.drawInkSplatterBlob(cx: Float, cy: Float, rx: Float, ry: Float, seed: Int, alpha: Float) {
-        val points = 12
-        tmpPath.reset()
-        for (i in 0 until points) {
-            val ang = (i.toFloat() / points) * (Math.PI.toFloat() * 2f)
-            val wobble = 0.72f + (((seed * (i + 3) + i * 71) and 0xFF) / 255f) * 0.52f
-            val px = cx + cos(ang) * rx * wobble
-            val py = cy + sin(ang) * ry * wobble
-            if (i == 0) tmpPath.moveTo(px, py) else tmpPath.lineTo(px, py)
+        for (i in 0 until count) {
+            val d = decals[i]
+            if (d.kind == BloodDecalKind.FENCE_SPLAT) continue
+            val cx = wx(d.x)
+            val cy = floorTopY + d.depthZ * 0.36f * ppu
+            val rx = (d.radiusX * ppu).coerceAtLeast(6f)
+            val ry = max(3f, d.radiusY * 0.82f * ppu)
+            val a255 = (d.alpha.coerceIn(0f, 0.92f) * 255f).toInt()
+            if (a255 < 10) continue
+
+            when (d.kind) {
+                BloodDecalKind.POOL, BloodDecalKind.SPLATTER -> {
+                    val scale = if (d.kind == BloodDecalKind.POOL) 1.05f else 0.88f
+                    val ox = rx * scale
+                    val oy = ry * scale
+                    if (lightMode) {
+                        decalFillPaint.color = VENOUS_ARGB
+                        decalFillPaint.alpha = a255
+                        nc.drawOval(cx - ox, cy - oy, cx + ox, cy + oy, decalFillPaint)
+                    } else {
+                        decalFillPaint.color = CLOT_ARGB
+                        decalFillPaint.alpha = a255
+                        nc.drawOval(cx - ox, cy - oy, cx + ox, cy + oy, decalFillPaint)
+                        decalFillPaint.color = CRIMSON_ARGB
+                        decalFillPaint.alpha = (a255 * 0.90f).toInt()
+                        nc.drawOval(cx - ox * 0.76f, cy - oy * 0.68f, cx + ox * 0.76f, cy + oy * 0.68f, decalFillPaint)
+                    }
+                }
+                BloodDecalKind.STREAK -> {
+                    val stretch = rx * 1.45f
+                    val startX = cx - d.dirX * stretch * 0.3f
+                    val endX = cx + d.dirX * stretch * 0.7f
+                    decalLinePaint.color = if (lightMode) VENOUS_ARGB else CRIMSON_ARGB
+                    decalLinePaint.alpha = (a255 * 0.88f).toInt()
+                    decalLinePaint.strokeWidth = max(2.2f, ry * 0.72f)
+                    nc.drawLine(startX, cy, endX, cy, decalLinePaint)
+                }
+                BloodDecalKind.SMEAR -> {
+                    decalFillPaint.color = VENOUS_ARGB
+                    decalFillPaint.alpha = (a255 * 0.84f).toInt()
+                    nc.drawOval(cx - rx, cy - ry * 0.48f, cx + rx, cy + ry * 0.48f, decalFillPaint)
+                }
+                BloodDecalKind.FENCE_SPLAT -> Unit
+            }
         }
-        tmpPath.close()
-        drawPath(tmpPath, clotDark.copy(alpha = (alpha * 0.95f).coerceAtMost(0.98f)))
-        drawPath(tmpPath, inkColor.copy(alpha = (alpha * 0.72f).coerceAtMost(0.85f)), style = splatterStroke)
-        drawOval(
-            color = crimsonMid.copy(alpha = (alpha * 0.92f).coerceAtMost(0.96f)),
-            topLeft = Offset(cx - rx * 0.78f, cy - ry * 0.68f),
-            size = Size(rx * 1.56f, ry * 1.36f),
-        )
-        drawOval(
-            color = arterialBright.copy(alpha = (alpha * 0.58f).coerceAtMost(0.72f)),
-            topLeft = Offset(cx - rx * 0.45f, cy - ry * 0.36f),
-            size = Size(rx * 0.88f, ry * 0.52f),
-        )
+        decalFillPaint.alpha = 255
+        decalLinePaint.alpha = 255
     }
 
     fun DrawScope.drawDecapitatedNeckStump(neck: Offset, chest: Offset, facing: Float, ppu: Float, inkW: Float, frameTimeSec: Float) {
@@ -491,6 +264,7 @@ object GoreRenderer {
         ppu: Float,
         frameTimeSec: Float,
         goreQuality: QualityLevel,
+        lightMode: Boolean = false,
     ) {
         val wounds = f.wounds
         val size = wounds.size
@@ -498,8 +272,8 @@ object GoreRenderer {
         val nc = drawContext.canvas.nativeCanvas
         val torsoCx = (pelvis.x + chest.x) * 0.5f
         val torsoCy = (pelvis.y + chest.y) * 0.5f
-        val isLow = goreQuality == QualityLevel.LOW
-        val isHighPlus = goreQuality >= QualityLevel.HIGH
+        val isLow = lightMode || goreQuality == QualityLevel.LOW
+        val isHighPlus = !lightMode && goreQuality >= QualityLevel.ULTRA_HIGH
 
         for (idx in 0 until size) {
             val w = wounds[idx]
@@ -571,10 +345,16 @@ object GoreRenderer {
         }
     }
 
-    fun DrawScope.drawScreenBloodDrops(drops: List<ScreenBloodDrop>, w: Float, h: Float, goreQuality: QualityLevel) {
-        if (goreQuality < QualityLevel.MEDIUM) return
+    fun DrawScope.drawScreenBloodDrops(
+        drops: List<ScreenBloodDrop>,
+        w: Float,
+        h: Float,
+        goreQuality: QualityLevel,
+        lightMode: Boolean = false,
+    ) {
+        if (lightMode || goreQuality < QualityLevel.MEDIUM) return
         val nc = drawContext.canvas.nativeCanvas
-        val highDrops = goreQuality >= QualityLevel.HIGH
+        val highDrops = goreQuality >= QualityLevel.ULTRA_HIGH
         for (i in 0 until drops.size) {
             val d = drops[i]
             val cx = d.xFrac * w

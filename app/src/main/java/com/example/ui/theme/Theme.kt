@@ -5,7 +5,11 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+
+val LocalBaseDensity = compositionLocalOf<Density?> { null }
 
 private val IronboundDarkScheme = darkColorScheme(
     primary = ForgedGold,

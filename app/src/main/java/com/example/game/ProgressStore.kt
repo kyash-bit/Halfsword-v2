@@ -3,6 +3,7 @@ package com.example.game
 import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
@@ -32,6 +33,7 @@ class ProgressStore(private val context: Context) {
         val GORE_QUALITY = stringPreferencesKey("gore_quality")
         val EFFECTS_QUALITY = stringPreferencesKey("effects_quality")
         val DETAILS_QUALITY = stringPreferencesKey("details_quality")
+        val UI_SCALE = floatPreferencesKey("ui_scale")
         val LOCAL_TWO_PLAYER = booleanPreferencesKey("local_two_player")
         val LOCAL_P1_NAME = stringPreferencesKey("local_p1_name")
         val LOCAL_P2_NAME = stringPreferencesKey("local_p2_name")
@@ -39,6 +41,14 @@ class ProgressStore(private val context: Context) {
         val LOCAL_P1_WEAPON = stringPreferencesKey("local_p1_weapon")
         val LOCAL_P2_TIER = stringPreferencesKey("local_p2_tier")
         val LOCAL_P2_WEAPON = stringPreferencesKey("local_p2_weapon")
+        val LOCAL_P1_HELMET = stringPreferencesKey("local_p1_helmet")
+        val LOCAL_P1_CHEST = stringPreferencesKey("local_p1_chest")
+        val LOCAL_P1_LEGS = stringPreferencesKey("local_p1_legs")
+        val LOCAL_P1_FEET = stringPreferencesKey("local_p1_feet")
+        val LOCAL_P2_HELMET = stringPreferencesKey("local_p2_helmet")
+        val LOCAL_P2_CHEST = stringPreferencesKey("local_p2_chest")
+        val LOCAL_P2_LEGS = stringPreferencesKey("local_p2_legs")
+        val LOCAL_P2_FEET = stringPreferencesKey("local_p2_feet")
     }
 
     val localSetupFlow: Flow<GameViewModel.LocalBoutSetup> = context.ironboundDataStore.data.map { prefs ->
@@ -47,6 +57,20 @@ class ProgressStore(private val context: Context) {
         val p1Weapon = WeaponType.entries.find { it.name == prefs[Keys.LOCAL_P1_WEAPON] } ?: WeaponType.LONGSWORD
         val p2Tier = ArmorTier.entries.find { it.name == prefs[Keys.LOCAL_P2_TIER] } ?: ArmorTier.SOLDIER
         val p2Weapon = WeaponType.entries.find { it.name == prefs[Keys.LOCAL_P2_WEAPON] } ?: WeaponType.HALBERD
+        val p1Default = ArmorLoadout.fromTier(p1Tier)
+        val p2Default = ArmorLoadout.fromTier(p2Tier)
+        val p1Loadout = ArmorLoadout(
+            helmet = HelmetPiece.entries.find { it.name == prefs[Keys.LOCAL_P1_HELMET] } ?: p1Default.helmet,
+            chestplate = ChestplatePiece.entries.find { it.name == prefs[Keys.LOCAL_P1_CHEST] } ?: p1Default.chestplate,
+            leggings = LeggingsPiece.entries.find { it.name == prefs[Keys.LOCAL_P1_LEGS] } ?: p1Default.leggings,
+            footings = FootingsPiece.entries.find { it.name == prefs[Keys.LOCAL_P1_FEET] } ?: p1Default.footings,
+        )
+        val p2Loadout = ArmorLoadout(
+            helmet = HelmetPiece.entries.find { it.name == prefs[Keys.LOCAL_P2_HELMET] } ?: p2Default.helmet,
+            chestplate = ChestplatePiece.entries.find { it.name == prefs[Keys.LOCAL_P2_CHEST] } ?: p2Default.chestplate,
+            leggings = LeggingsPiece.entries.find { it.name == prefs[Keys.LOCAL_P2_LEGS] } ?: p2Default.leggings,
+            footings = FootingsPiece.entries.find { it.name == prefs[Keys.LOCAL_P2_FEET] } ?: p2Default.footings,
+        )
         GameViewModel.LocalBoutSetup(
             p1Name = prefs[Keys.LOCAL_P1_NAME] ?: "PLAYER 1",
             p1Tier = p1Tier,
@@ -55,6 +79,8 @@ class ProgressStore(private val context: Context) {
             p2Tier = p2Tier,
             p2Weapon = p2Weapon,
             twoPlayer = twoPlayer,
+            p1Loadout = p1Loadout,
+            p2Loadout = p2Loadout,
         )
     }
 
@@ -89,6 +115,7 @@ class ProgressStore(private val context: Context) {
             goreQuality = QualityLevel.entries.find { it.name == prefs[Keys.GORE_QUALITY] } ?: QualityLevel.HIGH,
             effectsQuality = QualityLevel.entries.find { it.name == prefs[Keys.EFFECTS_QUALITY] } ?: QualityLevel.HIGH,
             detailsQuality = QualityLevel.entries.find { it.name == prefs[Keys.DETAILS_QUALITY] } ?: QualityLevel.HIGH,
+            uiScale = (prefs[Keys.UI_SCALE] ?: 0.75f).coerceIn(0.25f, 2.0f),
         )
     }
 
@@ -263,6 +290,10 @@ class ProgressStore(private val context: Context) {
         }
     }
 
+    suspend fun setUiScale(scale: Float) {
+        context.ironboundDataStore.edit { it[Keys.UI_SCALE] = scale.coerceIn(0.25f, 2.0f) }
+    }
+
     suspend fun saveLocalSetup(setup: GameViewModel.LocalBoutSetup) {
         context.ironboundDataStore.edit {
             it[Keys.LOCAL_TWO_PLAYER] = setup.twoPlayer
@@ -272,6 +303,14 @@ class ProgressStore(private val context: Context) {
             it[Keys.LOCAL_P1_WEAPON] = setup.p1Weapon.name
             it[Keys.LOCAL_P2_TIER] = setup.p2Tier.name
             it[Keys.LOCAL_P2_WEAPON] = setup.p2Weapon.name
+            it[Keys.LOCAL_P1_HELMET] = setup.p1Loadout.helmet.name
+            it[Keys.LOCAL_P1_CHEST] = setup.p1Loadout.chestplate.name
+            it[Keys.LOCAL_P1_LEGS] = setup.p1Loadout.leggings.name
+            it[Keys.LOCAL_P1_FEET] = setup.p1Loadout.footings.name
+            it[Keys.LOCAL_P2_HELMET] = setup.p2Loadout.helmet.name
+            it[Keys.LOCAL_P2_CHEST] = setup.p2Loadout.chestplate.name
+            it[Keys.LOCAL_P2_LEGS] = setup.p2Loadout.leggings.name
+            it[Keys.LOCAL_P2_FEET] = setup.p2Loadout.footings.name
         }
     }
 }

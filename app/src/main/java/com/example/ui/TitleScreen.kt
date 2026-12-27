@@ -103,6 +103,7 @@ fun TitleScreen(
     onSetEffectsQuality: (QualityLevel) -> Unit,
     onSetDetailsQuality: (QualityLevel) -> Unit,
     onApplyQualityPreset: (QualityLevel) -> Unit,
+    onSetUiScale: (Float) -> Unit,
 ) {
     var revealed by remember { mutableStateOf(false) }
     var showCheatsDialog by remember { mutableStateOf(false) }
@@ -570,6 +571,7 @@ fun TitleScreen(
                 onSetEffectsQuality = onSetEffectsQuality,
                 onSetDetailsQuality = onSetDetailsQuality,
                 onApplyPreset = onApplyQualityPreset,
+                onSetUiScale = onSetUiScale,
                 onToggleMute = onToggleMute,
                 onDismiss = { showSettingsDialog = false },
             )

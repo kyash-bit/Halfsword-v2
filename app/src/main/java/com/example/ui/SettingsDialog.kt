@@ -21,9 +21,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AspectRatio
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.VolumeOff
@@ -35,15 +37,20 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -57,10 +64,12 @@ import com.example.ui.theme.ForgedGold
 import com.example.ui.theme.IronBorder
 import com.example.ui.theme.IronCharcoal
 import com.example.ui.theme.IronObsidian
+import com.example.ui.theme.LocalBaseDensity
 import com.example.ui.theme.Oxblood
 import com.example.ui.theme.ParchmentBright
 import com.example.ui.theme.ParchmentDim
 import com.example.ui.theme.ParchmentMuted
+import kotlin.math.roundToInt
 
 @Composable
 fun SettingsDialog(
@@ -69,21 +78,24 @@ fun SettingsDialog(
     onSetEffectsQuality: (QualityLevel) -> Unit,
     onSetDetailsQuality: (QualityLevel) -> Unit,
     onApplyPreset: (QualityLevel) -> Unit,
+    onSetUiScale: (Float) -> Unit,
     onToggleMute: () -> Unit,
     onDismiss: () -> Unit,
 ) {
+    val stableDensity = LocalBaseDensity.current ?: LocalDensity.current
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(IronObsidian.copy(alpha = 0.84f))
-                .windowInsetsPadding(WindowInsets.safeDrawing)
-                .padding(horizontal = 20.dp, vertical = 14.dp),
-            contentAlignment = Alignment.Center,
-        ) {
+        CompositionLocalProvider(LocalDensity provides stableDensity) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(IronObsidian.copy(alpha = 0.84f))
+                    .windowInsetsPadding(WindowInsets.safeDrawing)
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                contentAlignment = Alignment.Center,
+            ) {
             Surface(
                 shape = RoundedCornerShape(10.dp),
                 color = IronCharcoal,
@@ -232,6 +244,14 @@ fun SettingsDialog(
 
                     HorizontalDivider(color = IronBorder.copy(alpha = 0.7f))
 
+                    // UI Scale Slider (25% - 200%, default 75%)
+                    UiScaleSettingSection(
+                        uiScale = progress.uiScale,
+                        onSetUiScale = onSetUiScale,
+                    )
+
+                    HorizontalDivider(color = IronBorder.copy(alpha = 0.7f))
+
                     // Audio & Done Footer
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -293,6 +313,107 @@ fun SettingsDialog(
                     }
                 }
             }
+        }
+        }
+    }
+}
+
+@Composable
+private fun UiScaleSettingSection(
+    uiScale: Float,
+    onSetUiScale: (Float) -> Unit,
+) {
+    val clamped = uiScale.coerceIn(0.25f, 2.0f)
+    val percent = (clamped * 100f).roundToInt()
+    val isDefault = percent == 75
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.AspectRatio,
+                    contentDescription = null,
+                    tint = ForgedGold,
+                    modifier = Modifier.size(17.dp),
+                )
+                Text(
+                    text = "UI SCALE",
+                    style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 1.4.sp),
+                    color = ParchmentBright,
+                )
+                Text(
+                    text = "Default 75%",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ParchmentDim,
+                )
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(5.dp),
+                    color = IronObsidian.copy(alpha = 0.85f),
+                    border = BorderStroke(1.dp, ForgedGold.copy(alpha = 0.65f)),
+                    modifier = Modifier.testTag("settings_ui_scale_value"),
+                ) {
+                    Text(
+                        text = "$percent%",
+                        style = MaterialTheme.typography.labelMedium.copy(
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.8.sp,
+                        ),
+                        color = ForgedGold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                    )
+                }
+                if (!isDefault) {
+                    IconButton(
+                        onClick = { onSetUiScale(0.75f) },
+                        modifier = Modifier.testTag("settings_ui_scale_reset"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.RestartAlt,
+                            contentDescription = "Reset UI scale to 75%",
+                            tint = ForgedGold,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+            }
+        }
+
+        Slider(
+            value = clamped,
+            onValueChange = onSetUiScale,
+            valueRange = 0.25f..2.0f,
+            steps = 34,
+            colors = SliderDefaults.colors(
+                thumbColor = ForgedGold,
+                activeTrackColor = ForgedGold,
+                inactiveTrackColor = IronBorder,
+                activeTickColor = Color.Transparent,
+                inactiveTickColor = Color.Transparent,
+            ),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("settings_ui_scale_slider"),
+        )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Text("25%", style = MaterialTheme.typography.labelSmall, color = ParchmentDim)
+            Text("75%", style = MaterialTheme.typography.labelSmall, color = ForgedGold.copy(alpha = 0.8f))
+            Text("200%", style = MaterialTheme.typography.labelSmall, color = ParchmentDim)
         }
     }
 }

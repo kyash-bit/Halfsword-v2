@@ -7,6 +7,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -15,6 +16,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -31,11 +34,13 @@ import com.example.game.safeAuthOrNull
 import com.example.ui.ArenaScreen
 import com.example.ui.ArmoryScreen
 import com.example.ui.IntroSplashOverlay
+import com.example.ui.LocalArmoryScreen
 import com.example.ui.LocalModeScreen
 import com.example.ui.MultiplayerAuthScreen
 import com.example.ui.MultiplayerLobbyScreen
 import com.example.ui.TitleScreen
 import com.example.ui.theme.IronboundTheme
+import com.example.ui.theme.LocalBaseDensity
 import kotlinx.coroutines.flow.flowOf
 
 class MainActivity : ComponentActivity() {
@@ -123,42 +128,77 @@ class MainActivity : ComponentActivity() {
                     activeMpRoom = null
                 }
 
-                Box(modifier = Modifier.fillMaxSize()) {
-                    if (revealMainUnderlay || !showIntroSplash || screen != ScreenRoute.TITLE) {
-                        when (screen) {
-                            ScreenRoute.TITLE -> TitleScreen(
-                                progress = progress,
-                                cheats = cheats,
-                                onEnterLists = { vm.startTournamentBout() },
-                                onOpenArmory = { vm.navigateTo(ScreenRoute.ARMORY) },
-                                onOpenLocal = { vm.navigateTo(ScreenRoute.LOCAL) },
-                                onOpenMultiplayer = { vm.navigateTo(ScreenRoute.MULTIPLAYER) },
-                                onToggleMute = { vm.toggleMute() },
-                                onUnlockCheats = { vm.tryUnlockCheats(it) },
-                                onLockCheats = { vm.lockCheats() },
-                                onActivateCheat = { vm.activateCheat(it) },
-                                onClearAllCheats = { vm.clearAllCheats() },
-                                onSetGoreQuality = { vm.setGoreQuality(it) },
-                                onSetEffectsQuality = { vm.setEffectsQuality(it) },
-                                onSetDetailsQuality = { vm.setDetailsQuality(it) },
-                                onApplyQualityPreset = { vm.applyQualityPreset(it) },
-                            )
-                            ScreenRoute.LOCAL -> LocalModeScreen(
-                                savedSetup = savedLocalSetup,
-                                onSetupChanged = vm::saveLocalSetup,
-                                onStartLocalBout = { p1Name, p1Tier, p1Weapon, p2Name, p2Tier, p2Weapon, twoPlayer ->
-                                    vm.startLocalBout(
-                                        p1Name = p1Name,
-                                        p1Tier = p1Tier,
-                                        p1Weapon = p1Weapon,
-                                        p2Name = p2Name,
-                                        p2Tier = p2Tier,
-                                        p2Weapon = p2Weapon,
-                                        twoPlayer = twoPlayer,
-                                    )
-                                },
-                                onBack = { vm.navigateTo(ScreenRoute.TITLE) },
-                            )
+                val baseDensity = LocalDensity.current
+                val scaledDensity = remember(baseDensity.density, baseDensity.fontScale, progress.uiScale) {
+                    val factor = progress.uiScale.coerceIn(0.25f, 2.0f)
+                    Density(
+                        density = baseDensity.density * factor,
+                        fontScale = baseDensity.fontScale,
+                    )
+                }
+
+                CompositionLocalProvider(
+                    LocalBaseDensity provides baseDensity,
+                    LocalDensity provides scaledDensity,
+                ) {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        if (revealMainUnderlay || !showIntroSplash || screen != ScreenRoute.TITLE) {
+                            when (screen) {
+                                ScreenRoute.TITLE -> TitleScreen(
+                                    progress = progress,
+                                    cheats = cheats,
+                                    onEnterLists = { vm.startTournamentBout() },
+                                    onOpenArmory = { vm.navigateTo(ScreenRoute.ARMORY) },
+                                    onOpenLocal = { vm.navigateTo(ScreenRoute.LOCAL) },
+                                    onOpenMultiplayer = { vm.navigateTo(ScreenRoute.MULTIPLAYER) },
+                                    onToggleMute = { vm.toggleMute() },
+                                    onUnlockCheats = { vm.tryUnlockCheats(it) },
+                                    onLockCheats = { vm.lockCheats() },
+                                    onActivateCheat = { vm.activateCheat(it) },
+                                    onClearAllCheats = { vm.clearAllCheats() },
+                                    onSetGoreQuality = { vm.setGoreQuality(it) },
+                                    onSetEffectsQuality = { vm.setEffectsQuality(it) },
+                                    onSetDetailsQuality = { vm.setDetailsQuality(it) },
+                                    onApplyQualityPreset = { vm.applyQualityPreset(it) },
+                                    onSetUiScale = { vm.setUiScale(it) },
+                                )
+                                ScreenRoute.LOCAL -> LocalModeScreen(
+                                    savedSetup = savedLocalSetup,
+                                    onSetupChanged = vm::saveLocalSetup,
+                                    onStartLocalBout = { p1Name, p1Tier, p1Weapon, p2Name, p2Tier, p2Weapon, twoPlayer ->
+                                        vm.startLocalBout(
+                                            p1Name = p1Name,
+                                            p1Tier = p1Tier,
+                                            p1Weapon = p1Weapon,
+                                            p2Name = p2Name,
+                                            p2Tier = p2Tier,
+                                            p2Weapon = p2Weapon,
+                                            twoPlayer = twoPlayer,
+                                            p1Loadout = savedLocalSetup.p1Loadout,
+                                            p2Loadout = savedLocalSetup.p2Loadout,
+                                        )
+                                    },
+                                    onOpenArmory = { vm.navigateTo(ScreenRoute.LOCAL_ARMORY) },
+                                    onBack = { vm.navigateTo(ScreenRoute.TITLE) },
+                                )
+                                ScreenRoute.LOCAL_ARMORY -> LocalArmoryScreen(
+                                    savedSetup = savedLocalSetup,
+                                    onSetupChanged = vm::saveLocalSetup,
+                                    onStartLocalBout = {
+                                        vm.startLocalBout(
+                                            p1Name = savedLocalSetup.p1Name,
+                                            p1Tier = savedLocalSetup.p1Tier,
+                                            p1Weapon = savedLocalSetup.p1Weapon,
+                                            p2Name = savedLocalSetup.p2Name,
+                                            p2Tier = savedLocalSetup.p2Tier,
+                                            p2Weapon = savedLocalSetup.p2Weapon,
+                                            twoPlayer = savedLocalSetup.twoPlayer,
+                                            p1Loadout = savedLocalSetup.p1Loadout,
+                                            p2Loadout = savedLocalSetup.p2Loadout,
+                                        )
+                                    },
+                                    onBack = { vm.navigateTo(ScreenRoute.LOCAL) },
+                                )
                             ScreenRoute.ARMORY -> ArmoryScreen(
                                 progress = progress,
                                 onSelectWeapon = { vm.selectWeapon(it) },
@@ -231,11 +271,12 @@ class MainActivity : ComponentActivity() {
                         }
                     }
 
-                    if (showIntroSplash) {
-                        IntroSplashOverlay(
-                            onBeginFadeOut = { revealMainUnderlay = true },
-                            onFinished = { showIntroSplash = false },
-                        )
+                        if (showIntroSplash) {
+                            IntroSplashOverlay(
+                                onBeginFadeOut = { revealMainUnderlay = true },
+                                onFinished = { showIntroSplash = false },
+                            )
+                        }
                     }
                 }
             }

@@ -88,6 +88,7 @@ import com.example.ui.theme.ForgedGold
 import com.example.ui.theme.IronBorder
 import com.example.ui.theme.IronCharcoal
 import com.example.ui.theme.IronObsidian
+import com.example.ui.theme.LocalBaseDensity
 import com.example.ui.theme.Oxblood
 import com.example.ui.theme.ParchmentBright
 import com.example.ui.theme.ParchmentDim
@@ -134,7 +135,7 @@ fun ArenaScreen(
 ) {
     val hapticEvent by viewModel.hapticEvent.collectAsStateWithLifecycle()
     val renderer = remember { ArenaRenderer() }
-    val density = LocalDensity.current.density
+    val density = LocalBaseDensity.current?.density ?: LocalDensity.current.density
     val haptics = LocalHapticFeedback.current
     var frameTimeSec by remember { mutableFloatStateOf(0f) }
     var showCheatsDialog by remember { mutableStateOf(false) }
@@ -645,6 +646,7 @@ private fun ArenaOverlays(
             onSetEffectsQuality = { viewModel.setEffectsQuality(it) },
             onSetDetailsQuality = { viewModel.setDetailsQuality(it) },
             onApplyPreset = { viewModel.applyQualityPreset(it) },
+            onSetUiScale = { viewModel.setUiScale(it) },
             onToggleMute = { viewModel.toggleMute() },
             onDismiss = { onShowSettingsDialog(false) },
         )

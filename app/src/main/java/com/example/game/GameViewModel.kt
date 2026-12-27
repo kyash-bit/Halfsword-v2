@@ -47,6 +47,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val p2Tier: ArmorTier = ArmorTier.SOLDIER,
         val p2Weapon: WeaponType = WeaponType.HALBERD,
         val twoPlayer: Boolean = true,
+        val p1Loadout: ArmorLoadout = ArmorLoadout.fromTier(p1Tier),
+        val p2Loadout: ArmorLoadout = ArmorLoadout.fromTier(p2Tier),
     )
 
     private val _savedLocalSetup = MutableStateFlow(LocalBoutSetup())
@@ -132,7 +134,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             mpInputCallback = null
             mpLiveStateCallback = null
         }
-        if (route != ScreenRoute.ARENA && route != ScreenRoute.LOCAL) {
+        if (route != ScreenRoute.ARENA && route != ScreenRoute.LOCAL && route != ScreenRoute.LOCAL_ARMORY) {
             activeLocalSetup = null
         }
         _screen.value = route
@@ -147,6 +149,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         p2Tier: ArmorTier,
         p2Weapon: WeaponType,
         twoPlayer: Boolean,
+        p1Loadout: ArmorLoadout = _savedLocalSetup.value.p1Loadout,
+        p2Loadout: ArmorLoadout = _savedLocalSetup.value.p2Loadout,
     ) {
         _multiplayerSession.value = null
         mpInputCallback = null
@@ -162,6 +166,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             p2Tier = p2Tier,
             p2Weapon = p2Weapon,
             twoPlayer = twoPlayer,
+            p1Loadout = p1Loadout,
+            p2Loadout = p2Loadout,
         )
         activeLocalSetup = setup
         saveLocalSetup(setup)
@@ -170,11 +176,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             p1Name = cleanP1,
             p1Tier = p1Tier,
             p1Weapon = p1Weapon,
-            p1Loadout = ArmorLoadout.fromTier(p1Tier),
+            p1Loadout = p1Loadout,
             p2Name = cleanP2,
             p2Tier = p2Tier,
             p2Weapon = p2Weapon,
-            p2Loadout = ArmorLoadout.fromTier(p2Tier),
+            p2Loadout = p2Loadout,
             twoPlayer = twoPlayer,
         )
         outcomeRecordedForBout = false
@@ -345,6 +351,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 p2Tier = local.p2Tier,
                 p2Weapon = local.p2Weapon,
                 twoPlayer = local.twoPlayer,
+                p1Loadout = local.p1Loadout,
+                p2Loadout = local.p2Loadout,
             )
             return
         }
@@ -689,6 +697,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
         physics.applyQualitySettings(gore = level, effects = level, details = level)
         viewModelScope.launch { progressStore.setAllQualityLevels(level, level, level) }
+    }
+
+    fun setUiScale(scale: Float) {
+        val snapped = (kotlin.math.round(scale * 20f) / 20f).coerceIn(0.25f, 2.0f)
+        _progress.update { it.copy(uiScale = snapped) }
+        viewModelScope.launch { progressStore.setUiScale(snapped) }
     }
 
     fun togglePause() {

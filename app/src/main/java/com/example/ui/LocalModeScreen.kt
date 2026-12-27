@@ -27,6 +27,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Casino
+import androidx.compose.material.icons.filled.Checkroom
 import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Shield
@@ -55,6 +56,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.R
+import com.example.game.ArmorLoadout
 import com.example.game.ArmorTier
 import com.example.game.GameViewModel
 import com.example.game.WeaponType
@@ -83,6 +85,7 @@ fun LocalModeScreen(
         p2Weapon: WeaponType,
         twoPlayer: Boolean,
     ) -> Unit,
+    onOpenArmory: () -> Unit,
     onBack: () -> Unit,
 ) {
     val twoPlayer = savedSetup.twoPlayer
@@ -203,13 +206,22 @@ fun LocalModeScreen(
                     name = p1Name,
                     onNameChange = { onSetupChanged(savedSetup.copy(p1Name = it.take(18))) },
                     selectedTier = p1Tier,
-                    onSelectTier = { onSetupChanged(savedSetup.copy(p1Tier = it)) },
+                    onSelectTier = {
+                        onSetupChanged(
+                            savedSetup.copy(
+                                p1Tier = it,
+                                p1Loadout = ArmorLoadout.fromTier(it),
+                            ),
+                        )
+                    },
                     selectedWeapon = p1Weapon,
                     onSelectWeapon = { onSetupChanged(savedSetup.copy(p1Weapon = it)) },
                     onRandomize = {
+                        val tier = ArmorTier.entries[Random.nextInt(ArmorTier.entries.size)]
                         onSetupChanged(
                             savedSetup.copy(
-                                p1Tier = ArmorTier.entries[Random.nextInt(ArmorTier.entries.size)],
+                                p1Tier = tier,
+                                p1Loadout = ArmorLoadout.fromTier(tier),
                                 p1Weapon = WeaponType.entries[Random.nextInt(WeaponType.entries.size)],
                             ),
                         )
@@ -226,13 +238,22 @@ fun LocalModeScreen(
                     name = p2Name,
                     onNameChange = { onSetupChanged(savedSetup.copy(p2Name = it.take(18))) },
                     selectedTier = p2Tier,
-                    onSelectTier = { onSetupChanged(savedSetup.copy(p2Tier = it)) },
+                    onSelectTier = {
+                        onSetupChanged(
+                            savedSetup.copy(
+                                p2Tier = it,
+                                p2Loadout = ArmorLoadout.fromTier(it),
+                            ),
+                        )
+                    },
                     selectedWeapon = p2Weapon,
                     onSelectWeapon = { onSetupChanged(savedSetup.copy(p2Weapon = it)) },
                     onRandomize = {
+                        val tier = ArmorTier.entries[Random.nextInt(ArmorTier.entries.size)]
                         onSetupChanged(
                             savedSetup.copy(
-                                p2Tier = ArmorTier.entries[Random.nextInt(ArmorTier.entries.size)],
+                                p2Tier = tier,
+                                p2Loadout = ArmorLoadout.fromTier(tier),
                                 p2Weapon = WeaponType.entries[Random.nextInt(WeaponType.entries.size)],
                             ),
                         )
@@ -267,12 +288,38 @@ fun LocalModeScreen(
 
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(
+                        onClick = onOpenArmory,
+                        shape = RoundedCornerShape(6.dp),
+                        border = BorderStroke(1.25.dp, ForgedGold.copy(alpha = 0.85f)),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("local_open_armory_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Checkroom,
+                            contentDescription = null,
+                            tint = ForgedGold,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "ARMORY",
+                            style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.sp),
+                            color = ParchmentBright,
+                        )
+                    }
+
+                    OutlinedButton(
                         onClick = {
+                            val p1RandTier = ArmorTier.entries[Random.nextInt(ArmorTier.entries.size)]
+                            val p2RandTier = ArmorTier.entries[Random.nextInt(ArmorTier.entries.size)]
                             onSetupChanged(
                                 savedSetup.copy(
-                                    p1Tier = ArmorTier.entries[Random.nextInt(ArmorTier.entries.size)],
+                                    p1Tier = p1RandTier,
+                                    p1Loadout = ArmorLoadout.fromTier(p1RandTier),
                                     p1Weapon = WeaponType.entries[Random.nextInt(WeaponType.entries.size)],
-                                    p2Tier = ArmorTier.entries[Random.nextInt(ArmorTier.entries.size)],
+                                    p2Tier = p2RandTier,
+                                    p2Loadout = ArmorLoadout.fromTier(p2RandTier),
                                     p2Weapon = WeaponType.entries[Random.nextInt(WeaponType.entries.size)],
                                 ),
                             )

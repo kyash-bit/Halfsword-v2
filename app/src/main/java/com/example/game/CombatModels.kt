@@ -6,6 +6,7 @@ enum class ScreenRoute {
     TITLE,
     ARMORY,
     LOCAL,
+    LOCAL_ARMORY,
     MULTIPLAYER,
     ARENA,
 }
@@ -707,6 +708,7 @@ data class ProgressState(
     val goreQuality: QualityLevel = QualityLevel.HIGH,
     val effectsQuality: QualityLevel = QualityLevel.HIGH,
     val detailsQuality: QualityLevel = QualityLevel.HIGH,
+    val uiScale: Float = 0.75f,
 ) {
     fun isWeaponOwned(weapon: WeaponType): Boolean =
         weapon == WeaponType.LONGSWORD || ownedWeapons.contains(weapon.name)

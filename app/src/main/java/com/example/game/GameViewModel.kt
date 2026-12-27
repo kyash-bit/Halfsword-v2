@@ -39,8 +39,21 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private val _multiplayerSession = MutableStateFlow<ActiveMultiplayerSession?>(null)
     val multiplayerSession: StateFlow<ActiveMultiplayerSession?> = _multiplayerSession.asStateFlow()
 
+    data class LocalBoutSetup(
+        val p1Name: String,
+        val p1Tier: ArmorTier,
+        val p1Weapon: WeaponType,
+        val p2Name: String,
+        val p2Tier: ArmorTier,
+        val p2Weapon: WeaponType,
+        val twoPlayer: Boolean,
+    )
+
+    private var activeLocalSetup: LocalBoutSetup? = null
+
     // Player live control state mutated from multi-touch pointers in ArenaScreen
     private val playerInput = FighterControlInput()
+    private val localP2Input = FighterControlInput()
     private var isPaused = false
     private var isTournamentMode = true
     private var currentTierIndex = 0
@@ -64,6 +77,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private var dragLocalY = 1.24f
     private var dragAngle = 0.56f
     private var thrustPulse = 0f
+
+    // Player 2 (Local 2P) touch-drag reference
+    private var p2DragLocalX = 0.34f
+    private var p2DragLocalY = 1.24f
+    private var p2DragAngle = 0.56f
+    private var p2ThrustPulse = 0f
+    private var p2HoldingBladeDrag = false
+    private var p2SlashFollowThroughTimer = 0f
     private var hudSyncTick = 0
 
     init {
@@ -92,9 +113,58 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             mpInputCallback = null
             mpLiveStateCallback = null
         }
+        if (route != ScreenRoute.ARENA && route != ScreenRoute.LOCAL) {
+            activeLocalSetup = null
+        }
         _screen.value = route
         isPaused = false
     }
+
+    fun startLocalBout(
+        p1Name: String,
+        p1Tier: ArmorTier,
+        p1Weapon: WeaponType,
+        p2Name: String,
+        p2Tier: ArmorTier,
+        p2Weapon: WeaponType,
+        twoPlayer: Boolean,
+    ) {
+        _multiplayerSession.value = null
+        mpInputCallback = null
+        mpLiveStateCallback = null
+        isTournamentMode = false
+        val cleanP1 = p1Name.trim().ifEmpty { "PLAYER 1" }.take(18)
+        val cleanP2 = p2Name.trim().ifEmpty { if (twoPlayer) "PLAYER 2" else p2Tier.opponentName }.take(18)
+        activeLocalSetup = LocalBoutSetup(
+            p1Name = cleanP1,
+            p1Tier = p1Tier,
+            p1Weapon = p1Weapon,
+            p2Name = cleanP2,
+            p2Tier = p2Tier,
+            p2Weapon = p2Weapon,
+            twoPlayer = twoPlayer,
+        )
+        resetInputs()
+        physics.startLocalBout(
+            p1Name = cleanP1,
+            p1Tier = p1Tier,
+            p1Weapon = p1Weapon,
+            p1Loadout = ArmorLoadout.fromTier(p1Tier),
+            p2Name = cleanP2,
+            p2Tier = p2Tier,
+            p2Weapon = p2Weapon,
+            p2Loadout = ArmorLoadout.fromTier(p2Tier),
+            twoPlayer = twoPlayer,
+        )
+        outcomeRecordedForBout = false
+        lastBoutGoldReward = 0
+        isPaused = false
+        physics.cheats = if (twoPlayer) CheatState() else _cheats.value
+        _hudState.value = physics.snapshotHud(false, false, currentTierIndex, winStreak, 0)
+        _screen.value = ScreenRoute.ARENA
+    }
+
+    fun isLocalSetupActive(): Boolean = activeLocalSetup != null
 
     fun startMultiplayerBout(
         room: DuelRoom,
@@ -244,6 +314,19 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun rematch() {
+        val local = activeLocalSetup
+        if (local != null) {
+            startLocalBout(
+                p1Name = local.p1Name,
+                p1Tier = local.p1Tier,
+                p1Weapon = local.p1Weapon,
+                p2Name = local.p2Name,
+                p2Tier = local.p2Tier,
+                p2Weapon = local.p2Weapon,
+                twoPlayer = local.twoPlayer,
+            )
+            return
+        }
         val eTier = physics.enemy.tier
         val eWeapon = physics.enemy.weapon
         val eProfile = physics.enemy.enemyProfile
@@ -768,6 +851,114 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         playerInput.isDraggingBlade = false
     }
 
+    // ---- Player 2 (Local 2P) live input hooks ----
+
+    fun setLocalP2MoveInput(moveX: Float) {
+        localP2Input.moveX = moveX.coerceIn(-1f, 1f)
+    }
+
+    fun toggleLocalP2HalfSword() {
+        if (!physics.enemy.weapon.canHalfSword) return
+        localP2Input.wantsHalfSword = !localP2Input.wantsHalfSword
+    }
+
+    fun setLocalP2GuardHold(active: Boolean) {
+        localP2Input.wantsGuard = active
+    }
+
+    fun triggerLocalP2Kick() {
+        localP2Input.triggerKick = true
+    }
+
+    fun onLocalP2StandUpTap() {
+        if (physics.outcome != BoutOutcome.NONE || isPaused) return
+        if (physics.isLocalPvpMode && physics.enemy.isFallen && physics.enemy.hp > 0.015f) {
+            physics.onLocalP2StandUpTap()
+            _hapticEvent.value = 0.24f
+        }
+    }
+
+    fun onLocalP2BladeDragDelta(dxPx: Float, dyPx: Float, densityScale: Float) {
+        val dpiNorm = sqrt(max(1.0f, densityScale))
+        val posScale = (0.0062f / dpiNorm).coerceIn(0.0022f, 0.0068f)
+        val facing = physics.enemy.facing
+
+        val forwardDelta = dxPx * posScale * facing
+        val upDelta = -dyPx * posScale
+
+        p2DragLocalX = (p2DragLocalX + forwardDelta * 1.15f).coerceIn(-0.06f, 0.72f)
+        p2DragLocalY = (p2DragLocalY + upDelta * 1.15f).coerceIn(0.62f, 1.88f)
+
+        val dragSpeed = sqrt(dxPx * dxPx + dyPx * dyPx)
+        if (dragSpeed > 1.8f) {
+            val isFastForwardThrust = forwardDelta > 0.018f && kotlin.math.abs(upDelta) < forwardDelta * 0.65f
+            if (isFastForwardThrust) {
+                p2ThrustPulse = (p2ThrustPulse + forwardDelta * 4.5f).coerceAtMost(1.0f)
+                val aimAngle = ((p2DragLocalY - 1.24f) * 0.50f).coerceIn(-0.55f, 0.65f)
+                p2DragAngle = lerpAngle(p2DragAngle, aimAngle, 0.55f)
+            } else {
+                val verticalArc = upDelta * 3.8f
+                val backWindup = if (forwardDelta < -0.01f && p2DragLocalY > 1.2f) -forwardDelta * 2.2f else 0f
+                val rawTarget = (p2DragAngle + verticalArc + backWindup).coerceIn(-1.75f, 2.55f)
+                val strokeAngle = atan2(upDelta, forwardDelta * 0.8f + 0.15f)
+                val blended = if (kotlin.math.abs(upDelta) > 0.015f && forwardDelta < 0.02f) {
+                    lerpAngle(rawTarget, (p2DragLocalY - 1.18f) * 2.2f, 0.25f)
+                } else {
+                    lerpAngle(rawTarget, strokeAngle, 0.34f)
+                }
+                p2DragAngle = blended.coerceIn(-1.78f, 2.58f)
+                if (dragSpeed > 16f && upDelta < -0.01f) {
+                    p2SlashFollowThroughTimer = 0.14f
+                }
+            }
+        }
+
+        p2HoldingBladeDrag = true
+        localP2Input.isDraggingBlade = true
+        localP2Input.handTargetX = p2DragLocalX
+        localP2Input.handTargetY = p2DragLocalY
+        localP2Input.bladeLocalAngle = p2DragAngle
+    }
+
+    fun onLocalP2BladeQuickThrust() {
+        val ef = physics.enemy
+        p2DragLocalX = 0.72f
+        p2DragLocalY = if (ef.gripMode == GripMode.HALF_SWORD) 1.48f else 1.28f
+        p2ThrustPulse = 1.0f
+        p2DragAngle = if (ef.gripMode == GripMode.HALF_SWORD) 0.14f else 0.04f
+        localP2Input.handTargetX = p2DragLocalX
+        localP2Input.handTargetY = p2DragLocalY
+        localP2Input.bladeLocalAngle = p2DragAngle
+        p2SlashFollowThroughTimer = 0.22f
+    }
+
+    fun onLocalP2BladeQuickSlash() {
+        val ef = physics.enemy
+        val startHigh = p2DragAngle < 0.85f
+        if (startHigh) {
+            p2DragLocalX = 0.62f
+            p2DragLocalY = 0.92f
+            p2DragAngle = -0.78f
+            ef.bladeAngle = if (ef.facing > 0) 2.15f else (PI.toFloat() - 2.15f)
+            ef.bladeAngVel = -ef.facing * 12f
+        } else {
+            p2DragLocalX = 0.60f
+            p2DragLocalY = 1.56f
+            p2DragAngle = 1.15f
+            ef.bladeAngle = if (ef.facing > 0) -0.95f else (PI.toFloat() + 0.95f)
+            ef.bladeAngVel = ef.facing * 11f
+        }
+        localP2Input.handTargetX = p2DragLocalX
+        localP2Input.handTargetY = p2DragLocalY
+        localP2Input.bladeLocalAngle = p2DragAngle
+        p2SlashFollowThroughTimer = 0.28f
+    }
+
+    fun onLocalP2BladeRelease() {
+        p2HoldingBladeDrag = false
+        localP2Input.isDraggingBlade = false
+    }
+
     fun tickFrame(deltaSeconds: Float) {
         val session = _multiplayerSession.value
         if (_screen.value != ScreenRoute.ARENA || (isPaused && session == null)) return
@@ -790,6 +981,26 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             playerInput.handTargetX = dragLocalX
             playerInput.handTargetY = dragLocalY
             playerInput.bladeLocalAngle = dragAngle
+        }
+
+        if (physics.isLocalPvpMode) {
+            p2ThrustPulse = (p2ThrustPulse - deltaSeconds * 3.6f).coerceAtLeast(0f)
+            localP2Input.thrustBoost = p2ThrustPulse
+            if (p2SlashFollowThroughTimer > 0f) {
+                p2SlashFollowThroughTimer = (p2SlashFollowThroughTimer - deltaSeconds).coerceAtLeast(0f)
+            }
+            if (!p2HoldingBladeDrag && p2SlashFollowThroughTimer <= 0f && !localP2Input.wantsGuard) {
+                val restX = if (localP2Input.wantsHalfSword) 0.42f else 0.36f
+                val restY = if (localP2Input.wantsHalfSword) 1.28f else 1.24f
+                val restAngle = if (localP2Input.wantsHalfSword) 0.16f else 0.62f
+                p2DragLocalX += (restX - p2DragLocalX) * (deltaSeconds * 3.2f).coerceAtMost(1f)
+                p2DragLocalY += (restY - p2DragLocalY) * (deltaSeconds * 3.2f).coerceAtMost(1f)
+                p2DragAngle = lerpAngle(p2DragAngle, restAngle, (deltaSeconds * 2.8f).coerceAtMost(1f))
+                localP2Input.handTargetX = p2DragLocalX
+                localP2Input.handTargetY = p2DragLocalY
+                localP2Input.bladeLocalAngle = p2DragAngle
+            }
+            physics.localP2Input = localP2Input
         }
 
         val kickUrgent = playerInput.triggerKick
@@ -820,6 +1031,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             physics.stepFrame(deltaSeconds, playerInput)
         }
         playerInput.triggerKick = false
+        localP2Input.triggerKick = false
 
         // Dispatch audio events (deduplicated per frame)
         val sounds = physics.drainSoundQueue()
@@ -864,7 +1076,10 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         // Record outcome once
         if (physics.outcome != BoutOutcome.NONE && !outcomeRecordedForBout) {
             outcomeRecordedForBout = true
-            if (session != null) {
+            if (physics.isLocalPvpMode || activeLocalSetup != null) {
+                // Local duels & skirmishes don't award tournament progression/gold
+                lastBoutGoldReward = 0
+            } else if (session != null) {
                 when (physics.outcome) {
                     BoutOutcome.VICTORY -> {
                         winStreak++
@@ -955,6 +1170,21 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         dragLocalY = 1.24f
         dragAngle = 0.56f
         thrustPulse = 0f
+        isHoldingBladeDrag = false
+        slashFollowThroughTimer = 0f
+
+        localP2Input.moveX = 0f
+        localP2Input.wantsGuard = false
+        localP2Input.wantsHalfSword = false
+        localP2Input.triggerKick = false
+        localP2Input.isDraggingBlade = false
+        localP2Input.thrustBoost = 0f
+        p2DragLocalX = 0.34f
+        p2DragLocalY = 1.24f
+        p2DragAngle = 0.56f
+        p2ThrustPulse = 0f
+        p2HoldingBladeDrag = false
+        p2SlashFollowThroughTimer = 0f
     }
 
     private fun lerpAngle(a: Float, b: Float, t: Float): Float {

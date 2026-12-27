@@ -39,6 +39,7 @@ import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Mail
+import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.PersonAdd
 import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Share
@@ -106,6 +107,7 @@ import com.example.ui.theme.VictoryEmerald
 @Composable
 fun MultiplayerAuthScreen(
     onAuthSuccess: () -> Unit,
+    onOpenLocal: () -> Unit = {},
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -210,6 +212,29 @@ fun MultiplayerAuthScreen(
                         },
                         onAuthError = { msg -> authError = msg },
                         modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = onOpenLocal,
+                    shape = RoundedCornerShape(6.dp),
+                    border = BorderStroke(1.25.dp, ForgedGold.copy(alpha = 0.7f)),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("multiplayer_auth_local_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.People,
+                        contentDescription = stringResource(R.string.cd_local),
+                        tint = ForgedGold,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.action_play_local),
+                        style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 1.2.sp),
+                        color = ForgedGold,
                     )
                 }
 

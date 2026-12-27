@@ -31,6 +31,7 @@ import com.example.game.safeAuthOrNull
 import com.example.ui.ArenaScreen
 import com.example.ui.ArmoryScreen
 import com.example.ui.IntroSplashOverlay
+import com.example.ui.LocalModeScreen
 import com.example.ui.MultiplayerAuthScreen
 import com.example.ui.MultiplayerLobbyScreen
 import com.example.ui.TitleScreen
@@ -129,6 +130,7 @@ class MainActivity : ComponentActivity() {
                                 cheats = cheats,
                                 onEnterLists = { vm.startTournamentBout() },
                                 onOpenArmory = { vm.navigateTo(ScreenRoute.ARMORY) },
+                                onOpenLocal = { vm.navigateTo(ScreenRoute.LOCAL) },
                                 onOpenMultiplayer = { vm.navigateTo(ScreenRoute.MULTIPLAYER) },
                                 onToggleMute = { vm.toggleMute() },
                                 onUnlockCheats = { vm.tryUnlockCheats(it) },
@@ -139,6 +141,21 @@ class MainActivity : ComponentActivity() {
                                 onSetEffectsQuality = { vm.setEffectsQuality(it) },
                                 onSetDetailsQuality = { vm.setDetailsQuality(it) },
                                 onApplyQualityPreset = { vm.applyQualityPreset(it) },
+                            )
+                            ScreenRoute.LOCAL -> LocalModeScreen(
+                                progress = progress,
+                                onStartLocalBout = { p1Name, p1Tier, p1Weapon, p2Name, p2Tier, p2Weapon, twoPlayer ->
+                                    vm.startLocalBout(
+                                        p1Name = p1Name,
+                                        p1Tier = p1Tier,
+                                        p1Weapon = p1Weapon,
+                                        p2Name = p2Name,
+                                        p2Tier = p2Tier,
+                                        p2Weapon = p2Weapon,
+                                        twoPlayer = twoPlayer,
+                                    )
+                                },
+                                onBack = { vm.navigateTo(ScreenRoute.TITLE) },
                             )
                             ScreenRoute.ARMORY -> ArmoryScreen(
                                 progress = progress,
@@ -159,6 +176,7 @@ class MainActivity : ComponentActivity() {
                                 if (currentUser == null || mpVm == null) {
                                     MultiplayerAuthScreen(
                                         onAuthSuccess = { /* authStateFlow updates automatically */ },
+                                        onOpenLocal = { vm.navigateTo(ScreenRoute.LOCAL) },
                                         onBack = { vm.navigateTo(ScreenRoute.TITLE) },
                                     )
                                 } else {
@@ -174,6 +192,7 @@ class MainActivity : ComponentActivity() {
                                 viewModel = vm,
                                 onExitToTitle = { vm.navigateTo(ScreenRoute.TITLE) },
                                 onOpenArmory = { vm.navigateTo(ScreenRoute.ARMORY) },
+                                onLocalSetupExit = { vm.navigateTo(ScreenRoute.LOCAL) },
                                 onMultiplayerRematch = {
                                     val room = activeMpRoom
                                     val mpVm = activeMpViewModel

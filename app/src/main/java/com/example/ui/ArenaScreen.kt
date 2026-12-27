@@ -99,16 +99,26 @@ import kotlin.math.roundToInt
 
 private data class BottomControlsUi(
     val visible: Boolean,
+    val isLocalPvp: Boolean,
     val showDragHint: Boolean,
     val playerGrip: GripMode,
     val playerCanHalfSword: Boolean,
     val kickReady: Boolean,
     val playerGuard: Boolean,
+    val enemyGrip: GripMode,
+    val enemyCanHalfSword: Boolean,
+    val enemyKickReady: Boolean,
+    val enemyGuard: Boolean,
+    val p1FallenAlive: Boolean,
+    val p2FallenAlive: Boolean,
+    val p1StandUpProgress: Float,
+    val p2StandUpProgress: Float,
 )
 
 private data class OverlayModeUi(
     val boutOutcome: BoutOutcome,
     val isPaused: Boolean,
+    val isLocalPvp: Boolean,
     val showStandUpSpam: Boolean,
 )
 
@@ -119,6 +129,7 @@ fun ArenaScreen(
     onOpenArmory: () -> Unit,
     onMultiplayerRematch: () -> Unit = {},
     onMultiplayerExit: () -> Unit = {},
+    onLocalSetupExit: () -> Unit = onExitToTitle,
 ) {
     val hapticEvent by viewModel.hapticEvent.collectAsStateWithLifecycle()
     val renderer = remember { ArenaRenderer() }
@@ -132,7 +143,11 @@ fun ArenaScreen(
     BackHandler {
         val hud = viewModel.hudState.value
         if (hud.boutOutcome != BoutOutcome.NONE) {
-            if (hud.isMultiplayer) onMultiplayerExit() else onExitToTitle()
+            when {
+                hud.isMultiplayer -> onMultiplayerExit()
+                hud.isLocalPvp -> onLocalSetupExit()
+                else -> onExitToTitle()
+            }
         } else {
             viewModel.togglePause()
         }
@@ -194,6 +209,7 @@ fun ArenaScreen(
             onExitToTitle = onExitToTitle,
             onMultiplayerRematch = onMultiplayerRematch,
             onMultiplayerExit = onMultiplayerExit,
+            onLocalSetupExit = onLocalSetupExit,
         )
     }
 }
@@ -223,7 +239,7 @@ private fun ArenaTopHud(viewModel: GameViewModel) {
                 balance = hud.playerBalance,
                 bleeding = hud.playerBleeding,
                 isPlayer = true,
-                highlightLocal = hud.isLocalHost,
+                highlightLocal = hud.isLocalHost || hud.isLocalPvp,
                 modifier = Modifier.weight(1f),
             )
 
@@ -258,7 +274,7 @@ private fun ArenaTopHud(viewModel: GameViewModel) {
 
             FighterVitalityPanel(
                 name = if (hud.isBossLevel) "★ ${hud.enemyName.uppercase()}" else hud.enemyName.uppercase(),
-                subtitle = if (hud.isMultiplayer) {
+                subtitle = if (hud.isMultiplayer || hud.isLocalPvp) {
                     "${hud.enemyTierTitle} • ${hud.enemyWeaponName}"
                 } else {
                     "LVL ${hud.enemyLevel} • ${hud.enemyTierTitle} • ${hud.enemyWeaponName}"
@@ -268,7 +284,7 @@ private fun ArenaTopHud(viewModel: GameViewModel) {
                 balance = hud.enemyBalance,
                 bleeding = hud.enemyBleeding,
                 isPlayer = false,
-                highlightLocal = hud.isMultiplayer && !hud.isLocalHost,
+                highlightLocal = (hud.isMultiplayer && !hud.isLocalHost) || hud.isLocalPvp,
                 modifier = Modifier.weight(1f),
             )
         }
@@ -317,26 +333,44 @@ private fun ArenaBottomControls(
 ) {
     val controlsFlow = remember(viewModel) {
         viewModel.hudState.map { hud ->
-            val showStandUp = hud.localFallen && !hud.localDead && hud.boutOutcome == BoutOutcome.NONE && !hud.isPaused
+            val showStandUp = !hud.isLocalPvp && hud.localFallen && !hud.localDead && hud.boutOutcome == BoutOutcome.NONE && !hud.isPaused
             val vis = hud.boutOutcome == BoutOutcome.NONE && !hud.isPaused && !showStandUp
             BottomControlsUi(
                 visible = vis,
+                isLocalPvp = hud.isLocalPvp,
                 showDragHint = vis && hud.boutDurationSec < 6f,
                 playerGrip = hud.localGrip,
                 playerCanHalfSword = hud.localCanHalfSword,
                 kickReady = hud.localKickReady,
                 playerGuard = hud.localGuard,
+                enemyGrip = hud.enemyGrip,
+                enemyCanHalfSword = hud.enemyCanHalfSword,
+                enemyKickReady = hud.enemyKickReady,
+                enemyGuard = hud.enemyGuard,
+                p1FallenAlive = hud.isLocalPvp && hud.playerFallen && !hud.playerDead,
+                p2FallenAlive = hud.isLocalPvp && hud.enemyFallen && !hud.enemyDead,
+                p1StandUpProgress = hud.playerStandUpProgress,
+                p2StandUpProgress = hud.enemyStandUpProgress,
             )
         }.distinctUntilChanged()
     }
     val ui by controlsFlow.collectAsStateWithLifecycle(
         initialValue = BottomControlsUi(
             visible = true,
+            isLocalPvp = false,
             showDragHint = true,
             playerGrip = GripMode.STANDARD,
             playerCanHalfSword = true,
             kickReady = true,
             playerGuard = false,
+            enemyGrip = GripMode.STANDARD,
+            enemyCanHalfSword = true,
+            enemyKickReady = true,
+            enemyGuard = false,
+            p1FallenAlive = false,
+            p2FallenAlive = false,
+            p1StandUpProgress = 0f,
+            p2StandUpProgress = 0f,
         ),
     )
 
@@ -348,6 +382,15 @@ private fun ArenaBottomControls(
     val onGuardChange = remember(viewModel) { { held: Boolean -> viewModel.setGuardHold(held) } }
 
     if (!ui.visible) return
+
+    if (ui.isLocalPvp) {
+        LocalPvpBottomControls(
+            viewModel = viewModel,
+            ui = ui,
+            modifier = modifier,
+        )
+        return
+    }
 
     Box(
         modifier = modifier
@@ -453,18 +496,20 @@ private fun ArenaOverlays(
     onExitToTitle: () -> Unit,
     onMultiplayerRematch: () -> Unit,
     onMultiplayerExit: () -> Unit,
+    onLocalSetupExit: () -> Unit,
 ) {
     val overlayFlow = remember(viewModel) {
         viewModel.hudState.map { hud ->
             OverlayModeUi(
                 boutOutcome = hud.boutOutcome,
                 isPaused = hud.isPaused,
-                showStandUpSpam = hud.localFallen && !hud.localDead && hud.boutOutcome == BoutOutcome.NONE && !hud.isPaused,
+                isLocalPvp = hud.isLocalPvp,
+                showStandUpSpam = !hud.isLocalPvp && hud.localFallen && !hud.localDead && hud.boutOutcome == BoutOutcome.NONE && !hud.isPaused,
             )
         }.distinctUntilChanged()
     }
     val mode by overlayFlow.collectAsStateWithLifecycle(
-        initialValue = OverlayModeUi(BoutOutcome.NONE, isPaused = false, showStandUpSpam = false),
+        initialValue = OverlayModeUi(BoutOutcome.NONE, isPaused = false, isLocalPvp = false, showStandUpSpam = false),
     )
 
     if (mode.showStandUpSpam) {
@@ -518,27 +563,29 @@ private fun ArenaOverlays(
                         ) {
                             Text("RESTART BOUT", style = MaterialTheme.typography.labelLarge, color = ParchmentBright)
                         }
-                        OutlinedButton(
-                            onClick = { onShowCheatsDialog(true) },
-                            border = BorderStroke(1.dp, if (cheats.unlocked) ForgedGold else IronBorder),
-                            shape = RoundedCornerShape(4.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("pause_cheats_button"),
-                        ) {
-                            Icon(
-                                imageVector = if (cheats.unlocked) Icons.Default.LockOpen else Icons.Default.Lock,
-                                contentDescription = null,
-                                tint = if (cheats.unlocked) ForgedGold else ParchmentMuted,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "CHEATS",
-                                style = MaterialTheme.typography.labelLarge,
-                                color = if (cheats.unlocked) ForgedGold else ParchmentBright,
-                            )
+                        if (!hud.isLocalPvp) {
+                            OutlinedButton(
+                                onClick = { onShowCheatsDialog(true) },
+                                border = BorderStroke(1.dp, if (cheats.unlocked) ForgedGold else IronBorder),
+                                shape = RoundedCornerShape(4.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("pause_cheats_button"),
+                            ) {
+                                Icon(
+                                    imageVector = if (cheats.unlocked) Icons.Default.LockOpen else Icons.Default.Lock,
+                                    contentDescription = null,
+                                    tint = if (cheats.unlocked) ForgedGold else ParchmentMuted,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "CHEATS",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = if (cheats.unlocked) ForgedGold else ParchmentBright,
+                                )
+                            }
                         }
                     }
                     OutlinedButton(
@@ -609,7 +656,13 @@ private fun ArenaOverlays(
             onNextChallenger = { viewModel.nextChallenger() },
             onRematch = { if (hud.isMultiplayer) onMultiplayerRematch() else viewModel.rematch() },
             onArmory = onOpenArmory,
-            onExit = { if (hud.isMultiplayer) onMultiplayerExit() else onExitToTitle() },
+            onExit = {
+                when {
+                    hud.isMultiplayer -> onMultiplayerExit()
+                    hud.isLocalPvp -> onLocalSetupExit()
+                    else -> onExitToTitle()
+                }
+            },
         )
     }
 }
@@ -932,12 +985,18 @@ private fun OutcomeOverlay(
     onExit: () -> Unit,
 ) {
     val isVictory = hud.boutOutcome == BoutOutcome.VICTORY
-    val titleColor = if (isVictory) VictoryEmerald else ArterialCrimson
-    val titleText = when (hud.boutOutcome) {
-        BoutOutcome.VICTORY -> stringResource(R.string.label_victory)
-        BoutOutcome.DEFEAT -> stringResource(R.string.label_defeat)
-        BoutOutcome.YIELD -> stringResource(R.string.label_yield)
-        BoutOutcome.NONE -> ""
+    val titleColor = when {
+        hud.isLocalPvp -> ForgedGold
+        isVictory -> VictoryEmerald
+        else -> ArterialCrimson
+    }
+    val titleText = when {
+        hud.isLocalPvp && hud.boutOutcome == BoutOutcome.VICTORY -> "${hud.playerName} WINS"
+        hud.isLocalPvp && hud.boutOutcome == BoutOutcome.DEFEAT -> "${hud.enemyName} WINS"
+        hud.boutOutcome == BoutOutcome.VICTORY -> stringResource(R.string.label_victory)
+        hud.boutOutcome == BoutOutcome.DEFEAT -> stringResource(R.string.label_defeat)
+        hud.boutOutcome == BoutOutcome.YIELD -> stringResource(R.string.label_yield)
+        else -> ""
     }
 
     Box(
@@ -949,7 +1008,7 @@ private fun OutcomeOverlay(
         Surface(
             shape = RoundedCornerShape(8.dp),
             color = IronCharcoal,
-            border = BorderStroke(1.5.dp, if (isVictory) ForgedGold else ArterialCrimson),
+            border = BorderStroke(1.5.dp, if (isVictory || hud.isLocalPvp) ForgedGold else ArterialCrimson),
             modifier = Modifier
                 .padding(24.dp)
                 .widthIn(max = 380.dp)
@@ -963,10 +1022,12 @@ private fun OutcomeOverlay(
                     text = titleText,
                     style = MaterialTheme.typography.displayMedium,
                     color = titleColor,
+                    textAlign = TextAlign.Center,
                 )
                 Text(
                     text = when {
                         hud.isMultiplayer -> "ROUND ${hud.multiplayerRound}  •  ${hud.playerName} vs ${hud.enemyName}"
+                        hud.isLocalPvp -> "LOCAL 2P  •  ${hud.playerName} vs ${hud.enemyName}"
                         hud.isBossLevel -> "BOSS LVL ${hud.enemyLevel}  •  vs ${hud.enemyName} (${hud.enemyTierTitle})"
                         else -> "LVL ${hud.enemyLevel}  •  vs ${hud.enemyName} (${hud.enemyTierTitle})"
                     },
@@ -1064,7 +1125,7 @@ private fun OutcomeOverlay(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    if (!hud.isMultiplayer) {
+                    if (!hud.isMultiplayer && !hud.isLocalPvp) {
                         OutlinedButton(
                             onClick = onArmory,
                             shape = RoundedCornerShape(4.dp),
@@ -1081,7 +1142,11 @@ private fun OutcomeOverlay(
                         modifier = Modifier.weight(1f).height(48.dp),
                     ) {
                         Text(
-                            text = if (hud.isMultiplayer) "RETURN TO LOBBY" else stringResource(R.string.action_retreat),
+                            text = when {
+                                hud.isMultiplayer -> "RETURN TO LOBBY"
+                                hud.isLocalPvp -> "LOCAL SETUP"
+                                else -> stringResource(R.string.action_retreat)
+                            },
                             style = MaterialTheme.typography.labelMedium,
                             color = ParchmentMuted,
                         )
@@ -1201,29 +1266,381 @@ private fun ArenaCombatCanvas(
     getFrameTimeSec: () -> Float,
 ) {
     val frameCount by viewModel.frameCounter.collectAsStateWithLifecycle()
-    Canvas(
-        modifier = Modifier
-            .fillMaxSize()
-            .pointerInput(Unit) {
-                detectTapGestures(
-                    onDoubleTap = { viewModel.onBladeQuickThrust() },
+    val isLocalPvp by remember(viewModel) {
+        viewModel.hudState.map { it.isLocalPvp }.distinctUntilChanged()
+    }.collectAsStateWithLifecycle(initialValue = false)
+
+    Box(modifier = Modifier.fillMaxSize()) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val _tick = frameCount
+            with(renderer) {
+                renderScene(viewModel.physics, getFrameTimeSec() + (_tick * 0f))
+            }
+            if (isLocalPvp) {
+                val midX = size.width * 0.5f
+                drawLine(
+                    color = ForgedGold.copy(alpha = 0.22f),
+                    start = Offset(midX, 0f),
+                    end = Offset(midX, size.height),
+                    strokeWidth = 2f,
                 )
             }
+        }
+
+        if (isLocalPvp) {
+            Row(modifier = Modifier.fillMaxSize()) {
+                // Left half drives P1 blade
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxSize()
+                        .pointerInput(Unit) {
+                            detectTapGestures(onDoubleTap = { viewModel.onBladeQuickThrust() })
+                        }
+                        .pointerInput(Unit) {
+                            detectDragGestures(
+                                onDragEnd = { viewModel.onBladeRelease() },
+                                onDragCancel = { viewModel.onBladeRelease() },
+                                onDrag = { change, dragAmount ->
+                                    change.consume()
+                                    viewModel.onBladeDragDelta(dragAmount.x, dragAmount.y, density)
+                                },
+                            )
+                        },
+                )
+                // Right half drives P2 blade simultaneously via multi-touch
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxSize()
+                        .pointerInput(Unit) {
+                            detectTapGestures(onDoubleTap = { viewModel.onLocalP2BladeQuickThrust() })
+                        }
+                        .pointerInput(Unit) {
+                            detectDragGestures(
+                                onDragEnd = { viewModel.onLocalP2BladeRelease() },
+                                onDragCancel = { viewModel.onLocalP2BladeRelease() },
+                                onDrag = { change, dragAmount ->
+                                    change.consume()
+                                    viewModel.onLocalP2BladeDragDelta(dragAmount.x, dragAmount.y, density)
+                                },
+                            )
+                        },
+                )
+            }
+        } else {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .pointerInput(Unit) {
+                        detectTapGestures(
+                            onDoubleTap = { viewModel.onBladeQuickThrust() },
+                        )
+                    }
+                    .pointerInput(Unit) {
+                        detectDragGestures(
+                            onDragStart = { /* blade immediately tracks delta */ },
+                            onDragEnd = { viewModel.onBladeRelease() },
+                            onDragCancel = { viewModel.onBladeRelease() },
+                            onDrag = { change, dragAmount ->
+                                change.consume()
+                                viewModel.onBladeDragDelta(dragAmount.x, dragAmount.y, density)
+                            },
+                        )
+                    },
+            )
+        }
+    }
+}
+
+@Composable
+private fun LocalPvpBottomControls(
+    viewModel: GameViewModel,
+    ui: BottomControlsUi,
+    modifier: Modifier = Modifier,
+) {
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .windowInsetsPadding(WindowInsets.safeDrawing),
+    ) {
+        Row(
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.Bottom,
+        ) {
+            // P1 Left Dock
+            if (ui.p1FallenAlive) {
+                LocalStandUpButton(
+                    label = "P1 STAND UP",
+                    progress = ui.p1StandUpProgress,
+                    accent = ForgedGold,
+                    onTap = { viewModel.onStandUpTap() },
+                    tag = "local_p1_standup_button",
+                )
+            } else {
+                LocalFighterDock(
+                    accent = ForgedGold,
+                    prefix = "local_p1",
+                    grip = ui.playerGrip,
+                    canHalfSword = ui.playerCanHalfSword,
+                    kickReady = ui.kickReady,
+                    guardActive = ui.playerGuard,
+                    mirrorRight = false,
+                    onMoveChange = { viewModel.setMoveInput(it) },
+                    onSlash = { viewModel.onBladeQuickSlash() },
+                    onThrust = { viewModel.onBladeQuickThrust() },
+                    onKick = { viewModel.triggerKick() },
+                    onToggleHalfSword = { viewModel.toggleHalfSword() },
+                    onGuardChange = { viewModel.setGuardHold(it) },
+                )
+            }
+
+            // P2 Right Dock
+            if (ui.p2FallenAlive) {
+                LocalStandUpButton(
+                    label = "P2 STAND UP",
+                    progress = ui.p2StandUpProgress,
+                    accent = ArterialCrimson,
+                    onTap = { viewModel.onLocalP2StandUpTap() },
+                    tag = "local_p2_standup_button",
+                )
+            } else {
+                LocalFighterDock(
+                    accent = ArterialCrimson,
+                    prefix = "local_p2",
+                    grip = ui.enemyGrip,
+                    canHalfSword = ui.enemyCanHalfSword,
+                    kickReady = ui.enemyKickReady,
+                    guardActive = ui.enemyGuard,
+                    mirrorRight = true,
+                    onMoveChange = { viewModel.setLocalP2MoveInput(it) },
+                    onSlash = { viewModel.onLocalP2BladeQuickSlash() },
+                    onThrust = { viewModel.onLocalP2BladeQuickThrust() },
+                    onKick = { viewModel.triggerLocalP2Kick() },
+                    onToggleHalfSword = { viewModel.toggleLocalP2HalfSword() },
+                    onGuardChange = { viewModel.setLocalP2GuardHold(it) },
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun LocalFighterDock(
+    accent: androidx.compose.ui.graphics.Color,
+    prefix: String,
+    grip: GripMode,
+    canHalfSword: Boolean,
+    kickReady: Boolean,
+    guardActive: Boolean,
+    mirrorRight: Boolean,
+    onMoveChange: (Float) -> Unit,
+    onSlash: () -> Unit,
+    onThrust: () -> Unit,
+    onKick: () -> Unit,
+    onToggleHalfSword: () -> Unit,
+    onGuardChange: (Boolean) -> Unit,
+) {
+    val actionButtons: @Composable () -> Unit = {
+        Column(
+            horizontalAlignment = if (mirrorRight) Alignment.End else Alignment.Start,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                CompactHoldButton(
+                    label = "GRD",
+                    active = guardActive,
+                    accent = accent,
+                    onHoldChange = onGuardChange,
+                    tag = "${prefix}_guard_button",
+                )
+                CombatActionButton(
+                    label = "KICK",
+                    enabled = kickReady,
+                    accent = BalanceAmber,
+                    onClick = onKick,
+                    tag = "${prefix}_kick_button",
+                )
+                CombatToggleChip(
+                    label = if (grip == GripMode.HALF_SWORD) "HALF" else "1H",
+                    active = grip == GripMode.HALF_SWORD,
+                    enabled = canHalfSword,
+                    onClick = onToggleHalfSword,
+                    tag = "${prefix}_grip_button",
+                )
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                CombatActionButton(
+                    label = "SLASH",
+                    enabled = true,
+                    accent = accent,
+                    onClick = onSlash,
+                    tag = "${prefix}_slash_button",
+                )
+                CombatActionButton(
+                    label = "THRUST",
+                    enabled = true,
+                    accent = ArterialCrimson,
+                    onClick = onThrust,
+                    tag = "${prefix}_thrust_button",
+                )
+                LocalStepButton(
+                    isLeft = true,
+                    accent = accent,
+                    onHold = { held -> onMoveChange(if (held) -1f else 0f) },
+                    tag = "${prefix}_left_button",
+                )
+                LocalStepButton(
+                    isLeft = false,
+                    accent = accent,
+                    onHold = { held -> onMoveChange(if (held) 1f else 0f) },
+                    tag = "${prefix}_right_button",
+                )
+            }
+        }
+    }
+    actionButtons()
+}
+
+@Composable
+private fun LocalStepButton(
+    isLeft: Boolean,
+    accent: androidx.compose.ui.graphics.Color,
+    onHold: (Boolean) -> Unit,
+    tag: String,
+) {
+    var pressed by remember { mutableStateOf(false) }
+    Surface(
+        shape = RoundedCornerShape(6.dp),
+        color = if (pressed) accent.copy(alpha = 0.35f) else IronCharcoal.copy(alpha = 0.84f),
+        border = BorderStroke(1.25.dp, if (pressed) accent else IronBorder),
+        modifier = Modifier
+            .size(48.dp)
             .pointerInput(Unit) {
-                detectDragGestures(
-                    onDragStart = { /* blade immediately tracks delta */ },
-                    onDragEnd = { viewModel.onBladeRelease() },
-                    onDragCancel = { viewModel.onBladeRelease() },
-                    onDrag = { change, dragAmount ->
-                        change.consume()
-                        viewModel.onBladeDragDelta(dragAmount.x, dragAmount.y, density)
+                detectTapGestures(
+                    onPress = {
+                        pressed = true
+                        onHold(true)
+                        tryAwaitRelease()
+                        pressed = false
+                        onHold(false)
                     },
                 )
-            },
+            }
+            .testTag(tag),
     ) {
-        val _tick = frameCount
-        with(renderer) {
-            renderScene(viewModel.physics, getFrameTimeSec() + (_tick * 0f))
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = if (isLeft) {
+                    Icons.AutoMirrored.Filled.KeyboardArrowLeft
+                } else {
+                    Icons.AutoMirrored.Filled.KeyboardArrowRight
+                },
+                contentDescription = if (isLeft) "Step left" else "Step right",
+                tint = if (pressed) accent else ParchmentBright,
+                modifier = Modifier.size(22.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun CompactHoldButton(
+    label: String,
+    active: Boolean,
+    accent: androidx.compose.ui.graphics.Color,
+    onHoldChange: (Boolean) -> Unit,
+    tag: String,
+) {
+    var pressed by remember { mutableStateOf(false) }
+    val engaged = active || pressed
+    Surface(
+        shape = RoundedCornerShape(6.dp),
+        color = if (engaged) accent.copy(alpha = 0.32f) else IronCharcoal.copy(alpha = 0.82f),
+        border = BorderStroke(1.25.dp, if (engaged) accent else IronBorder),
+        modifier = Modifier
+            .height(48.dp)
+            .width(74.dp)
+            .pointerInput(Unit) {
+                detectTapGestures(
+                    onPress = {
+                        pressed = true
+                        onHoldChange(true)
+                        tryAwaitRelease()
+                        pressed = false
+                        onHoldChange(false)
+                    },
+                )
+            }
+            .testTag(tag),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.Center,
+            modifier = Modifier.padding(horizontal = 6.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Default.Shield,
+                contentDescription = null,
+                tint = if (engaged) accent else ParchmentMuted,
+                modifier = Modifier.size(14.dp),
+            )
+            Spacer(modifier = Modifier.width(3.dp))
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                color = if (engaged) accent else ParchmentBright,
+            )
+        }
+    }
+}
+
+@Composable
+private fun LocalStandUpButton(
+    label: String,
+    progress: Float,
+    accent: androidx.compose.ui.graphics.Color,
+    onTap: () -> Unit,
+    tag: String,
+) {
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = IronObsidian.copy(alpha = 0.90f),
+        border = BorderStroke(2.dp, accent),
+        modifier = Modifier
+            .width(190.dp)
+            .pointerInput(Unit) {
+                detectTapGestures(onPress = { onTap() })
+            }
+            .testTag(tag),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Text(
+                text = "TAP: $label",
+                style = MaterialTheme.typography.labelLarge,
+                color = accent,
+            )
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(10.dp)
+                    .background(IronCharcoal, RoundedCornerShape(5.dp)),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(progress.coerceIn(0f, 1f))
+                        .height(10.dp)
+                        .background(accent, RoundedCornerShape(5.dp)),
+                )
+            }
         }
     }
 }

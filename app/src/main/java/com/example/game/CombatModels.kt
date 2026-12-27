@@ -5,6 +5,7 @@ import androidx.compose.runtime.Immutable
 enum class ScreenRoute {
     TITLE,
     ARMORY,
+    LOCAL,
     MULTIPLAYER,
     ARENA,
 }
@@ -627,6 +628,7 @@ data class CombatHudState(
     val playerWeaponName: String = WeaponType.LONGSWORD.displayName,
     val playerTierTitle: String = ArmorTier.COMMONER.title,
     val playerName: String = "YOU",
+    val isLocalPvp: Boolean = false,
     val isMultiplayer: Boolean = false,
     val isLocalHost: Boolean = true,
     val multiplayerRound: Int = 1,

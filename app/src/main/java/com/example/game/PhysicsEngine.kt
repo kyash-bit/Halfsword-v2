@@ -69,11 +69,14 @@ class PhysicsEngine {
     private val demoAiLeft = AiDuelist(0x1F9B47L)
     var isDemoMode = false
         private set
+    var isLocalPvpMode = false
+        private set
     var isMultiplayerMode = false
         private set
     var isMultiplayerHost = false
         private set
     var remoteEnemyInput = FighterControlInput()
+    var localP2Input = FighterControlInput()
     var multiplayerOutcomeCode = "NONE"
     var cheats: CheatState = CheatState()
     var goreQuality: QualityLevel = QualityLevel.HIGH
@@ -83,7 +86,7 @@ class PhysicsEngine {
     private var guestLastAppliedSeq = -1L
     private val rng = Random(System.nanoTime())
 
-    private fun allowCheats(): Boolean = !isDemoMode && !isMultiplayerMode
+    private fun allowCheats(): Boolean = !isDemoMode && !isMultiplayerMode && !isLocalPvpMode
 
     fun applyQualitySettings(
         gore: QualityLevel,
@@ -292,8 +295,62 @@ class PhysicsEngine {
         isMultiplayerHost = false
         remoteEnemyInput = FighterControlInput()
         multiplayerOutcomeCode = "NONE"
+        isLocalPvpMode = false
+        localP2Input = FighterControlInput()
         guestLastAppliedSeq = -1L
         demoRestartTimer = 0f
+    }
+
+    fun startLocalBout(
+        p1Name: String,
+        p1Tier: ArmorTier,
+        p1Weapon: WeaponType,
+        p1Loadout: ArmorLoadout,
+        p2Name: String,
+        p2Tier: ArmorTier,
+        p2Weapon: WeaponType,
+        p2Loadout: ArmorLoadout,
+        twoPlayer: Boolean,
+    ) {
+        startBout(
+            playerTier = p1Tier,
+            playerWeapon = p1Weapon,
+            enemyTier = p2Tier,
+            enemyWeapon = p2Weapon,
+            playerLoadout = p1Loadout,
+            enemyLoadout = p2Loadout,
+        )
+        player = Fighter(
+            isPlayer = true,
+            tier = p1Tier,
+            weapon = p1Weapon,
+            startX = -1.35f,
+            facingDir = 1f,
+            customArmorLoadout = p1Loadout,
+            customDisplayName = p1Name,
+        )
+        enemy = Fighter(
+            isPlayer = false,
+            tier = p2Tier,
+            weapon = p2Weapon,
+            startX = 1.35f,
+            facingDir = -1f,
+            customArmorLoadout = p2Loadout,
+            customDisplayName = p2Name,
+        )
+        updateDerivedPose(player, 0f)
+        updateDerivedPose(enemy, 0f)
+        isDemoMode = false
+        isMultiplayerMode = false
+        isMultiplayerHost = false
+        isLocalPvpMode = twoPlayer
+        localP2Input = FighterControlInput()
+        statusBanner = if (twoPlayer) "LOCAL 2P DUEL" else "SKIRMISH"
+        statusBannerTimer = 1.5f
+    }
+
+    fun onLocalP2StandUpTap() {
+        onEnemyStandUpTap()
     }
 
     fun startMultiplayerBout(
@@ -535,6 +592,7 @@ class PhysicsEngine {
 
         val enemyInput = when {
             isMultiplayerHost -> remoteEnemyInput
+            isLocalPvpMode -> localP2Input
             allowCheats() && cheats.mods.enemyPassive -> FighterControlInput()
             else -> {
                 val raw = aiDuelist.computeInput(enemy, player, dt, boutTime)
@@ -730,7 +788,7 @@ class PhysicsEngine {
         if (desiredGrip != f.gripMode) {
             f.gripMode = desiredGrip
             soundQueue.add(CombatSound.GripShift)
-            if (f.isPlayer || isMultiplayerMode) {
+            if (f.isPlayer || isMultiplayerMode || isLocalPvpMode) {
                 addCallout(
                     text = if (desiredGrip == GripMode.HALF_SWORD) "HALF-SWORD" else "STANDARD",
                     x = f.x,
@@ -1946,6 +2004,25 @@ class PhysicsEngine {
             return
         }
 
+        if (isLocalPvpMode) {
+            if (enemy.isFallen && (enemy.isDead || enemy.hp <= 0.08f || (!enemy.isDead && enemy.standUpProgress <= 0.01f && enemy.fallTimer > 9.5f))) {
+                outcome = BoutOutcome.VICTORY
+                statusBanner = "${player.displayName.uppercase()} WINS"
+                statusBannerTimer = 99f
+                soundQueue.add(CombatSound.CrowdCheer)
+            } else if (player.isFallen && (player.isDead || player.hp <= 0.05f || (!player.isDead && player.standUpProgress <= 0.01f && player.fallTimer > 9.5f))) {
+                outcome = BoutOutcome.DEFEAT
+                statusBanner = "${enemy.displayName.uppercase()} WINS"
+                statusBannerTimer = 99f
+                soundQueue.add(CombatSound.CrowdCheer)
+            } else if (enemy.hp <= 0.0f) {
+                triggerKnockdown(enemy, player.facing * 2.5f, isLethal = true)
+            } else if (player.hp <= 0.0f) {
+                triggerKnockdown(player, enemy.facing * 2.5f, isLethal = true)
+            }
+            return
+        }
+
         if (enemy.isFallen && (enemy.isDead || enemy.hp <= 0.08f || enemy.fallTimer > 2.2f)) {
             outcome = BoutOutcome.VICTORY
             statusBanner = "VICTORY"
@@ -2710,16 +2787,17 @@ class PhysicsEngine {
         multiplayerSession: ActiveMultiplayerSession? = null,
     ): CombatHudState {
         val isMp = multiplayerSession != null || isMultiplayerMode
+        val isLocal2p = !isMp && isLocalPvpMode
         val isLocalHost = multiplayerSession?.isHost ?: true
-        val leftName = if (isMp) {
-            if (isLocalHost) "${player.displayName.uppercase()} (YOU)" else player.displayName.uppercase()
-        } else {
-            "YOU"
+        val leftName = when {
+            isMp -> if (isLocalHost) "${player.displayName.uppercase()} (YOU)" else player.displayName.uppercase()
+            isLocal2p -> player.displayName.uppercase()
+            else -> "YOU"
         }
-        val rightName = if (isMp) {
-            if (!isLocalHost) "${enemy.displayName.uppercase()} (YOU)" else enemy.displayName.uppercase()
-        } else {
-            enemy.displayName
+        val rightName = when {
+            isMp -> if (!isLocalHost) "${enemy.displayName.uppercase()} (YOU)" else enemy.displayName.uppercase()
+            isLocal2p -> enemy.displayName.uppercase()
+            else -> enemy.displayName
         }
         return CombatHudState(
             playerHp = player.hp,
@@ -2735,6 +2813,7 @@ class PhysicsEngine {
             playerWeaponName = player.weapon.displayName,
             playerTierTitle = player.tier.title,
             playerName = leftName,
+            isLocalPvp = isLocal2p,
             isMultiplayer = isMp,
             isLocalHost = isLocalHost,
             multiplayerRound = (multiplayerSession?.roundNumber ?: 1L).toInt(),
@@ -2758,10 +2837,10 @@ class PhysicsEngine {
             parries = parries,
             gapCrits = gapCrits,
             isPaused = isPaused,
-            isTournamentMode = isTournamentMode && !isMp,
+            isTournamentMode = isTournamentMode && !isMp && !isLocal2p,
             currentTierIndex = currentTierIndex,
             enemyLevel = enemy.level,
-            isBossLevel = !isMp && enemy.isBoss,
+            isBossLevel = !isMp && !isLocal2p && enemy.isBoss,
             winStreak = winStreak,
             statusBanner = statusBanner,
             kickReady = player.kickCooldown <= 0f,

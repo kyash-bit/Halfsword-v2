@@ -34,6 +34,7 @@ import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Paid
+import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.VolumeOff
@@ -91,6 +92,7 @@ fun TitleScreen(
     cheats: CheatState,
     onEnterLists: () -> Unit,
     onOpenArmory: () -> Unit,
+    onOpenLocal: () -> Unit,
     onOpenMultiplayer: () -> Unit,
     onToggleMute: () -> Unit,
     onUnlockCheats: (String) -> Boolean,
@@ -459,6 +461,32 @@ fun TitleScreen(
                             }
 
                             OutlinedButton(
+                                onClick = onOpenLocal,
+                                shape = RoundedCornerShape(6.dp),
+                                border = BorderStroke(1.25.dp, ForgedGold.copy(alpha = 0.78f)),
+                                colors = ButtonDefaults.outlinedButtonColors(
+                                    containerColor = IronObsidian.copy(alpha = 0.88f),
+                                    contentColor = ParchmentBright,
+                                ),
+                                modifier = Modifier
+                                    .height(50.dp)
+                                    .testTag("title_local_button"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.People,
+                                    contentDescription = stringResource(R.string.cd_local),
+                                    tint = ForgedGold,
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(modifier = Modifier.width(5.dp))
+                                Text(
+                                    text = stringResource(R.string.action_local),
+                                    style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 1.3.sp),
+                                    color = ParchmentBright,
+                                )
+                            }
+
+                            OutlinedButton(
                                 onClick = onOpenMultiplayer,
                                 shape = RoundedCornerShape(6.dp),
                                 border = BorderStroke(1.25.dp, ForgedGold.copy(alpha = 0.78f)),
@@ -476,10 +504,10 @@ fun TitleScreen(
                                     tint = ForgedGold,
                                     modifier = Modifier.size(18.dp),
                                 )
-                                Spacer(modifier = Modifier.width(6.dp))
+                                Spacer(modifier = Modifier.width(5.dp))
                                 Text(
                                     text = stringResource(R.string.action_multiplayer),
-                                    style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 1.4.sp),
+                                    style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 1.2.sp),
                                     color = ParchmentBright,
                                 )
                             }

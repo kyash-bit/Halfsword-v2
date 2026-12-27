@@ -69,6 +69,14 @@ jobs:
           distribution: 'temurin'
           java-version: '21'
 
+      - name: Check Firebase config
+        run: |
+          if [ ! -s app/google-services.json ]; then
+            echo "::warning::app/google-services.json is missing; Google Sign-In/Firestore will be unconfigured in this APK."
+          else
+            echo "app/google-services.json found."
+          fi
+
       - name: Cache Android SDK API 37
         id: sdk-cache
         uses: actions/cache@v6
@@ -78,25 +86,32 @@ jobs:
             ${{ env.ANDROID_HOME }}/platforms/android-37
             ${{ env.ANDROID_HOME }}/build-tools/37.0.0
             ${{ env.ANDROID_HOME }}/licenses
-          key: android-sdk-37-v1
+          key: android-sdk-37-v2
 
-      - name: Install Android SDK API 37 (only on cache miss)
-        if: steps.sdk-cache.outputs.cache-hit != 'true'
+      - name: Ensure Android SDK API 37 & licenses
         run: |
-          SDK_BIN="$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager"
+          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+          SDK_BIN="$SDK_ROOT/cmdline-tools/latest/bin/sdkmanager"
           if [ ! -x "$SDK_BIN" ]; then
-            SDK_BIN="$(command -v sdkmanager)"
+            SDK_BIN="$(command -v sdkmanager || true)"
           fi
-          (yes || true) | "$SDK_BIN" --licenses > /dev/null
-          if [ ! -d "$ANDROID_HOME/platforms/android-37.0" ] && [ ! -d "$ANDROID_HOME/platforms/android-37" ]; then
-            "$SDK_BIN" --install "platforms;android-37.0" "build-tools;37.0.0" \
-              || "$SDK_BIN" --install "platforms;android-37" \
-              || echo "::warning::Could not preinstall API 37; Gradle will download it."
+          if [ -n "$SDK_BIN" ]; then
+            (yes || true) | "$SDK_BIN" --licenses > /dev/null || true
+            if [ ! -d "$SDK_ROOT/platforms/android-37.0" ] && [ ! -d "$SDK_ROOT/platforms/android-37" ]; then
+              "$SDK_BIN" --install "platforms;android-37.0" \
+                || "$SDK_BIN" --install "platforms;android-37" \
+                || echo "::warning::Could not preinstall API 37 platform; Gradle will download it."
+            fi
+            if [ ! -d "$SDK_ROOT/build-tools/37.0.0" ]; then
+              "$SDK_BIN" --install "build-tools;37.0.0" \
+                || echo "::warning::Could not preinstall build-tools 37.0.0; Gradle will download it."
+            fi
           fi
 
       - name: Set up Gradle cache
         uses: gradle/actions/setup-gradle@v6
         with:
+          cache-provider: basic
           dependency-graph: disabled
           build-scan-publish: false
 
@@ -120,10 +135,10 @@ jobs:
 
       - name: Run unit tests (optional)
         if: inputs.run_tests == true
-        run: ./gradlew :app:testDebugUnitTest --build-cache --parallel --no-daemon
+        run: ./gradlew :app:testDebugUnitTest -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8" --no-configuration-cache --build-cache --parallel --no-daemon --stacktrace
 
       - name: Build debug APK
-        run: ./gradlew :app:assembleDebug --build-cache --parallel --no-daemon -x lint -x test
+        run: ./gradlew :app:assembleDebug -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8" --no-configuration-cache --build-cache --parallel --no-daemon --stacktrace -x lint -x test
 
       - name: Publish release
         env:

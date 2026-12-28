@@ -164,11 +164,15 @@ fun onGoogleSignInClicked(
         return
     }
     val auth = safeAuthOrNull(context) ?: run {
-        onAuthError("Online multiplayer is unavailable in this build (Firebase config missing).")
+        onAuthError(
+            "Online multiplayer is unavailable in this build (Firebase config missing). " +
+                "Build/export the APK from AI Studio, or add GOOGLE_SERVICES_JSON and DEBUG_KEYSTORE_BASE64 " +
+                "to your GitHub repository secrets and re-run the release build.",
+        )
         return
     }
     val clientId = resolveWebClientId(context) ?: run {
-        onAuthError("Google Sign-In configuration missing: default_web_client_id not found")
+        onAuthError("Google Sign-In config missing (default_web_client_id). Check google-services.json and rebuild.")
         return
     }
     val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()

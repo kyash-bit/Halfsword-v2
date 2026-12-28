@@ -24,8 +24,11 @@ class ExampleRobolectricTest {
   @Test
   fun `main activity launches without crashing`() {
     val context = ApplicationProvider.getApplicationContext<Context>()
-    // Must never throw even if FirebaseApp is uninitialized in test/CI builds
-    safeAuthOrNull(context)
+    val hasGoogleServices = context.resources.getIdentifier("google_app_id", "string", context.packageName) != 0
+    val auth = safeAuthOrNull(context)
+    if (hasGoogleServices) {
+      assertTrue("Expected FirebaseAuth when google-services.json is bundled", auth != null)
+    }
     val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
     assertTrue("Expected MainActivity instance", controller.get() != null)
   }

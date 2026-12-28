@@ -1,9 +1,9 @@
 package com.example.game
 
+import android.annotation.SuppressLint
 import android.app.Activity
 import android.content.Context
 import android.content.ContextWrapper
-import android.content.res.Resources
 import android.util.Log
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
@@ -37,7 +37,6 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
-import com.example.R
 import com.example.ui.theme.ForgedGold
 import com.example.ui.theme.Oxblood
 import com.example.ui.theme.ParchmentBright
@@ -296,11 +295,12 @@ fun sanitizeKnightName(rawName: String?): String {
     }
 }
 
+@SuppressLint("DiscouragedApi")
 private fun resolveWebClientId(context: Context): String? {
+    val resId = context.resources.getIdentifier("default_web_client_id", "string", context.packageName)
+    if (resId == 0) return null
     return try {
-        context.getString(R.string.default_web_client_id).takeIf { it.isNotBlank() }
-    } catch (_: Resources.NotFoundException) {
-        null
+        context.getString(resId).takeIf { it.isNotBlank() }
     } catch (_: Exception) {
         null
     }

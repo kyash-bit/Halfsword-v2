@@ -12,8 +12,10 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -28,8 +30,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
@@ -443,20 +447,28 @@ private fun ArenaBottomControls(
             }
         }
 
-        Row(
+        BoxWithConstraints(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
-            verticalAlignment = Alignment.Bottom,
+                .fillMaxWidth(),
         ) {
-            if (leftHanded) {
-                actionsColumn()
-                FootworkSlider(onMoveChange = onMoveChange)
-            } else {
-                FootworkSlider(onMoveChange = onMoveChange)
-                actionsColumn()
+            Row(
+                modifier = Modifier
+                    .horizontalScroll(rememberScrollState())
+                    .widthIn(min = maxWidth)
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Bottom,
+            ) {
+                if (leftHanded) {
+                    actionsColumn()
+                    Spacer(modifier = Modifier.width(12.dp))
+                    FootworkSlider(onMoveChange = onMoveChange)
+                } else {
+                    FootworkSlider(onMoveChange = onMoveChange)
+                    Spacer(modifier = Modifier.width(12.dp))
+                    actionsColumn()
+                }
             }
         }
 
@@ -536,7 +548,9 @@ private fun ArenaOverlays(
                     .fillMaxWidth(),
             ) {
                 Column(
-                    modifier = Modifier.padding(22.dp),
+                    modifier = Modifier
+                        .verticalScroll(rememberScrollState())
+                        .padding(22.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
@@ -1017,7 +1031,9 @@ private fun OutcomeOverlay(
                 .fillMaxWidth(),
         ) {
             Column(
-                modifier = Modifier.padding(24.dp),
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(
@@ -1124,7 +1140,9 @@ private fun OutcomeOverlay(
                 Spacer(modifier = Modifier.height(10.dp))
 
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     if (!hud.isMultiplayer && !hud.isLocalPvp) {
@@ -1132,16 +1150,26 @@ private fun OutcomeOverlay(
                             onClick = onArmory,
                             shape = RoundedCornerShape(4.dp),
                             border = BorderStroke(1.dp, IronBorder),
-                            modifier = Modifier.weight(1f).height(48.dp),
+                            modifier = Modifier
+                                .widthIn(min = 120.dp)
+                                .height(48.dp),
                         ) {
-                            Text(stringResource(R.string.action_armory), style = MaterialTheme.typography.labelMedium, color = ForgedGold)
+                            Text(
+                                stringResource(R.string.action_armory),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = ForgedGold,
+                                maxLines = 1,
+                                softWrap = false,
+                            )
                         }
                     }
                     OutlinedButton(
                         onClick = onExit,
                         shape = RoundedCornerShape(4.dp),
                         border = BorderStroke(1.dp, IronBorder),
-                        modifier = Modifier.weight(1f).height(48.dp),
+                        modifier = Modifier
+                            .widthIn(min = 136.dp)
+                            .height(48.dp),
                     ) {
                         Text(
                             text = when {
@@ -1151,6 +1179,8 @@ private fun OutcomeOverlay(
                             },
                             style = MaterialTheme.typography.labelMedium,
                             color = ParchmentMuted,
+                            maxLines = 1,
+                            softWrap = false,
                         )
                     }
                 }
@@ -1446,7 +1476,10 @@ private fun LocalFighterDock(
             horizontalAlignment = if (mirrorRight) Alignment.End else Alignment.Start,
             verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+            ) {
                 CompactHoldButton(
                     label = "GRD",
                     active = guardActive,

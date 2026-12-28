@@ -58,6 +58,7 @@ class ArenaRenderer {
         val pommel = Offset(cx - cosT * halfLenPx, cy + sinT * halfLenPx)
         val tip = Offset(cx + cosT * halfLenPx, cy - sinT * halfLenPx)
 
+        WeaponRenderer.activeDetailLevel = QualityLevel.HIGH
         if (showShield && weapon.hasShield) {
             drawShield(
                 pos = Offset(cx + w * 0.22f, cy + h * 0.08f),
@@ -141,6 +142,7 @@ class ArenaRenderer {
         val wy: (Float) -> Float = { y -> floorY - y * ppu }
 
         ArmorRenderer.activeDetailLevel = QualityLevel.HIGH
+        WeaponRenderer.activeDetailLevel = QualityLevel.HIGH
         drawShadow(fighter, wx, floorY, ppu)
         drawFighter(
             f = fighter,
@@ -298,33 +300,38 @@ class ArenaRenderer {
             }
         }
 
+        val effectiveGore = if (perfBoost && goreQ > QualityLevel.LOW) QualityLevel.LOW else goreQ
+        val effectiveFx = if (perfBoost && fxQ > QualityLevel.LOW) QualityLevel.LOW else fxQ
+
         // 3. Dropped weapons resting in the dirt
-        val dropped = engine.droppedWeapons
-        for (i in 0 until dropped.size) {
-            drawDroppedWeapon(dropped[i], ::wx, ::wy, ppu, goreQuality = goreQ)
-        }
-
-        // 4. Cast shadows under both fighters
-        if (detQ != QualityLevel.NONE) {
-            drawShadow(engine.player, ::wx, floorTopY, ppu)
-            drawShadow(engine.enemy, ::wx, floorTopY, ppu)
-        }
-
-        // 5. Render fighters + rolling severed heads / popped helmets
+        WeaponRenderer.activeDetailLevel = renderDetQ
         ArmorRenderer.activeDetailLevel = renderDetQ
         try {
+            val dropped = engine.droppedWeapons
+            for (i in 0 until dropped.size) {
+                drawDroppedWeapon(dropped[i], ::wx, ::wy, ppu, goreQuality = effectiveGore)
+            }
+
+            // 4. Cast shadows under both fighters
+            if (renderDetQ != QualityLevel.NONE) {
+                drawShadow(engine.player, ::wx, floorTopY, ppu)
+                drawShadow(engine.enemy, ::wx, floorTopY, ppu)
+            }
+
+            // 5. Render fighters + rolling severed heads / popped helmets
             if (engine.enemy.isFallen && !engine.player.isFallen) {
-                drawFighter(engine.enemy, ::wx, ::wy, ppu, frameTimeSec, goreQ, fxQ, perfBoost)
-                drawFighter(engine.player, ::wx, ::wy, ppu, frameTimeSec, goreQ, fxQ, perfBoost)
+                drawFighter(engine.enemy, ::wx, ::wy, ppu, frameTimeSec, effectiveGore, effectiveFx, perfBoost)
+                drawFighter(engine.player, ::wx, ::wy, ppu, frameTimeSec, effectiveGore, effectiveFx, perfBoost)
             } else {
-                drawFighter(engine.enemy, ::wx, ::wy, ppu, frameTimeSec, goreQ, fxQ, perfBoost)
-                drawFighter(engine.player, ::wx, ::wy, ppu, frameTimeSec, goreQ, fxQ, perfBoost)
+                drawFighter(engine.enemy, ::wx, ::wy, ppu, frameTimeSec, effectiveGore, effectiveFx, perfBoost)
+                drawFighter(engine.player, ::wx, ::wy, ppu, frameTimeSec, effectiveGore, effectiveFx, perfBoost)
             }
             with(GoreRenderer) {
                 drawSeveredParts(engine.severedParts, ppu, ::wx, ::wy)
             }
         } finally {
             ArmorRenderer.activeDetailLevel = QualityLevel.HIGH
+            WeaponRenderer.activeDetailLevel = QualityLevel.HIGH
         }
 
         // 6. Subtle diegetic blade-guidance arc for the player (hidden on title demo duel)

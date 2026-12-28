@@ -76,6 +76,8 @@ class PhysicsEngine {
     private var segP1y = 0f
     private var segP2x = 0f
     private var segP2y = 0f
+    private val ragdollInitVx = FloatArray(NodeIdx.COUNT)
+    private val ragdollInitVy = FloatArray(NodeIdx.COUNT)
     private val aiDuelist = AiDuelist(0x5A3C91L)
     private val demoAiLeft = AiDuelist(0x1F9B47L)
     var isDemoMode = false
@@ -529,21 +531,25 @@ class PhysicsEngine {
         if (!f.isFallen || f.isDead || outcome != BoutOutcome.NONE) return
         f.standUpProgress = (f.standUpProgress + 0.14f).coerceAtMost(1.0f)
         f.lastStandUpTapAge = 0f
-        // Gentle, grounded upward struggle nudge (in +Y-up Verlet, prevY < y gives upward velocity)
-        // Bleed horizontal/vertical wild velocities first so rapid tapping never compounds into a fling.
+        // Lock horizontal anchor in place and kill lateral slide velocity so spamming rises straight up
+        val anchorX = f.standUpAnchorX.coerceIn(-ARENA_HALF_WIDTH + 0.55f, ARENA_HALF_WIDTH - 0.55f)
+        f.standUpAnchorX = anchorX
         for (n in f.ragdollNodes) {
-            val vx = (n.x - n.prevX) * 0.35f
-            val vy = (n.y - n.prevY) * 0.35f
-            n.prevX = n.x - vx.coerceIn(-0.012f, 0.012f)
-            n.prevY = n.y - vy.coerceIn(-0.012f, 0.012f)
+            val vx = (n.x - n.prevX) * 0.12f
+            val vy = (n.y - n.prevY) * 0.25f
+            n.prevX = n.x - vx.coerceIn(-0.004f, 0.004f)
+            n.prevY = n.y - vy.coerceIn(-0.008f, 0.008f)
         }
         val pelvis = f.ragdollNodes[NodeIdx.PELVIS]
         val chest = f.ragdollNodes[NodeIdx.CHEST]
         val head = f.ragdollNodes[NodeIdx.HEAD]
-        pelvis.prevY = pelvis.y - 0.005f
-        chest.prevY = chest.y - 0.007f
-        head.prevY = head.y - 0.008f
-        spawnDustBurst(pelvis.x, 0.04f, 4)
+        val pullX = (anchorX - pelvis.x).coerceIn(-0.02f, 0.02f)
+        pelvis.x += pullX
+        pelvis.prevX = pelvis.x
+        pelvis.prevY = pelvis.y - 0.004f
+        chest.prevY = chest.y - 0.006f
+        head.prevY = head.y - 0.007f
+        spawnDustBurst(pelvis.x, 0.04f, 3)
         if (f.groanCooldown <= 0f) {
             soundQueue.add(CombatSound.EffortGrunt)
             f.groanCooldown = 0.42f
@@ -561,7 +567,8 @@ class PhysicsEngine {
             return
         }
         val simScale = if (allowCheats()) cheats.mods.timeScale.coerceIn(0.15f, 2.5f) else 1f
-        accumulator = (accumulator + dtClamped * simScale).coerceAtMost(FIXED_DT * 3f)
+        val maxAccum = if (performanceEnhancer || detailsQuality <= QualityLevel.LOW) FIXED_DT * 2f else FIXED_DT * 3f
+        accumulator = (accumulator + dtClamped * simScale).coerceAtMost(maxAccum)
 
         // Camera shake decay runs even during hit-stop for visceral punch
         val fxShake = effectsShakeMult()
@@ -587,12 +594,26 @@ class PhysicsEngine {
             hitStopTimer = 0f
         }
         val inHitStop = hitStopTimer > 0f
+        var cachedAiInput: FighterControlInput? = null
         while (accumulator >= FIXED_DT) {
             accumulator -= FIXED_DT
             if (hitStopTimer > 0f) {
                 hitStopTimer -= FIXED_DT
             } else {
-                stepPhysics(FIXED_DT, playerInput)
+                val enemyInput = when {
+                    isMultiplayerHost -> remoteEnemyInput
+                    isLocalPvpMode -> localP2Input
+                    allowCheats() && cheats.mods.enemyPassive -> cachedAiInput ?: FighterControlInput().also { cachedAiInput = it }
+                    else -> cachedAiInput ?: run {
+                        val remainingSteps = 1 + (accumulator / FIXED_DT).toInt()
+                        val raw = aiDuelist.computeInput(enemy, player, remainingSteps * FIXED_DT, boutTime)
+                        if (allowCheats() && cheats.mods.aiDefenseMult < 0.5f) raw.wantsGuard = false
+                        if (allowCheats() && cheats.mods.aiAggressionMult < 0.35f) raw.triggerKick = false
+                        cachedAiInput = raw
+                        raw
+                    }
+                }
+                stepPhysics(FIXED_DT, playerInput, enemyInput)
             }
         }
 
@@ -658,21 +679,9 @@ class PhysicsEngine {
         updateCamera(dt)
     }
 
-    private fun stepPhysics(dt: Float, playerInput: FighterControlInput) {
+    private fun stepPhysics(dt: Float, playerInput: FighterControlInput, enemyInput: FighterControlInput) {
         if (outcome == BoutOutcome.NONE) {
             boutTime += dt
-        }
-
-        val enemyInput = when {
-            isMultiplayerHost -> remoteEnemyInput
-            isLocalPvpMode -> localP2Input
-            allowCheats() && cheats.mods.enemyPassive -> FighterControlInput()
-            else -> {
-                val raw = aiDuelist.computeInput(enemy, player, dt, boutTime)
-                if (allowCheats() && cheats.mods.aiDefenseMult < 0.5f) raw.wantsGuard = false
-                if (allowCheats() && cheats.mods.aiAggressionMult < 0.35f) raw.triggerKick = false
-                raw
-            }
         }
 
         updateFighterCore(player, playerInput, dt)
@@ -1579,12 +1588,15 @@ class PhysicsEngine {
             if (d > n.radius + 0.12f) continue
 
             fallen.zoneHitCooldown[zoneKey] = 0.28f
-            val hitPower = (tipSpeed / 5.5f).coerceIn(0.45f, 1.45f)
-            // Whip the struck Verlet node directly
-            n.prevX = n.x - attacker.facing * hitPower * 3.8f * FIXED_DT
-            n.prevY = n.y - (1.6f + hitPower * 2.2f) * FIXED_DT
+            val hitPower = (tipSpeed / 5.5f).coerceIn(0.45f, 1.15f)
+            // Controlled limb knock without launching the whole corpse across the arena
+            val impulseVx = (attacker.facing * hitPower * 2.2f * FIXED_DT).coerceIn(-0.036f, 0.036f)
+            val impulseVy = ((0.9f + hitPower * 1.1f) * FIXED_DT).coerceIn(0f, 0.028f)
+            n.prevX = n.x - impulseVx
+            n.prevY = n.y - impulseVy
             if (idx == NodeIdx.CHEST) {
-                fallen.ragdollNodes[NodeIdx.HEAD].prevY -= 1.2f * FIXED_DT
+                val headNode = fallen.ragdollNodes[NodeIdx.HEAD]
+                headNode.prevY = headNode.y - min(0.016f, 0.8f * FIXED_DT)
             }
 
             if (goreQuality != QualityLevel.NONE) {
@@ -1710,6 +1722,7 @@ class PhysicsEngine {
         f.fallTimer = 0f
         f.deathTwitchTimer = if (isLethal) 1.65f else 0f
         f.standUpProgress = 0f
+        f.standUpAnchorX = f.pelvisPos.x.coerceIn(-ARENA_HALF_WIDTH + 0.55f, ARENA_HALF_WIDTH - 0.55f)
         f.lastStandUpTapAge = 99f
         f.sufferGroanTimer = 1.6f
         val heavyArmor = f.armorLoadout.weightMultiplier >= 1.16f
@@ -1725,56 +1738,85 @@ class PhysicsEngine {
             isCritical = true,
         )
 
+        val clampedPush = pushVx.coerceIn(-2.8f, 2.8f)
         if (isLethal || f.woundCount > 0) {
-            spawnBloodSpray(f.chestPos.x, f.chestPos.y, if (pushVx >= 0f) 1f else -1f, if (isLethal) 32 else 16, severe = isLethal)
-            addBloodDecal(f.x, if (isLethal) 0.48f else 0.26f, kind = BloodDecalKind.POOL, dirX = if (pushVx >= 0f) 1f else -1f)
+            spawnBloodSpray(f.chestPos.x, f.chestPos.y, if (clampedPush >= 0f) 1f else -1f, if (isLethal) 26 else 14, severe = isLethal)
+            addBloodDecal(f.x, if (isLethal) 0.44f else 0.26f, kind = BloodDecalKind.POOL, dirX = if (clampedPush >= 0f) 1f else -1f)
         }
 
-        // Zone-driven ragdoll knockback so headshots whip the head, leg sweeps yank boots, torso crushes fold the gut
-        val dir = if (pushVx >= 0f) 1f else -1f
+        // Zone-driven ragdoll knockback (clamped so deaths collapse with weight instead of flinging)
+        val dir = if (clampedPush >= 0f) 1f else -1f
         val z = f.lastHitZone
         val headVx = when (z) {
-            HitZone.HEAD -> 2.8f * dir
-            HitZone.NECK -> 2.2f * dir
-            HitZone.LEGS -> -0.6f * dir
-            else -> 1.35f * dir
-        }
-        val chestVx = when (z) {
-            HitZone.TORSO -> 1.85f * dir
-            HitZone.LEGS -> -0.35f * dir
+            HitZone.HEAD -> 1.65f * dir
+            HitZone.NECK -> 1.35f * dir
+            HitZone.LEGS -> -0.45f * dir
             else -> 0.85f * dir
         }
-        val footVx = when (z) {
-            HitZone.LEGS -> 2.65f * dir
-            else -> -0.25f * dir
+        val chestVx = when (z) {
+            HitZone.TORSO -> 1.25f * dir
+            HitZone.LEGS -> -0.25f * dir
+            else -> 0.55f * dir
         }
-        val footVy = if (z == HitZone.LEGS) 1.8f else 0.12f
+        val footVx = when (z) {
+            HitZone.LEGS -> 1.55f * dir
+            else -> -0.15f * dir
+        }
+        val footVy = if (z == HitZone.LEGS) 1.0f else 0.08f
 
+        val initVx = ragdollInitVx
+        val initVy = ragdollInitVy
         fun seedNode(idx: Int, px: Float, py: Float, vxBoost: Float = 0f, vyBoost: Float = 0f) {
             val n = f.ragdollNodes[idx]
-            n.x = px
-            n.y = py
-            n.prevX = px - (pushVx + vxBoost) * FIXED_DT
-            n.prevY = py - vyBoost * FIXED_DT
+            n.x = px.coerceIn(-ARENA_HALF_WIDTH + 0.35f, ARENA_HALF_WIDTH - 0.35f)
+            n.y = max(n.radius, py)
+            initVx[idx] = (clampedPush + vxBoost).coerceIn(-3.0f, 3.0f)
+            initVy[idx] = vyBoost.coerceIn(-1.5f, 1.8f)
         }
         val lShX = f.chestPos.x - f.facing * 0.10f
         val rShX = f.chestPos.x + f.facing * 0.10f
-        seedNode(NodeIdx.PELVIS, f.pelvisPos.x, f.pelvisPos.y, 0.25f * dir, if (z == HitZone.LEGS) 1.2f else 0.35f)
-        seedNode(NodeIdx.CHEST, f.chestPos.x, f.chestPos.y, chestVx, 0.95f)
-        seedNode(NodeIdx.HEAD, f.headPos.x, f.headPos.y, headVx, if (z == HitZone.HEAD) 1.85f else 1.2f)
-        seedNode(NodeIdx.L_SHOULDER, lShX, f.chestPos.y + 0.02f, chestVx * 0.8f, 0.7f)
-        seedNode(NodeIdx.R_SHOULDER, rShX, f.chestPos.y + 0.02f, chestVx * 0.9f, 0.7f)
-        seedNode(NodeIdx.L_ELBOW, f.offElbowPos.x, f.offElbowPos.y, 0.4f * dir, 0.45f)
-        seedNode(NodeIdx.L_HAND, f.offHandPos.x, f.offHandPos.y, 0.2f * dir, 0.85f)
-        seedNode(NodeIdx.R_ELBOW, f.frontElbowPos.x, f.frontElbowPos.y, 0.75f * dir, 0.50f)
-        seedNode(NodeIdx.R_HAND, f.handX, f.handY, 1.15f * dir, 0.95f)
-        seedNode(NodeIdx.L_KNEE, f.backKneePos.x, f.backKneePos.y, footVx * 0.5f, 0.25f)
+        seedNode(NodeIdx.PELVIS, f.pelvisPos.x, f.pelvisPos.y, 0.18f * dir, if (z == HitZone.LEGS) 0.7f else 0.2f)
+        seedNode(NodeIdx.CHEST, f.chestPos.x, f.chestPos.y, chestVx, 0.55f)
+        seedNode(NodeIdx.HEAD, f.headPos.x, f.headPos.y, headVx, if (z == HitZone.HEAD) 1.05f else 0.7f)
+        seedNode(NodeIdx.L_SHOULDER, lShX, f.chestPos.y + 0.02f, chestVx * 0.75f, 0.45f)
+        seedNode(NodeIdx.R_SHOULDER, rShX, f.chestPos.y + 0.02f, chestVx * 0.85f, 0.45f)
+        seedNode(NodeIdx.L_ELBOW, f.offElbowPos.x, f.offElbowPos.y, 0.30f * dir, 0.30f)
+        seedNode(NodeIdx.L_HAND, f.offHandPos.x, f.offHandPos.y, 0.15f * dir, 0.50f)
+        seedNode(NodeIdx.R_ELBOW, f.frontElbowPos.x, f.frontElbowPos.y, 0.45f * dir, 0.35f)
+        seedNode(NodeIdx.R_HAND, f.handX, f.handY, 0.65f * dir, 0.55f)
+        seedNode(NodeIdx.L_KNEE, f.backKneePos.x, f.backKneePos.y, footVx * 0.5f, 0.15f)
         seedNode(NodeIdx.L_FOOT, f.backFootPos.x, max(0.06f, f.backFootPos.y), footVx, footVy)
-        seedNode(NodeIdx.R_KNEE, f.frontKneePos.x, f.frontKneePos.y, footVx * 0.6f, 0.28f)
-        seedNode(NodeIdx.R_FOOT, f.frontFootPos.x, max(0.06f, f.frontFootPos.y), footVx * 1.1f, footVy * 1.1f)
+        seedNode(NodeIdx.R_KNEE, f.frontKneePos.x, f.frontKneePos.y, footVx * 0.6f, 0.18f)
+        seedNode(NodeIdx.R_FOOT, f.frontFootPos.x, max(0.06f, f.frontFootPos.y), footVx * 1.0f, footVy * 1.05f)
+
+        // Pre-relax bones BEFORE setting prevX/prevY so frame #1 never snaps bones into a 12 m/s launch!
+        val nodes = f.ragdollNodes
+        repeat(8) {
+            for (stick in f.ragdollSticks) {
+                val a = nodes[stick.a]
+                val b = nodes[stick.b]
+                val dx = b.x - a.x
+                val dy = b.y - a.y
+                val dist = max(0.0001f, sqrt(dx * dx + dy * dy))
+                val diff = (stick.length - dist) / dist * 0.5f
+                a.x -= dx * diff
+                a.y -= dy * diff
+                b.x += dx * diff
+                b.y += dy * diff
+            }
+            for (n in nodes) {
+                if (n.y < n.radius) n.y = n.radius
+            }
+        }
+        for (idx in nodes.indices) {
+            val n = nodes[idx]
+            n.prevX = n.x - initVx[idx] * FIXED_DT
+            n.prevY = n.y - initVy[idx] * FIXED_DT
+        }
+        f.standUpAnchorX = nodes[NodeIdx.PELVIS].x.coerceIn(-ARENA_HALF_WIDTH + 0.55f, ARENA_HALF_WIDTH - 0.55f)
 
         dropWeapon(f)
-        spawnDustBurst(f.x, 0.08f, 16)
+        spawnDustBurst(f.x, 0.08f, 12)
     }
 
     private fun dropWeapon(f: Fighter) {
@@ -1800,34 +1842,41 @@ class PhysicsEngine {
         val dtSq = dt * dt
         val weight = f.armorLoadout.weightMultiplier
         val dampCheat = if (!isDemoMode) cheats.mods.ragdollDampMult else 1f
-        val damp = ((0.988f - (weight - 0.9f) * 0.008f) * dampCheat).coerceIn(0.85f, 0.996f)
+        val isStandingUp = (f.isPlayer || isMultiplayerHost || isLocalPvpMode) && !f.isDead && f.standUpProgress > 0.01f
+        val baseDamp = if (isStandingUp) 0.86f else if (f.isDead) 0.968f else 0.976f
+        val damp = ((baseDamp - (weight - 0.9f) * 0.010f) * dampCheat).coerceIn(0.80f, 0.990f)
+        val preMaxVx = if (isStandingUp) 0.016f else 0.052f
+        val preMaxVy = if (isStandingUp) 0.026f else 0.052f
         val nodes = f.ragdollNodes
         val effGravity = GRAVITY * (if (!isDemoMode) cheats.mods.gravityMult else 1f)
 
         // Subtle decaying agonal death-throes tremor on fresh corpses
         if (f.isDead && f.deathTwitchTimer > 0f) {
             f.deathTwitchTimer -= dt
-            val spasmPower = (f.deathTwitchTimer / 1.65f) * 0.0018f
-            if (rng.nextFloat() < dt * 16f) {
+            val spasmPower = (f.deathTwitchTimer / 1.65f) * 0.0014f
+            if (rng.nextFloat() < dt * 14f) {
                 val limb = nodes[if (rng.nextBoolean()) NodeIdx.R_HAND else if (rng.nextBoolean()) NodeIdx.L_HAND else NodeIdx.R_FOOT]
-                limb.prevX += (rng.nextFloat() - 0.5f) * spasmPower * 2.5f
-                limb.prevY -= rng.nextFloat() * spasmPower * 2.2f
+                limb.prevX += (rng.nextFloat() - 0.5f) * spasmPower * 2.0f
+                limb.prevY -= rng.nextFloat() * spasmPower * 1.8f
             }
-            if (!f.isDecapitated && rng.nextFloat() < dt * 7f) {
-                nodes[NodeIdx.HEAD].prevY -= spasmPower * 1.4f
+            if (!f.isDecapitated && rng.nextFloat() < dt * 6f) {
+                nodes[NodeIdx.HEAD].prevY -= spasmPower * 1.1f
             }
         }
 
         // Faint breathing heave when knocked down alive
         if (!f.isDead && !f.isDecapitated && f.standUpProgress <= 0.05f) {
-            val breath = sin(f.fallTimer * 3.4f) * 0.0005f
+            val breath = sin(f.fallTimer * 3.4f) * 0.0004f
             nodes[NodeIdx.CHEST].y += breath
         }
 
+        val minWallX = -ARENA_HALF_WIDTH + 0.25f
+        val maxWallX = ARENA_HALF_WIDTH - 0.25f
+
         for (i in nodes.indices) {
             val n = nodes[i]
-            val vx = (n.x - n.prevX) * damp
-            val vy = (n.y - n.prevY) * damp
+            val vx = ((n.x - n.prevX) * damp).coerceIn(-preMaxVx, preMaxVx)
+            val vy = ((n.y - n.prevY) * damp).coerceIn(-preMaxVy, preMaxVy)
             n.prevX = n.x
             n.prevY = n.y
             n.x += vx
@@ -1835,16 +1884,25 @@ class PhysicsEngine {
 
             // Mud floor collision with armor-weighted bounce, smear trails & metallic clanks
             if (n.y < n.radius) {
-                val impactSpeed = abs(n.y - n.prevY) / max(0.001f, dt)
+                val rawVy = n.y - n.prevY
+                val impactSpeed = abs(rawVy) / max(0.001f, dt)
                 n.y = n.radius
                 val gVx = n.x - n.prevX
-                val friction = if (weight > 1.15f) 0.52f else 0.62f
+                val friction = when {
+                    isStandingUp -> 0.18f
+                    weight > 1.15f -> 0.42f
+                    else -> 0.50f
+                }
                 n.prevX = n.x - gVx * friction
-                val bounceCoeff = if (weight > 1.15f) -0.22f else -0.14f
-                val bounce = if (impactSpeed > 1.7f) (n.y - n.prevY) * bounceCoeff else 0f
+                val bounceCoeff = if (weight > 1.15f) -0.14f else -0.10f
+                val bounce = if (!isStandingUp && impactSpeed > 1.9f) {
+                    (rawVy * bounceCoeff).coerceIn(0f, 0.015f)
+                } else {
+                    0f
+                }
                 n.prevY = n.y - bounce
                 if (impactSpeed > 2.6f) {
-                    spawnDustBurst(n.x, 0.04f, 4)
+                    spawnDustBurst(n.x, 0.04f, 3)
                     if (weight > 1.15f && (i == NodeIdx.CHEST || i == NodeIdx.HEAD) && impactSpeed > 3.8f) {
                         soundQueue.add(CombatSound.PlateRicochet)
                     }
@@ -1858,12 +1916,19 @@ class PhysicsEngine {
                     }
                 }
             }
-            if (n.x < -ARENA_HALF_WIDTH + 0.25f) n.x = -ARENA_HALF_WIDTH + 0.25f
-            if (n.x > ARENA_HALF_WIDTH - 0.25f) n.x = ARENA_HALF_WIDTH - 0.25f
+            // Fence clamp also shifts prevX so hitting a wall stops cleanly instead of slingshotting back!
+            if (n.x < minWallX) {
+                val oldVx = n.x - n.prevX
+                n.x = minWallX
+                n.prevX = n.x + (oldVx * -0.15f).coerceIn(-0.008f, 0.008f)
+            } else if (n.x > maxWallX) {
+                val oldVx = n.x - n.prevX
+                n.x = maxWallX
+                n.prevX = n.x + (oldVx * -0.15f).coerceIn(-0.008f, 0.008f)
+            }
         }
 
-        // Physical stand-up lift when fighter is spamming taps (Verlet-safe: shift prev along with pos so no slingshot velocity builds up)
-        val isStandingUp = (f.isPlayer || isMultiplayerHost || isLocalPvpMode) && !f.isDead && f.standUpProgress > 0.01f
+        // Physical stand-up lift anchored to the LOCKED fall position (zero ratcheting slide!)
         if (isStandingUp) {
             val p = f.standUpProgress
             val pelvis = nodes[NodeIdx.PELVIS]
@@ -1875,13 +1940,20 @@ class PhysicsEngine {
             val rHand = nodes[NodeIdx.R_HAND]
             val lKnee = nodes[NodeIdx.L_KNEE]
             val rKnee = nodes[NodeIdx.R_KNEE]
-            val anchorX = pelvis.x.coerceIn(-ARENA_HALF_WIDTH + 0.55f, ARENA_HALF_WIDTH - 0.55f)
+            val anchorX = f.standUpAnchorX.coerceIn(-ARENA_HALF_WIDTH + 0.55f, ARENA_HALF_WIDTH - 0.55f)
 
-            fun moveNodeToward(n: RagdollNode, tx: Float, ty: Float, alpha: Float, velKeep: Float = 0.50f) {
-                val dx = ((tx - n.x) * alpha).coerceIn(-0.04f, 0.04f)
-                val dy = ((ty - n.y) * alpha).coerceIn(-0.04f, 0.04f)
-                val vx = (n.x - n.prevX) * velKeep
-                val vy = (n.y - n.prevY) * velKeep
+            fun moveNodeToward(
+                n: RagdollNode,
+                tx: Float,
+                ty: Float,
+                alpha: Float,
+                velKeepX: Float = 0.12f,
+                velKeepY: Float = 0.28f,
+            ) {
+                val dx = ((tx - n.x) * alpha).coerceIn(-0.035f, 0.035f)
+                val dy = ((ty - n.y) * alpha).coerceIn(-0.035f, 0.035f)
+                val vx = (n.x - n.prevX) * velKeepX
+                val vy = (n.y - n.prevY) * velKeepY
                 n.x += dx
                 n.y += dy
                 n.prevX = n.x - vx
@@ -1891,20 +1963,18 @@ class PhysicsEngine {
             val targetPelvisY = 0.08f + p * 0.80f
             val targetChestY = 0.12f + p * 1.18f
             val targetHeadY = 0.18f + p * 1.42f
-            val pull = (0.10f + p * 0.14f)
+            val pull = (0.12f + p * 0.14f)
             moveNodeToward(pelvis, anchorX, targetPelvisY, pull)
-            moveNodeToward(chest, anchorX + f.facing * 0.06f * p, targetChestY, pull)
-            moveNodeToward(head, anchorX + f.facing * 0.09f * p, targetHeadY, pull)
-            // Brace arms down on the mud during the lower half of stand-up, then rise
+            moveNodeToward(chest, anchorX + f.facing * 0.05f * p, targetChestY, pull)
+            moveNodeToward(head, anchorX + f.facing * 0.08f * p, targetHeadY, pull)
             if (p < 0.65f) {
-                moveNodeToward(lHand, anchorX - f.facing * 0.24f, 0.07f, 0.16f)
-                moveNodeToward(rHand, anchorX + f.facing * 0.28f, 0.07f, 0.16f)
+                moveNodeToward(lHand, anchorX - f.facing * 0.22f, 0.07f, 0.16f)
+                moveNodeToward(rHand, anchorX + f.facing * 0.26f, 0.07f, 0.16f)
             }
-            // Coil knees forward & plant boots beneath pelvis without snapping prevY
-            moveNodeToward(lKnee, anchorX - f.facing * 0.12f, 0.18f + p * 0.28f, pull * 0.65f)
-            moveNodeToward(rKnee, anchorX + f.facing * 0.14f, 0.18f + p * 0.28f, pull * 0.65f)
-            moveNodeToward(lFoot, anchorX - f.facing * 0.22f, max(lFoot.radius, lFoot.radius + 0.03f * (1f - p)), pull * 0.60f, velKeep = 0.35f)
-            moveNodeToward(rFoot, anchorX + f.facing * 0.22f, max(rFoot.radius, rFoot.radius + 0.03f * (1f - p)), pull * 0.60f, velKeep = 0.35f)
+            moveNodeToward(lKnee, anchorX - f.facing * 0.12f, 0.18f + p * 0.28f, pull * 0.70f)
+            moveNodeToward(rKnee, anchorX + f.facing * 0.14f, 0.18f + p * 0.28f, pull * 0.70f)
+            moveNodeToward(lFoot, anchorX - f.facing * 0.22f, lFoot.radius, pull * 0.75f, velKeepX = 0.06f, velKeepY = 0.15f)
+            moveNodeToward(rFoot, anchorX + f.facing * 0.22f, rFoot.radius, pull * 0.75f, velKeepX = 0.06f, velKeepY = 0.15f)
         }
 
         // Weighted inverse masses: heavy armored core, lighter whipping extremities
@@ -1952,8 +2022,9 @@ class PhysicsEngine {
             }
         }
 
-        // 14 relaxation iterations + shoulder clavicle + anatomical bend limits
-        repeat(14) {
+        // Relaxation iterations + softened structural braces (prevents floor/bend fighting oscillations)
+        val relaxIters = if (performanceEnhancer || detailsQuality <= QualityLevel.LOW) 8 else 12
+        repeat(relaxIters) {
             for (stick in f.ragdollSticks) {
                 val a = nodes[stick.a]
                 val b = nodes[stick.b]
@@ -1969,35 +2040,33 @@ class PhysicsEngine {
                 b.x += dx * diff * (wB / wSum)
                 b.y += dy * diff * (wB / wSum)
             }
-            // Anti-folding structural braces
-            enforceMinDist(NodeIdx.PELVIS, NodeIdx.HEAD, 0.58f, 0.42f)
-            enforceMinDist(NodeIdx.L_KNEE, NodeIdx.R_KNEE, 0.16f, 0.18f)
-            enforceMinDist(NodeIdx.PELVIS, NodeIdx.L_FOOT, 0.44f, 0.18f)
-            enforceMinDist(NodeIdx.PELVIS, NodeIdx.R_FOOT, 0.44f, 0.18f)
-            enforceMinDist(NodeIdx.L_SHOULDER, NodeIdx.R_SHOULDER, 0.18f, 0.28f)
+            enforceMinDist(NodeIdx.PELVIS, NodeIdx.HEAD, 0.56f, 0.30f)
+            enforceMinDist(NodeIdx.L_KNEE, NodeIdx.R_KNEE, 0.16f, 0.14f)
+            enforceMinDist(NodeIdx.PELVIS, NodeIdx.L_FOOT, 0.42f, 0.14f)
+            enforceMinDist(NodeIdx.PELVIS, NodeIdx.R_FOOT, 0.42f, 0.14f)
+            enforceMinDist(NodeIdx.L_SHOULDER, NodeIdx.R_SHOULDER, 0.18f, 0.22f)
 
-            // Anatomical bend limits so limbs crumple like real jointed bodies
-            enforceJointBend(NodeIdx.PELVIS, NodeIdx.CHEST, NodeIdx.HEAD, 0.82f, 0.26f)
-            enforceJointBend(NodeIdx.L_SHOULDER, NodeIdx.L_ELBOW, NodeIdx.L_HAND, 2.25f, 0.22f)
-            enforceJointBend(NodeIdx.R_SHOULDER, NodeIdx.R_ELBOW, NodeIdx.R_HAND, 2.25f, 0.22f)
-            enforceJointBend(NodeIdx.PELVIS, NodeIdx.L_KNEE, NodeIdx.L_FOOT, 2.05f, 0.22f)
-            enforceJointBend(NodeIdx.PELVIS, NodeIdx.R_KNEE, NodeIdx.R_FOOT, 2.05f, 0.22f)
+            enforceJointBend(NodeIdx.PELVIS, NodeIdx.CHEST, NodeIdx.HEAD, 0.85f, 0.18f)
+            enforceJointBend(NodeIdx.L_SHOULDER, NodeIdx.L_ELBOW, NodeIdx.L_HAND, 2.25f, 0.16f)
+            enforceJointBend(NodeIdx.R_SHOULDER, NodeIdx.R_ELBOW, NodeIdx.R_HAND, 2.25f, 0.16f)
+            enforceJointBend(NodeIdx.PELVIS, NodeIdx.L_KNEE, NodeIdx.L_FOOT, 2.05f, 0.16f)
+            enforceJointBend(NodeIdx.PELVIS, NodeIdx.R_KNEE, NodeIdx.R_FOOT, 2.05f, 0.16f)
 
-            // Keep nodes cleanly above ground inside constraint pass
             for (n in nodes) {
                 if (n.y < n.radius) n.y = n.radius
+                if (n.x < minWallX) n.x = minWallX
+                if (n.x > maxWallX) n.x = maxWallX
             }
         }
 
-        // Prevent constraint solver snap-backs from launching the fighter while standing up
-        if (isStandingUp) {
-            val maxVel = 0.040f
-            for (n in nodes) {
-                val vx = (n.x - n.prevX).coerceIn(-maxVel, maxVel)
-                val vy = (n.y - n.prevY).coerceIn(-maxVel, maxVel)
-                n.prevX = n.x - vx
-                n.prevY = n.y - vy
-            }
+        // Global post-constraint velocity clamp for ALL ragdolls (dead, knocked down, or standing up!)
+        val maxVelX = if (isStandingUp) 0.015f else 0.052f
+        val maxVelY = if (isStandingUp) 0.025f else 0.052f
+        for (n in nodes) {
+            val vx = (n.x - n.prevX).coerceIn(-maxVelX, maxVelX)
+            val vy = (n.y - n.prevY).coerceIn(-maxVelY, maxVelY)
+            n.prevX = n.x - vx
+            n.prevY = n.y - vy
         }
     }
 
@@ -2150,7 +2219,7 @@ class PhysicsEngine {
         droppedWeapons.removeAll { it.isPlayer == f.isPlayer }
         f.balance = 0.72f
         f.stunTimer = 0.25f
-        f.x = f.ragdollNodes[NodeIdx.PELVIS].x.coerceIn(-ARENA_HALF_WIDTH + 0.5f, ARENA_HALF_WIDTH - 0.5f)
+        f.x = f.standUpAnchorX.coerceIn(-ARENA_HALF_WIDTH + 0.5f, ARENA_HALF_WIDTH - 0.5f)
         f.handX = f.x + f.facing * 0.30f
         f.handY = 1.15f
         addCallout(if (f.isPlayer) "BACK ON FEET!" else "RECOVERED", f.x, 1.85f, 0xFFE5C57B, false)
@@ -2948,14 +3017,15 @@ class PhysicsEngine {
             isLocal2p -> enemy.displayName.uppercase()
             else -> enemy.displayName
         }
+        fun q(v: Float): Float = (v * 100f).toInt() * 0.01f
         return CombatHudState(
-            playerHp = player.hp,
-            playerStamina = player.stamina,
-            playerBalance = player.balance,
+            playerHp = q(player.hp),
+            playerStamina = q(player.stamina),
+            playerBalance = q(player.balance),
             playerBleeding = player.bleedRate > 0.004f,
             playerFallen = player.isFallen,
             playerDead = player.isDead,
-            playerStandUpProgress = player.standUpProgress,
+            playerStandUpProgress = q(player.standUpProgress),
             playerGrip = player.gripMode,
             playerCanHalfSword = player.weapon.canHalfSword,
             playerGuard = player.guardHold,
@@ -2966,9 +3036,9 @@ class PhysicsEngine {
             isMultiplayer = isMp,
             isLocalHost = isLocalHost,
             multiplayerRound = (multiplayerSession?.roundNumber ?: 1L).toInt(),
-            enemyHp = enemy.hp,
-            enemyStamina = enemy.stamina,
-            enemyBalance = enemy.balance,
+            enemyHp = q(enemy.hp),
+            enemyStamina = q(enemy.stamina),
+            enemyBalance = q(enemy.balance),
             enemyBleeding = enemy.bleedRate > 0.004f,
             enemyName = rightName,
             enemyTierTitle = enemy.rankTitle,
@@ -2976,12 +3046,12 @@ class PhysicsEngine {
             enemyGrip = enemy.gripMode,
             enemyFallen = enemy.isFallen,
             enemyDead = enemy.isDead,
-            enemyStandUpProgress = enemy.standUpProgress,
+            enemyStandUpProgress = q(enemy.standUpProgress),
             enemyCanHalfSword = enemy.weapon.canHalfSword,
             enemyGuard = enemy.guardHold,
             enemyKickReady = enemy.kickCooldown <= 0f,
             boutOutcome = outcome,
-            boutDurationSec = boutTime,
+            boutDurationSec = if (outcome != BoutOutcome.NONE) boutTime else if (boutTime < 6f) 0f else 6f,
             landedHits = landedHits,
             parries = parries,
             gapCrits = gapCrits,

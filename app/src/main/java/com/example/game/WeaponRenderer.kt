@@ -30,6 +30,7 @@ internal object WeaponRenderer {
     private val stroke3 = Stroke(width = 3f)
     private val stroke15 = Stroke(width = 1.5f)
     private val stroke16 = Stroke(width = 1.6f)
+    internal var activeDetailLevel: QualityLevel = QualityLevel.HIGH
 
     private fun cachedStroke(width: Float, cap: StrokeCap = StrokeCap.Round, join: StrokeJoin = StrokeJoin.Round): Stroke {
         val q = (width * 4f).toInt().coerceIn(2, 240)
@@ -250,13 +251,17 @@ internal object WeaponRenderer {
     // =========================================================================
 
     private fun DrawScope.inkLine(f: WeaponFrame, color: Color, a: Offset, b: Offset, w: Float, cap: StrokeCap = StrokeCap.Round) {
-        drawLine(inkColor, a, b, strokeWidth = w + f.inkW * 1.75f, cap = cap)
+        if (activeDetailLevel != QualityLevel.NONE) {
+            drawLine(inkColor, a, b, strokeWidth = w + f.inkW * 1.75f, cap = cap)
+        }
         drawLine(color, a, b, strokeWidth = w, cap = cap)
     }
 
     private fun DrawScope.inkPath(f: WeaponFrame, path: Path, fill: Color) {
         drawPath(path, fill)
-        drawPath(path, inkColor, style = f.inkStroke)
+        if (activeDetailLevel != QualityLevel.NONE) {
+            drawPath(path, inkColor, style = f.inkStroke)
+        }
     }
 
     private fun DrawScope.drawWoodShaft(
@@ -274,6 +279,14 @@ internal object WeaponRenderer {
         val base = if (steelShaft) f.steelDark else f.wood
         val highlight = if (steelShaft) f.steelEdge.copy(alpha = 0.55f) else f.woodLight
         inkLine(f, base, a, b, w, StrokeCap.Butt)
+        if (activeDetailLevel <= QualityLevel.LOW) {
+            if (leatherWrapFrac != null) {
+                val wa = f.pt((leatherWrapFrac - 0.10f).coerceAtLeast(0.05f))
+                val wb = f.pt((leatherWrapFrac + 0.12f).coerceAtMost(0.65f))
+                drawLine(Color(0xFF332016), wa, wb, strokeWidth = w * 1.12f, cap = StrokeCap.Butt)
+            }
+            return
+        }
         // Lit wood/steel strip along upper side
         drawLine(
             color = highlight.copy(alpha = 0.58f),
@@ -370,6 +383,7 @@ internal object WeaponRenderer {
         val base = if (darkWood) Color(0xFF472C1A) else Color(0xFF2E1E14)
         val cord = if (darkWood) Color(0xFF7B5030) else Color(0xFF6B482C)
         inkLine(f, base, start, end, w, StrokeCap.Butt)
+        if (activeDetailLevel <= QualityLevel.LOW) return
         // Spiral cord wrap highlights
         val steps = 6
         for (i in 1 until steps) {
@@ -395,6 +409,13 @@ internal object WeaponRenderer {
 
     private fun DrawScope.drawPommel(f: WeaponFrame, kind: Int, r: Float) {
         val c = f.pommel
+        if (activeDetailLevel <= QualityLevel.LOW) {
+            if (activeDetailLevel == QualityLevel.LOW) {
+                drawCircle(inkColor, r + f.inkW * 0.7f, c)
+            }
+            drawCircle(if (kind == 1) f.steel else f.accent, r, c)
+            return
+        }
         when (kind) {
             0 -> {
                 // Wheel pommel with inner recessed coin & peen block
@@ -448,6 +469,20 @@ internal object WeaponRenderer {
         val tipBot = Offset(t.x - f.nx * tipHalfW, t.y - f.ny * tipHalfW)
         val baseTop = Offset(bs.x + f.nx * baseHalfW, bs.y + f.ny * baseHalfW)
         val baseBot = Offset(bs.x - f.nx * baseHalfW, bs.y - f.ny * baseHalfW)
+
+        if (activeDetailLevel <= QualityLevel.LOW) {
+            tmpPath.reset()
+            tmpPath.moveTo(baseTop.x, baseTop.y)
+            tmpPath.lineTo(tipTop.x, tipTop.y)
+            if (tipHalfW > 1f) tmpPath.lineTo(tipBot.x, tipBot.y)
+            tmpPath.lineTo(baseBot.x, baseBot.y)
+            tmpPath.close()
+            drawPath(tmpPath, f.steel)
+            if (activeDetailLevel == QualityLevel.LOW) {
+                drawPath(tmpPath, inkColor, style = f.inkStroke)
+            }
+            return
+        }
 
         // Dark lower bevel
         tmpPath.reset()
@@ -514,6 +549,7 @@ internal object WeaponRenderer {
     }
 
     private fun DrawScope.drawTassel(f: WeaponFrame, anchor: Offset, color: Color = Color(0xFF9F221C)) {
+        if (activeDetailLevel <= QualityLevel.LOW) return
         val len = 0.095f * f.ppu
         val endA = Offset(anchor.x - f.ux * len * 0.7f - f.nx * len * 0.72f, anchor.y - f.uy * len * 0.7f - f.ny * len * 0.72f)
         val endB = Offset(anchor.x - f.ux * len * 0.92f - f.nx * len * 0.35f, anchor.y - f.uy * len * 0.92f - f.ny * len * 0.35f)

@@ -20,6 +20,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
 import kotlin.math.abs
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
 
@@ -113,15 +114,16 @@ internal object ArenaBackdropRenderer {
     private val postRailH = FloatArray(SIDE_SAMPLES)
     private val postDepth = FloatArray(SIDE_SAMPLES)
 
-    // Cached offscreen sky+mountains+pines+castle+tents panoramic strip
+    // Cached offscreen sky+mountains+pines+castle+tents panoramic strip (keyed ONLY by viewport & Low/High flag)
     private var cachedBackdrop: ImageBitmap? = null
     private var cachedW = -1
     private var cachedH = -1
-    private var cachedHorizonI = -1
-    private var cachedPpuI = -1
+    private var cachedBackdropLow = false
+    private var cachedBaseHorizonY = 0f
+    private var cachedBasePpu = 1f
     private var cachedPadPx = 0
 
-    // Cached brushes keyed by Y coordinates
+    // Cached brushes keyed by Y coordinates with generous tolerances to prevent per-frame Shader churn
     private var mudBrush: Brush? = null
     private var mudBrushTop = Float.NaN
     private var mudBrushBot = Float.NaN
@@ -137,9 +139,6 @@ internal object ArenaBackdropRenderer {
     private var skyHazeHorizon = Float.NaN
     private var skyHazePpu = Float.NaN
 
-    private var simpleSkyBrush: Brush? = null
-    private var simpleSkyHorizon = Float.NaN
-
     private val strokeBanner = Stroke(1.4f, join = StrokeJoin.Round)
     private var cachedOuterRingW = -1f
     private var cachedOuterRingStroke = Stroke(2.2f)
@@ -152,21 +151,25 @@ internal object ArenaBackdropRenderer {
     private fun ensureSkyBackdrop(
         w: Float,
         h: Float,
-        horizonY: Float,
-        ppu: Float,
+        isLowDetail: Boolean,
     ): ImageBitmap {
         val wI = w.roundToInt().coerceAtLeast(1)
         val hI = h.roundToInt().coerceAtLeast(1)
-        val horizonI = horizonY.roundToInt()
-        val ppuI = ppu.roundToInt()
         val existing = cachedBackdrop
-        if (existing != null && wI == cachedW && hI == cachedH && horizonI == cachedHorizonI && ppuI == cachedPpuI) {
+        if (existing != null && wI == cachedW && hI == cachedH && isLowDetail == cachedBackdropLow) {
             return existing
         }
 
-        val padPx = (ppu * 1.9f).roundToInt().coerceIn(140, 640)
+        val isPortrait = h > w
+        val basePpu = min(w / 8.8f, h / (if (isPortrait) 5.6f else 4.6f)).coerceAtLeast(32f)
+        val baseHorizonY = h * (if (isPortrait) 0.56f else 0.58f)
+        val padPx = if (isLowDetail) {
+            (basePpu * 1.4f).roundToInt().coerceIn(80, 320)
+        } else {
+            (basePpu * 1.9f).roundToInt().coerceIn(140, 640)
+        }
         val bmpW = (wI + padPx * 2).coerceAtLeast(64)
-        val bmpH = (horizonY + 32f).roundToInt().coerceIn(64, hI)
+        val bmpH = (baseHorizonY + 48f).roundToInt().coerceIn(64, hI)
 
         val bmp = ImageBitmap(bmpW, bmpH, ImageBitmapConfig.Argb8888)
         val canvas = Canvas(bmp)
@@ -176,23 +179,83 @@ internal object ArenaBackdropRenderer {
             canvas = canvas,
             size = Size(bmpW.toFloat(), bmpH.toFloat()),
         ) {
-            bakeStaticSkyAndCitadel(
-                totalW = bmpW.toFloat(),
-                viewW = w,
-                h = h,
-                padPx = padPx.toFloat(),
-                horizonY = horizonY,
-                ppu = ppu,
-            )
+            if (isLowDetail) {
+                bakeLowSkyAndCitadel(
+                    totalW = bmpW.toFloat(),
+                    viewW = w,
+                    padPx = padPx.toFloat(),
+                    horizonY = baseHorizonY,
+                    ppu = basePpu,
+                )
+            } else {
+                bakeStaticSkyAndCitadel(
+                    totalW = bmpW.toFloat(),
+                    viewW = w,
+                    h = h,
+                    padPx = padPx.toFloat(),
+                    horizonY = baseHorizonY,
+                    ppu = basePpu,
+                )
+            }
         }
 
         cachedBackdrop = bmp
         cachedW = wI
         cachedH = hI
-        cachedHorizonI = horizonI
-        cachedPpuI = ppuI
+        cachedBackdropLow = isLowDetail
+        cachedBaseHorizonY = baseHorizonY
+        cachedBasePpu = basePpu
         cachedPadPx = padPx
         return bmp
+    }
+
+    private fun DrawScope.bakeLowSkyAndCitadel(
+        totalW: Float,
+        viewW: Float,
+        padPx: Float,
+        horizonY: Float,
+        ppu: Float,
+    ) {
+        val vpX = padPx + viewW * 0.5f
+        // Clean 3-band dusk sky + simple mountain ridge + clean castle silhouette (zero clouds/rays/trees/masonry)
+        drawRect(Color(0xFF1C2127), Offset.Zero, Size(totalW, horizonY * 0.42f))
+        drawRect(Color(0xFF3E454A), Offset(0f, horizonY * 0.40f), Size(totalW, horizonY * 0.34f))
+        drawRect(Color(0xFF837866), Offset(0f, horizonY * 0.72f), Size(totalW, horizonY * 0.28f + 48f))
+
+        tmpPath.reset()
+        tmpPath.moveTo(0f, horizonY + 16f)
+        tmpPath.lineTo(0f, horizonY - 0.85f * ppu)
+        tmpPath.lineTo(padPx + viewW * 0.24f, horizonY - 1.55f * ppu)
+        tmpPath.lineTo(padPx + viewW * 0.52f, horizonY - 1.10f * ppu)
+        tmpPath.lineTo(padPx + viewW * 0.78f, horizonY - 1.65f * ppu)
+        tmpPath.lineTo(totalW, horizonY - 1.20f * ppu)
+        tmpPath.lineTo(totalW, horizonY + 16f)
+        tmpPath.close()
+        drawPath(tmpPath, Color(0xFF5A5850))
+
+        drawRect(Color(0xFF42433B), Offset(0f, horizonY - 0.52f * ppu), Size(totalW, 0.54f * ppu + 24f))
+
+        val baseY = horizonY + 8f
+        val stoneMid = Color(0xFF4A453E)
+        val stoneDark = Color(0xFF34302B)
+        val slateRoof = Color(0xFF25272B)
+        val wallHalfW = 4.6f * ppu
+        val wallH = 1.05f * ppu
+        drawRect(stoneMid, Offset(vpX - wallHalfW, baseY - wallH), Size(wallHalfW * 2f, wallH + 16f))
+        // Gatehouse + twin towers
+        drawRect(stoneDark, Offset(vpX - 0.65f * ppu, baseY - 1.55f * ppu), Size(1.30f * ppu, 1.55f * ppu + 16f))
+        for (side in sideFlags) {
+            val tx = vpX + side * ppu
+            val tw = 0.96f * ppu
+            val th = 1.95f * ppu
+            drawRect(stoneDark, Offset(tx - tw * 0.5f, baseY - th), Size(tw, th + 16f))
+            tmpPath.reset()
+            tmpPath.moveTo(tx - tw * 0.65f, baseY - th)
+            tmpPath.lineTo(tx, baseY - th - 0.88f * ppu)
+            tmpPath.lineTo(tx + tw * 0.65f, baseY - th)
+            tmpPath.close()
+            drawPath(tmpPath, slateRoof)
+        }
     }
 
     private fun DrawScope.bakeStaticSkyAndCitadel(
@@ -494,30 +557,32 @@ internal object ArenaBackdropRenderer {
         effectsQuality: QualityLevel = QualityLevel.HIGH,
     ) {
         if (detailsQuality == QualityLevel.NONE) {
-            val skyBrush = if (simpleSkyBrush != null && simpleSkyHorizon == horizonY) {
-                simpleSkyBrush!!
-            } else {
-                Brush.verticalGradient(
-                    colors = listOf(Color(0xFF1C2127), Color(0xFF474E52), Color(0xFF9C8B71)),
-                    startY = 0f,
-                    endY = horizonY + 12f,
-                ).also {
-                    simpleSkyBrush = it
-                    simpleSkyHorizon = horizonY
-                }
-            }
-            drawRect(brush = skyBrush, topLeft = Offset.Zero, size = Size(w, horizonY + 12f))
+            val hSky = (horizonY + 12f).coerceAtLeast(12f)
+            drawRect(Color(0xFF1C2127), Offset.Zero, Size(w, hSky * 0.42f))
+            drawRect(Color(0xFF474E52), Offset(0f, hSky * 0.40f), Size(w, hSky * 0.36f))
+            drawRect(Color(0xFF837866), Offset(0f, hSky * 0.74f), Size(w, hSky * 0.28f))
             return
         }
 
-        val bmp = ensureSkyBackdrop(w, h, horizonY, ppu)
-        val parallaxOffset = (-camWorldX * ppu * 0.22f).coerceIn(-cachedPadPx.toFloat(), cachedPadPx.toFloat())
+        val isLow = detailsQuality == QualityLevel.LOW
+        val bmp = ensureSkyBackdrop(w, h, isLowDetail = isLow)
+        val parallaxOffset = (-camWorldX * cachedBasePpu * 0.22f).coerceIn(-cachedPadPx.toFloat(), cachedPadPx.toFloat())
         val drawX = (-cachedPadPx + parallaxOffset).roundToInt()
+        val drawY = (horizonY - cachedBaseHorizonY).roundToInt()
+        if (drawY > 0) {
+            drawRect(Color(0xFF1C2127), Offset.Zero, Size(w, drawY.toFloat() + 2f))
+        }
         drawImage(
             image = bmp,
-            dstOffset = IntOffset(drawX, 0),
+            dstOffset = IntOffset(drawX, drawY),
             dstSize = IntSize(bmp.width, bmp.height),
         )
+        val bmpBottom = drawY + bmp.height
+        if (bmpBottom < horizonY + 8f) {
+            drawRect(Color(0xFF47483F), Offset(0f, bmpBottom.toFloat() - 2f), Size(w, horizonY + 10f - bmpBottom))
+        }
+
+        if (isLow) return
 
         val cx = w * 0.5f + parallaxOffset
         val baseY = horizonY + 6f
@@ -592,8 +657,8 @@ internal object ArenaBackdropRenderer {
                 drawPath(tmpPath, tentMainColors[idx])
             }
 
-            // Subtle cached horizon atmospheric haze
-            val haze = if (skyHazeBrush != null && skyHazeHorizon == horizonY && skyHazePpu == ppu) {
+            // Subtle cached horizon atmospheric haze (with tolerance to avoid zoom-shake Shader churn)
+            val haze = if (skyHazeBrush != null && abs(skyHazeHorizon - horizonY) <= 16f && abs(skyHazePpu - ppu) <= 8f) {
                 skyHazeBrush!!
             } else {
                 Brush.verticalGradient(
@@ -833,30 +898,38 @@ internal object ArenaBackdropRenderer {
         wx: (Float) -> Float,
         detailsQuality: QualityLevel = QualityLevel.HIGH,
     ) {
-        val floorBrush = if (mudBrush != null && mudBrushTop == groundSpanTop && mudBrushBot == h) {
-            mudBrush!!
+        val floorSpan = (h - groundSpanTop).coerceAtLeast(1f)
+        if (detailsQuality <= QualityLevel.LOW) {
+            // Flat 3-band earth floor on Low/None — zero per-frame Shader allocations
+            drawRect(Color(0xFF5A4C3A), Offset(0f, groundSpanTop), Size(w, floorSpan * 0.32f))
+            drawRect(Color(0xFF423526), Offset(0f, groundSpanTop + floorSpan * 0.30f), Size(w, floorSpan * 0.38f))
+            drawRect(Color(0xFF231A12), Offset(0f, groundSpanTop + floorSpan * 0.66f), Size(w, floorSpan * 0.36f))
         } else {
-            Brush.verticalGradient(
-                colorStops = arrayOf(
-                    0.00f to Color(0xFF645542),
-                    0.16f to Color(0xFF524432),
-                    0.44f to Color(0xFF3E3224),
-                    0.78f to Color(0xFF281F16),
-                    1.00f to Color(0xFF17110C),
-                ),
-                startY = groundSpanTop,
-                endY = h,
-            ).also {
-                mudBrush = it
-                mudBrushTop = groundSpanTop
-                mudBrushBot = h
+            val floorBrush = if (mudBrush != null && abs(mudBrushTop - groundSpanTop) <= 16f && abs(mudBrushBot - h) <= 4f) {
+                mudBrush!!
+            } else {
+                Brush.verticalGradient(
+                    colorStops = arrayOf(
+                        0.00f to Color(0xFF645542),
+                        0.16f to Color(0xFF524432),
+                        0.44f to Color(0xFF3E3224),
+                        0.78f to Color(0xFF281F16),
+                        1.00f to Color(0xFF17110C),
+                    ),
+                    startY = groundSpanTop,
+                    endY = h,
+                ).also {
+                    mudBrush = it
+                    mudBrushTop = groundSpanTop
+                    mudBrushBot = h
+                }
             }
+            drawRect(
+                brush = floorBrush,
+                topLeft = Offset(0f, groundSpanTop),
+                size = Size(w, floorSpan),
+            )
         }
-        drawRect(
-            brush = floorBrush,
-            topLeft = Offset(0f, groundSpanTop),
-            size = Size(w, h - groundSpanTop),
-        )
 
         val centerX = wx(0f)
         val ringRx = 2.15f * ppu
@@ -1074,8 +1147,10 @@ internal object ArenaBackdropRenderer {
             }
         }
 
-        if (detailsQuality != QualityLevel.NONE) {
-            val shBrush = if (fenceShadowBrush != null && fenceShadowTop == backBaseY && fenceShadowPpu == ppu) {
+        if (detailsQuality == QualityLevel.LOW) {
+            drawRect(Color(0x420A0704), Offset(0f, backBaseY - 2f), Size(w, 0.14f * ppu))
+        } else if (detailsQuality >= QualityLevel.MEDIUM) {
+            val shBrush = if (fenceShadowBrush != null && abs(fenceShadowTop - backBaseY) <= 16f && abs(fenceShadowPpu - ppu) <= 8f) {
                 fenceShadowBrush!!
             } else {
                 Brush.verticalGradient(
@@ -1100,7 +1175,7 @@ internal object ArenaBackdropRenderer {
         fun drawBackRail(ry: Float) {
             drawRect(inkColor.copy(alpha = 0.82f), Offset(xStart, ry - 2f), Size(xEnd - xStart, railThickness + 4f))
             drawRect(woodMid, Offset(xStart, ry), Size(xEnd - xStart, railThickness))
-            if (detailsQuality != QualityLevel.NONE) {
+            if (detailsQuality >= QualityLevel.MEDIUM) {
                 drawRect(woodHi.copy(alpha = 0.65f), Offset(xStart, ry), Size(xEnd - xStart, railThickness * 0.30f))
                 drawLine(woodDark.copy(alpha = 0.55f), Offset(xStart, ry + railThickness * 0.65f), Offset(xEnd, ry + railThickness * 0.65f), strokeWidth = 1.5f)
             }
@@ -1110,7 +1185,7 @@ internal object ArenaBackdropRenderer {
 
         var worldPostX = -7.2f
         var postIdx = 0
-        val postStep = if (detailsQuality == QualityLevel.NONE) 2.4f else 1.2f
+        val postStep = if (detailsQuality <= QualityLevel.LOW) 2.4f else 1.2f
         while (worldPostX <= 7.21f) {
             val px = wx(worldPostX)
             if (px in -90f..(w + 90f)) {
@@ -1120,14 +1195,14 @@ internal object ArenaBackdropRenderer {
                 val topY = backBaseY - ph
 
                 val nextPx = wx(worldPostX + postStep)
-                if (detailsQuality >= QualityLevel.LOW) {
+                if (detailsQuality >= QualityLevel.MEDIUM) {
                     drawLine(woodDark, Offset(px, backTopRailY + railThickness * 0.5f), Offset(nextPx, backLowRailY + railThickness * 0.5f), strokeWidth = (0.042f * ppu).coerceAtLeast(3.2f))
                     drawLine(woodDark.copy(alpha = 0.72f), Offset(px, backLowRailY + railThickness * 0.5f), Offset(nextPx, backTopRailY + railThickness * 0.5f), strokeWidth = (0.036f * ppu).coerceAtLeast(2.6f))
                 }
 
                 drawRect(inkColor.copy(alpha = 0.9f), Offset(px - pw * 0.5f - 2f, topY - 2f), Size(pw + 4f, ph + 4f))
                 drawRect(woodDark, Offset(px - pw * 0.5f, topY), Size(pw, ph))
-                if (detailsQuality != QualityLevel.NONE) {
+                if (detailsQuality >= QualityLevel.MEDIUM) {
                     drawRect(woodHi.copy(alpha = 0.58f), Offset(px - pw * 0.36f, topY), Size(pw * 0.28f, ph))
                     drawCircle(ironCol, (pw * 0.16f).coerceAtLeast(2f), Offset(px, backTopRailY + railThickness * 0.5f))
                     drawCircle(ironCol, (pw * 0.16f).coerceAtLeast(2f), Offset(px, backLowRailY + railThickness * 0.5f))
@@ -1221,15 +1296,31 @@ internal object ArenaBackdropRenderer {
                 postDepth[i] = perspFactor
             }
 
-            if (detailsQuality >= QualityLevel.MEDIUM) {
-                tmpPath.reset()
-                tmpPath.moveTo(postBx[0], postBy[0])
-                tmpPath.lineTo(postBx[SIDE_SAMPLES - 1], postBy[SIDE_SAMPLES - 1])
-                tmpPath.lineTo(postBx[SIDE_SAMPLES - 1] - sideSign * 0.40f * ppu, postBy[SIDE_SAMPLES - 1] + 0.16f * ppu)
-                tmpPath.lineTo(postBx[0] - sideSign * 0.12f * ppu, postBy[0] + 0.05f * ppu)
-                tmpPath.close()
-                drawPath(tmpPath, Color(0x52090604))
+            if (detailsQuality == QualityLevel.LOW) {
+                // Fast straight-line perspective rails on Low (zero Path tessellations)
+                val x0 = postBx[0]; val y0b = postBy[0]; val y0t = postTopY[0]
+                val x1 = postBx[SIDE_SAMPLES - 1]; val y1b = postBy[SIDE_SAMPLES - 1]; val y1t = postTopY[SIDE_SAMPLES - 1]
+                val rw = (railThickness * 1.35f).coerceAtLeast(5f)
+                val lowTopY0 = y0t + (y0b - y0t) * 0.22f
+                val lowTopY1 = y1t + (y1b - y1t) * 0.22f
+                val lowBotY0 = y0t + (y0b - y0t) * 0.64f
+                val lowBotY1 = y1t + (y1b - y1t) * 0.64f
+                drawLine(woodDark, Offset(x0, lowBotY0), Offset(x1, lowBotY1), strokeWidth = rw)
+                drawLine(woodMid, Offset(x0, lowTopY0), Offset(x1, lowTopY1), strokeWidth = rw)
+                for (i in 0 until SIDE_SAMPLES step 2) {
+                    val pbx = postBx[i]; val pby = postBy[i]; val pty = postTopY[i]; val pw = postW[i]
+                    drawRect(woodDark, Offset(pbx - pw * 0.5f, pty), Size(pw, pby - pty))
+                }
+                return
             }
+
+            tmpPath.reset()
+            tmpPath.moveTo(postBx[0], postBy[0])
+            tmpPath.lineTo(postBx[SIDE_SAMPLES - 1], postBy[SIDE_SAMPLES - 1])
+            tmpPath.lineTo(postBx[SIDE_SAMPLES - 1] - sideSign * 0.40f * ppu, postBy[SIDE_SAMPLES - 1] + 0.16f * ppu)
+            tmpPath.lineTo(postBx[0] - sideSign * 0.12f * ppu, postBy[0] + 0.05f * ppu)
+            tmpPath.close()
+            drawPath(tmpPath, Color(0x52090604))
 
             for (i in 0 until SIDE_SAMPLES - 1) {
                 val ax = postBx[i]; val aby = postBy[i]; val aty = postTopY[i]; val arh = postRailH[i]; val ads = postDepth[i]
@@ -1245,31 +1336,27 @@ internal object ArenaBackdropRenderer {
                     tmpPath.lineTo(ax, ay + arh)
                     tmpPath.close()
                     drawPath(tmpPath, col)
-                    if (detailsQuality >= QualityLevel.MEDIUM) {
-                        drawLine(
-                            Color(0x3820160E),
-                            Offset(ax, ay + arh * 0.56f),
-                            Offset(bx, by + brh * 0.56f),
-                            strokeWidth = (1.6f * ads).coerceAtMost(3.5f),
-                        )
-                        drawLine(topHighlight, Offset(ax, ay + 1.5f), Offset(bx, by + 1.5f), strokeWidth = (2.4f * ads).coerceAtMost(5.2f))
-                    }
+                    drawLine(
+                        Color(0x3820160E),
+                        Offset(ax, ay + arh * 0.56f),
+                        Offset(bx, by + brh * 0.56f),
+                        strokeWidth = (1.6f * ads).coerceAtMost(3.5f),
+                    )
+                    drawLine(topHighlight, Offset(ax, ay + 1.5f), Offset(bx, by + 1.5f), strokeWidth = (2.4f * ads).coerceAtMost(5.2f))
                     drawPath(tmpPath, inkColor.copy(alpha = 0.90f), style = strokeFenceBanner)
                 }
 
-                if (detailsQuality >= QualityLevel.MEDIUM) {
-                    val aTop = aty + (aby - aty) * 0.20f
-                    val aBot = aty + (aby - aty) * 0.74f
-                    val bTop = bty + (bby - bty) * 0.20f
-                    val bBot = bty + (bby - bty) * 0.74f
-                    drawLine(woodDark, Offset(ax, aTop), Offset(bx, bBot), strokeWidth = (arh * 0.58f).coerceAtLeast(3f))
-                    drawLine(woodDark.copy(alpha = 0.85f), Offset(ax, aBot), Offset(bx, bTop), strokeWidth = (arh * 0.54f).coerceAtLeast(2.6f))
-                }
+                val aTop = aty + (aby - aty) * 0.20f
+                val aBot = aty + (aby - aty) * 0.74f
+                val bTop = bty + (bby - bty) * 0.20f
+                val bBot = bty + (bby - bty) * 0.74f
+                drawLine(woodDark, Offset(ax, aTop), Offset(bx, bBot), strokeWidth = (arh * 0.58f).coerceAtLeast(3f))
+                drawLine(woodDark.copy(alpha = 0.85f), Offset(ax, aBot), Offset(bx, bTop), strokeWidth = (arh * 0.54f).coerceAtLeast(2.6f))
 
                 drawTaperedRail(0.62f, woodDark, woodMid)
                 drawTaperedRail(0.18f, woodMid, woodHi)
 
-                if (detailsQuality >= QualityLevel.MEDIUM && (i == 1 || i == 2)) {
+                if (i == 1 || i == 2) {
                     val mx = (ax + bx) * 0.5f
                     val my = ((aty + (aby - aty) * 0.18f) + (bty + (bby - bty) * 0.18f)) * 0.5f
                     val cw = abs(bx - ax) * 0.52f + 12f
@@ -1294,23 +1381,21 @@ internal object ArenaBackdropRenderer {
                 val ph = pby - pty
                 drawRect(inkColor, Offset(postLeft - strokeW * 0.5f, pty - strokeW * 0.5f), Size(pw + strokeW, ph + strokeW))
                 drawRect(woodDark, Offset(postLeft, pty), Size(pw, ph))
-                if (detailsQuality >= QualityLevel.MEDIUM) {
-                    val litOffset = if (isLeft) pw * 0.56f else 0f
-                    drawRect(woodMid, Offset(postLeft + litOffset, pty), Size(pw * 0.44f, ph))
-                    drawRect(woodHi.copy(alpha = 0.56f), Offset(postLeft + pw * 0.14f, pty), Size(pw * 0.18f, ph))
-                    drawRect(ironCol, Offset(postLeft - 1f, pty + ph * 0.08f), Size(pw + 2f, (ph * 0.06f).coerceAtLeast(3f)))
+                val litOffset = if (isLeft) pw * 0.56f else 0f
+                drawRect(woodMid, Offset(postLeft + litOffset, pty), Size(pw * 0.44f, ph))
+                drawRect(woodHi.copy(alpha = 0.56f), Offset(postLeft + pw * 0.14f, pty), Size(pw * 0.18f, ph))
+                drawRect(ironCol, Offset(postLeft - 1f, pty + ph * 0.08f), Size(pw + 2f, (ph * 0.06f).coerceAtLeast(3f)))
 
-                    tmpPath.reset()
-                    tmpPath.moveTo(postLeft - strokeW * 0.35f, pty)
-                    tmpPath.lineTo(pbx, pty - pw * 0.36f)
-                    tmpPath.lineTo(postLeft + pw + strokeW * 0.35f, pty)
-                    tmpPath.close()
-                    drawPath(tmpPath, woodHi)
-                    drawPath(tmpPath, inkColor, style = strokeBanner)
+                tmpPath.reset()
+                tmpPath.moveTo(postLeft - strokeW * 0.35f, pty)
+                tmpPath.lineTo(pbx, pty - pw * 0.36f)
+                tmpPath.lineTo(postLeft + pw + strokeW * 0.35f, pty)
+                tmpPath.close()
+                drawPath(tmpPath, woodHi)
+                drawPath(tmpPath, inkColor, style = strokeBanner)
 
-                    drawCircle(ironCol, (pw * 0.14f).coerceAtLeast(2f), Offset(pbx, pty + ph * 0.24f))
-                    drawCircle(ironCol, (pw * 0.14f).coerceAtLeast(2f), Offset(pbx, pty + ph * 0.68f))
-                }
+                drawCircle(ironCol, (pw * 0.14f).coerceAtLeast(2f), Offset(pbx, pty + ph * 0.24f))
+                drawCircle(ironCol, (pw * 0.14f).coerceAtLeast(2f), Offset(pbx, pty + ph * 0.68f))
             }
         }
 
@@ -1326,7 +1411,11 @@ internal object ArenaBackdropRenderer {
         detailsQuality: QualityLevel = QualityLevel.HIGH,
     ) {
         if (detailsQuality == QualityLevel.NONE) return
-        val fgBrush = if (fgVignetteBrush != null && fgVignetteH == h) {
+        if (detailsQuality == QualityLevel.LOW) {
+            drawRect(Color(0x380A0704), Offset(0f, h * 0.88f), Size(w, h * 0.12f))
+            return
+        }
+        val fgBrush = if (fgVignetteBrush != null && abs(fgVignetteH - h) <= 4f) {
             fgVignetteBrush!!
         } else {
             Brush.verticalGradient(

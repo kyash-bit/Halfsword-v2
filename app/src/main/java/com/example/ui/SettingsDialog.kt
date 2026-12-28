@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -72,6 +73,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
@@ -132,7 +134,14 @@ fun SettingsDialog(
     actions: SettingsActions,
     onDismiss: () -> Unit,
 ) {
-    val stableDensity = LocalBaseDensity.current ?: LocalDensity.current
+    val baseDensity = LocalBaseDensity.current ?: LocalDensity.current
+    val scaledDensity = remember(baseDensity.density, baseDensity.fontScale, progress.uiScale) {
+        val factor = progress.uiScale.coerceIn(0.25f, 2.0f)
+        Density(
+            density = baseDensity.density * factor,
+            fontScale = baseDensity.fontScale,
+        )
+    }
     var activeTab by remember { mutableStateOf(SettingsTab.GRAPHICS) }
     var showResetConfirm by remember { mutableStateOf(false) }
 
@@ -149,13 +158,13 @@ fun SettingsDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false),
     ) {
-        CompositionLocalProvider(LocalDensity provides stableDensity) {
+        CompositionLocalProvider(LocalDensity provides scaledDensity) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(IronObsidian.copy(alpha = 0.86f))
                     .windowInsetsPadding(WindowInsets.safeDrawing)
-                    .padding(horizontal = 18.dp, vertical = 10.dp),
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Surface(
@@ -165,12 +174,12 @@ fun SettingsDialog(
                     modifier = Modifier
                         .widthIn(max = 740.dp)
                         .fillMaxWidth()
-                        .heightIn(max = 520.dp)
                         .testTag("settings_dialog"),
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
                             .padding(horizontal = 18.dp, vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(10.dp),
                     ) {
@@ -224,9 +233,11 @@ fun SettingsDialog(
                             }
                         }
 
-                        // 4-tab bar
+                        // 4-tab bar (scrolls horizontally if squeezed at high UI scale)
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                         ) {
                             for (tab in SettingsTab.entries) {
@@ -240,14 +251,14 @@ fun SettingsDialog(
                                         color = if (selected) ForgedGold else IronBorder,
                                     ),
                                     modifier = Modifier
-                                        .weight(1f)
+                                        .widthIn(min = 112.dp)
                                         .height(48.dp)
                                         .testTag(tab.tag),
                                 ) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.Center,
-                                        modifier = Modifier.padding(horizontal = 6.dp),
+                                        modifier = Modifier.padding(horizontal = 12.dp),
                                     ) {
                                         Icon(
                                             imageVector = tab.icon,
@@ -264,7 +275,7 @@ fun SettingsDialog(
                                             ),
                                             color = if (selected) ParchmentBright else ParchmentMuted,
                                             maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
+                                            softWrap = false,
                                         )
                                     }
                                 }
@@ -275,10 +286,7 @@ fun SettingsDialog(
 
                         // Active tab content
                         Column(
-                            modifier = Modifier
-                                .weight(1f, fill = false)
-                                .fillMaxWidth()
-                                .verticalScroll(rememberScrollState()),
+                            modifier = Modifier.fillMaxWidth(),
                             verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
                             when (activeTab) {
@@ -304,9 +312,11 @@ fun SettingsDialog(
 
                         HorizontalDivider(color = IronBorder.copy(alpha = 0.75f))
 
-                        // Footer
+                        // Footer (scrolls horizontally if squeezed at high UI scale)
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -315,6 +325,7 @@ fun SettingsDialog(
                                 shape = RoundedCornerShape(6.dp),
                                 border = BorderStroke(1.dp, IronBorder),
                                 modifier = Modifier
+                                    .widthIn(min = 120.dp)
                                     .height(48.dp)
                                     .testTag("settings_reset_all_button"),
                             ) {
@@ -329,6 +340,8 @@ fun SettingsDialog(
                                     text = "DEFAULTS",
                                     style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.sp),
                                     color = ParchmentMuted,
+                                    maxLines = 1,
+                                    softWrap = false,
                                 )
                             }
 
@@ -341,14 +354,14 @@ fun SettingsDialog(
                                     color = if (progress.muted) IronBorder else ForgedGold.copy(alpha = 0.65f),
                                 ),
                                 modifier = Modifier
-                                    .weight(1f)
+                                    .widthIn(min = 148.dp)
                                     .height(48.dp)
                                     .testTag("settings_audio_toggle"),
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.Center,
-                                    modifier = Modifier.padding(horizontal = 10.dp),
+                                    modifier = Modifier.padding(horizontal = 12.dp),
                                 ) {
                                     Icon(
                                         imageVector = if (progress.muted) {
@@ -366,7 +379,7 @@ fun SettingsDialog(
                                         style = MaterialTheme.typography.labelMedium,
                                         color = if (progress.muted) ParchmentMuted else ParchmentBright,
                                         maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
+                                        softWrap = false,
                                     )
                                 }
                             }
@@ -380,13 +393,15 @@ fun SettingsDialog(
                                 ),
                                 border = BorderStroke(1.25.dp, ForgedGold),
                                 modifier = Modifier
-                                    .weight(1f)
+                                    .widthIn(min = 120.dp)
                                     .height(48.dp)
                                     .testTag("settings_done_button"),
                             ) {
                                 Text(
                                     text = "DONE",
                                     style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 1.8.sp),
+                                    maxLines = 1,
+                                    softWrap = false,
                                 )
                             }
                         }
@@ -503,7 +518,9 @@ private fun GraphicsTabContent(
             )
         }
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             for (level in QualityLevel.entries) {
@@ -517,17 +534,17 @@ private fun GraphicsTabContent(
                         color = if (selected) ForgedGold else IronBorder,
                     ),
                     modifier = Modifier
-                        .weight(1f)
+                        .widthIn(min = 78.dp)
                         .height(48.dp)
                         .testTag("settings_preset_${level.name.lowercase()}"),
                 ) {
-                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 4.dp)) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 10.dp)) {
                         Text(
                             text = level.label,
                             style = MaterialTheme.typography.labelSmall,
                             color = if (selected) ForgedGold else ParchmentMuted,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            softWrap = false,
                         )
                     }
                 }
@@ -772,7 +789,9 @@ private fun UiScaleSettingSection(
         )
 
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             for (preset in uiScalePresets) {
@@ -787,17 +806,19 @@ private fun UiScaleSettingSection(
                         color = if (selected) ForgedGold else IronBorder,
                     ),
                     modifier = Modifier
-                        .weight(1f)
+                        .widthIn(min = 68.dp)
                         .height(48.dp)
                         .testTag("settings_ui_scale_preset_$pInt"),
                 ) {
-                    Box(contentAlignment = Alignment.Center) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(horizontal = 10.dp)) {
                         Text(
                             text = "$pInt%",
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                             ),
                             color = if (selected) ForgedGold else ParchmentMuted,
+                            maxLines = 1,
+                            softWrap = false,
                         )
                     }
                 }
@@ -1041,7 +1062,9 @@ private fun QualitySettingSection(
         }
 
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             for (level in QualityLevel.entries) {
@@ -1055,20 +1078,20 @@ private fun QualitySettingSection(
                         color = if (selected) accent else IronBorder,
                     ),
                     modifier = Modifier
-                        .weight(1f)
+                        .widthIn(min = 78.dp)
                         .height(48.dp)
                         .testTag("${tagPrefix}_${level.name.lowercase()}"),
                 ) {
                     Box(
                         contentAlignment = Alignment.Center,
-                        modifier = Modifier.padding(horizontal = 4.dp),
+                        modifier = Modifier.padding(horizontal = 10.dp),
                     ) {
                         Text(
                             text = level.label,
                             style = MaterialTheme.typography.labelSmall,
                             color = if (selected) ParchmentBright else ParchmentMuted,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
+                            softWrap = false,
                         )
                     }
                 }

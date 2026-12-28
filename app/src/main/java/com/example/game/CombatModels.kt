@@ -484,6 +484,7 @@ class Fighter(
     var lastHitZone: HitZone = HitZone.TORSO
     var lastHitDirX: Float = 1f
     var standUpProgress: Float = 0f
+    var standUpAnchorX: Float = startX
     var lastStandUpTapAge: Float = 99f
     var groanCooldown: Float = 0f
     var sufferGroanTimer: Float = 1.4f

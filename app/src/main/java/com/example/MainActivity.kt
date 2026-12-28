@@ -149,7 +149,6 @@ class MainActivity : ComponentActivity() {
                                     cheats = cheats,
                                     onEnterLists = { vm.startTournamentBout() },
                                     onOpenArmory = { vm.navigateTo(ScreenRoute.ARMORY) },
-                                    onOpenLocal = { vm.navigateTo(ScreenRoute.LOCAL) },
                                     onOpenMultiplayer = { vm.navigateTo(ScreenRoute.MULTIPLAYER) },
                                     onToggleMute = { vm.toggleMute() },
                                     onUnlockCheats = { vm.tryUnlockCheats(it) },

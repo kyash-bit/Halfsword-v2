@@ -25,6 +25,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.game.BoutOutcome
 import com.example.game.DuelRoom
 import com.example.game.GameViewModel
+import com.example.game.LanMultiplayerViewModel
 import com.example.game.MultiplayerRepository
 import com.example.game.MultiplayerViewModel
 import com.example.game.ScreenRoute
@@ -34,6 +35,7 @@ import com.example.game.safeAuthOrNull
 import com.example.ui.ArenaScreen
 import com.example.ui.ArmoryScreen
 import com.example.ui.IntroSplashOverlay
+import com.example.ui.LanMultiplayerScreen
 import com.example.ui.LocalArmoryScreen
 import com.example.ui.LocalModeScreen
 import com.example.ui.MultiplayerAuthScreen
@@ -51,11 +53,15 @@ class MainActivity : ComponentActivity() {
         setContent {
             IronboundTheme {
                 val vm: GameViewModel = viewModel()
+                val lanVm: LanMultiplayerViewModel = viewModel()
                 val screen by vm.screen.collectAsStateWithLifecycle()
                 val progress by vm.progress.collectAsStateWithLifecycle()
                 val savedLocalSetup by vm.savedLocalSetup.collectAsStateWithLifecycle()
                 val cheats by vm.cheats.collectAsStateWithLifecycle()
                 val mpSession by vm.multiplayerSession.collectAsStateWithLifecycle()
+                val lanRoom by lanVm.activeRoom.collectAsStateWithLifecycle()
+                val lanOpponentInput by lanVm.opponentInput.collectAsStateWithLifecycle()
+                val lanLiveState by lanVm.liveState.collectAsStateWithLifecycle()
                 val context = LocalContext.current
                 val firebaseAuth = remember(context) { safeAuthOrNull(context) }
                 val currentUser by remember(firebaseAuth) {
@@ -126,6 +132,35 @@ class MainActivity : ComponentActivity() {
                 } else {
                     activeMpViewModel = null
                     activeMpRoom = null
+                }
+
+                // LAN (Wi-Fi / Hotspot) real-time duel orchestration
+                LaunchedEffect(lanRoom?.roomCode, lanRoom?.status, lanRoom?.roundNumber, lanRoom?.memberUids?.size) {
+                    val room = lanRoom
+                    val isLanSession = mpSession?.roomCode?.startsWith("LAN") == true
+                    if (room != null && room.status == "dueling" && room.memberUids.size == 2 && lanVm.localUid in room.memberUids) {
+                        vm.startMultiplayerBout(
+                            room = room,
+                            localUid = lanVm.localUid,
+                            onSendInput = lanVm::enqueueInput,
+                            onPublishLiveState = lanVm::enqueueLiveState,
+                        )
+                    } else if (isLanSession && (room == null || room.status != "dueling")) {
+                        lanVm.stopCombatSync()
+                        vm.exitMultiplayerToLobby(ScreenRoute.LAN_MULTIPLAYER)
+                    }
+                }
+
+                LaunchedEffect(lanOpponentInput) {
+                    if (mpSession?.roomCode?.startsWith("LAN") == true) {
+                        vm.onRemoteEnemyInputReceived(lanOpponentInput)
+                    }
+                }
+
+                LaunchedEffect(lanLiveState) {
+                    if (mpSession?.roomCode?.startsWith("LAN") == true) {
+                        vm.onRemoteLiveStateReceived(lanLiveState)
+                    }
                 }
 
                 val baseDensity = LocalDensity.current
@@ -213,6 +248,7 @@ class MainActivity : ComponentActivity() {
                                 if (currentUser == null || mpVm == null) {
                                     MultiplayerAuthScreen(
                                         onAuthSuccess = { /* authStateFlow updates automatically */ },
+                                        onOpenLan = { vm.navigateTo(ScreenRoute.LAN_MULTIPLAYER) },
                                         onOpenLocal = { vm.navigateTo(ScreenRoute.LOCAL) },
                                         onBack = { vm.navigateTo(ScreenRoute.TITLE) },
                                     )
@@ -220,47 +256,67 @@ class MainActivity : ComponentActivity() {
                                     MultiplayerLobbyScreen(
                                         mpViewModel = mpVm,
                                         progress = progress,
+                                        onOpenLan = { vm.navigateTo(ScreenRoute.LAN_MULTIPLAYER) },
                                         onBackToTitle = { vm.navigateTo(ScreenRoute.TITLE) },
                                         onSignedOut = { /* authStateFlow reverts to null, gating UI */ },
                                     )
                                 }
                             }
+                            ScreenRoute.LAN_MULTIPLAYER -> LanMultiplayerScreen(
+                                lanViewModel = lanVm,
+                                progress = progress,
+                                onBack = { vm.navigateTo(ScreenRoute.MULTIPLAYER) },
+                            )
                             ScreenRoute.ARENA -> ArenaScreen(
                                 viewModel = vm,
                                 onExitToTitle = { vm.navigateTo(ScreenRoute.TITLE) },
                                 onOpenArmory = { vm.navigateTo(ScreenRoute.ARMORY) },
                                 onLocalSetupExit = { vm.navigateTo(ScreenRoute.LOCAL) },
                                 onMultiplayerRematch = {
-                                    val room = activeMpRoom
-                                    val mpVm = activeMpViewModel
                                     val session = mpSession
-                                    if (room != null && mpVm != null && session != null) {
+                                    if (session != null && session.roomCode.startsWith("LAN")) {
                                         val winner = when (vm.hudState.value.boutOutcome) {
                                             BoutOutcome.VICTORY -> session.localUid
                                             BoutOutcome.DEFEAT -> session.opponentUid
                                             else -> null
                                         }
-                                        mpVm.advanceRematch(room, room.roundNumber + 1L, winner)
+                                        lanVm.advanceRematch(winner)
+                                    } else {
+                                        val room = activeMpRoom
+                                        val mpVm = activeMpViewModel
+                                        if (room != null && mpVm != null && session != null) {
+                                            val winner = when (vm.hudState.value.boutOutcome) {
+                                                BoutOutcome.VICTORY -> session.localUid
+                                                BoutOutcome.DEFEAT -> session.opponentUid
+                                                else -> null
+                                            }
+                                            mpVm.advanceRematch(room, room.roundNumber + 1L, winner)
+                                        }
                                     }
                                 },
                                 onMultiplayerExit = {
-                                    val mpVm = activeMpViewModel
                                     val session = mpSession
-                                    if (mpVm != null && session != null) {
-                                        val hudOutcome = vm.hudState.value.boutOutcome
-                                        val localWon = when (hudOutcome) {
-                                            BoutOutcome.VICTORY -> true
-                                            BoutOutcome.DEFEAT -> false
-                                            else -> null
+                                    if (session != null && session.roomCode.startsWith("LAN")) {
+                                        lanVm.returnToLobby()
+                                        vm.exitMultiplayerToLobby(ScreenRoute.LAN_MULTIPLAYER)
+                                    } else {
+                                        val mpVm = activeMpViewModel
+                                        if (mpVm != null && session != null) {
+                                            val hudOutcome = vm.hudState.value.boutOutcome
+                                            val localWon = when (hudOutcome) {
+                                                BoutOutcome.VICTORY -> true
+                                                BoutOutcome.DEFEAT -> false
+                                                else -> null
+                                            }
+                                            val winner = when (hudOutcome) {
+                                                BoutOutcome.VICTORY -> session.localUid
+                                                BoutOutcome.DEFEAT -> session.opponentUid
+                                                else -> null
+                                            }
+                                            mpVm.finishRoomAndExit(session.roomCode, winner, localWon)
                                         }
-                                        val winner = when (hudOutcome) {
-                                            BoutOutcome.VICTORY -> session.localUid
-                                            BoutOutcome.DEFEAT -> session.opponentUid
-                                            else -> null
-                                        }
-                                        mpVm.finishRoomAndExit(session.roomCode, winner, localWon)
+                                        vm.exitMultiplayerToLobby()
                                     }
-                                    vm.exitMultiplayerToLobby()
                                 },
                             )
                         }

@@ -281,12 +281,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         physics.applyLiveStateDoc(doc, localIsHost = false)
     }
 
-    fun exitMultiplayerToLobby() {
+    fun exitMultiplayerToLobby(returnRoute: ScreenRoute = ScreenRoute.MULTIPLAYER) {
         _multiplayerSession.value = null
         mpInputCallback = null
         mpLiveStateCallback = null
         isPaused = false
-        _screen.value = ScreenRoute.MULTIPLAYER
+        _screen.value = returnRoute
     }
 
     fun startTournamentBout(level: Int? = null) {

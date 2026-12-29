@@ -13,8 +13,10 @@
     <string name="action_guard">GUARD</string>
     <string name="action_settings">SETTINGS</string>
     <string name="action_multiplayer">MULTIPLAYER</string>
+    <string name="action_lan_multiplayer">WI-FI / HOTSPOT DUEL (2 PHONES)</string>
     <string name="action_local">LOCAL</string>
-    <string name="action_play_local">PLAY LOCAL DUEL</string>
+    <string name="action_play_local">PLAY LOCAL DUEL (SAME PHONE)</string>
+    <string name="label_lan_title">WI-FI &amp; HOTSPOT DUEL</string>
     <string name="action_rooms">ROOMS</string>
     <string name="action_invite">INVITE</string>
     <string name="action_random">RANDOM</string>
@@ -30,6 +32,7 @@
     <string name="cd_pause">Pause bout</string>
     <string name="cd_settings">Open settings</string>
     <string name="cd_multiplayer">Open multiplayer arena</string>
+    <string name="cd_lan_multiplayer">Open Wi-Fi and hotspot two-phone duel</string>
     <string name="cd_local">Open local duel mode</string>
     <string name="cd_sign_out">Sign out of Google account</string>
     <string name="cd_title_hero">Two medieval knights locked in half-sword combat inside a muddy torchlit pit</string>

@@ -47,6 +47,7 @@ import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Shuffle
+import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.outlined.SportsMartialArts
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -109,6 +110,7 @@ import com.example.ui.theme.VictoryEmerald
 @Composable
 fun MultiplayerAuthScreen(
     onAuthSuccess: () -> Unit,
+    onOpenLan: () -> Unit = {},
     onOpenLocal: () -> Unit = {},
     onBack: () -> Unit,
 ) {
@@ -203,6 +205,33 @@ fun MultiplayerAuthScreen(
                     textAlign = TextAlign.Center,
                 )
 
+                Button(
+                    onClick = onOpenLan,
+                    shape = RoundedCornerShape(6.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Oxblood,
+                        contentColor = ParchmentBright,
+                    ),
+                    border = BorderStroke(1.5.dp, ForgedGold),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                        .testTag("multiplayer_auth_lan_button"),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Wifi,
+                        contentDescription = stringResource(R.string.cd_lan_multiplayer),
+                        tint = ForgedGold,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(
+                        text = stringResource(R.string.action_lan_multiplayer),
+                        style = MaterialTheme.typography.labelLarge,
+                        color = ParchmentBright,
+                    )
+                }
+
                 if (attemptingSilentSignIn) {
                     CircularProgressIndicator(
                         color = ForgedGold,
@@ -278,6 +307,7 @@ fun MultiplayerAuthScreen(
 fun MultiplayerLobbyScreen(
     mpViewModel: MultiplayerViewModel,
     progress: ProgressState,
+    onOpenLan: () -> Unit = {},
     onBackToTitle: () -> Unit,
     onSignedOut: () -> Unit,
 ) {
@@ -378,6 +408,24 @@ fun MultiplayerLobbyScreen(
                     onClick = { mpViewModel.selectTab(MultiplayerTab.RANDOM) },
                     tag = "multiplayer_tab_random",
                 )
+
+                Surface(
+                    shape = CircleShape,
+                    color = IronSlate,
+                    border = BorderStroke(1.dp, ForgedGold.copy(alpha = 0.55f)),
+                ) {
+                    IconButton(
+                        onClick = onOpenLan,
+                        modifier = Modifier.testTag("multiplayer_open_lan_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Wifi,
+                            contentDescription = stringResource(R.string.cd_lan_multiplayer),
+                            tint = ForgedGold,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
 
                 Surface(
                     shape = CircleShape,

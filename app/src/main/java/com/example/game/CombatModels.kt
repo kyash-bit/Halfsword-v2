@@ -8,6 +8,7 @@ enum class ScreenRoute {
     LOCAL,
     LOCAL_ARMORY,
     MULTIPLAYER,
+    LAN_MULTIPLAYER,
     ARENA,
 }
 

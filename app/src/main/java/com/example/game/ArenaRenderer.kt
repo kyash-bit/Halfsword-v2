@@ -329,6 +329,9 @@ class ArenaRenderer {
             with(GoreRenderer) {
                 drawSeveredParts(engine.severedParts, ppu, ::wx, ::wy)
             }
+            if (engine.thrownProjectiles.isNotEmpty()) {
+                drawThrownProjectiles(engine.thrownProjectiles, ::wx, ::wy, ppu)
+            }
         } finally {
             ArmorRenderer.activeDetailLevel = QualityLevel.HIGH
             WeaponRenderer.activeDetailLevel = QualityLevel.HIGH
@@ -339,10 +342,10 @@ class ArenaRenderer {
             drawPlayerBladeGuide(engine.player, ::wx, ::wy, ppu)
         }
 
-        // 7. Batched sparks, blood spray, dust puffs, wood splinters, flesh chunks, bone shards & shock rings
+        // 7. Batched sparks, blood spray, dust puffs, wood splinters, flesh chunks, bone shards, shock rings & tomato splats
         val particles = engine.particles
         val pSize = particles.size
-        if (pSize > 0 && (goreQ != QualityLevel.NONE || fxQ != QualityLevel.NONE)) {
+        if (pSize > 0) {
             val nc = drawContext.canvas.nativeCanvas
             val highGore = !perfBoost && goreQ >= QualityLevel.ULTRA_HIGH
             val aaParticles = !perfBoost && fxQ >= QualityLevel.ULTRA_HIGH
@@ -484,6 +487,12 @@ class ArenaRenderer {
                         ringPaint.alpha = (alpha * 185f).toInt()
                         ringPaint.strokeWidth = if (alpha > 0.5f) 4.0f else 2.2f
                         nc.drawCircle(px, py, rad, ringPaint)
+                    }
+                    ParticleKind.TOMATO_SPLAT -> {
+                        val rad = max(3f, p.size * ppu * (1f + (1f - alpha) * 0.45f))
+                        softPaint.color = p.colorHex.toInt()
+                        softPaint.alpha = (alpha * 235f).toInt().coerceIn(8, 240)
+                        nc.drawCircle(px, py, rad, softPaint)
                     }
                 }
             }
@@ -922,6 +931,96 @@ class ArenaRenderer {
         val tip = Offset(wx(player.tipX), wy(player.tipY))
         val targetColor = if (player.gripMode == GripMode.HALF_SWORD) Color(0xCCE5C57B) else Color(0x77EDE3CE)
         drawCircle(targetColor, 0.05f * ppu, tip, style = bladeGuideStroke)
+    }
+
+    private fun DrawScope.drawThrownProjectiles(
+        projectiles: List<ThrownProjectile>,
+        wx: (Float) -> Float,
+        wy: (Float) -> Float,
+        ppu: Float,
+    ) {
+        val inkW = (0.016f * ppu).coerceIn(2f, 4f)
+        for (i in 0 until projectiles.size) {
+            val p = projectiles[i]
+            val fadeAlpha = (p.life / 1.2f).coerceIn(0f, 1f)
+            if (fadeAlpha <= 0.03f) continue
+            val sx = wx(p.x)
+            val sy = wy(p.y)
+            val rad = max(5f, p.size * ppu)
+
+            when (p.kind) {
+                ThrownItemKind.TOMATO -> {
+                    if (p.squashed) {
+                        val splatW = rad * 2.5f
+                        val splatH = rad * 0.85f
+                        drawOval(
+                            color = Color(0xFFB31D15).copy(alpha = fadeAlpha * 0.88f),
+                            topLeft = Offset(sx - splatW * 0.5f, sy - splatH * 0.5f),
+                            size = Size(splatW, splatH),
+                        )
+                        drawOval(
+                            color = Color(0xFFE03E26).copy(alpha = fadeAlpha * 0.92f),
+                            topLeft = Offset(sx - splatW * 0.36f, sy - splatH * 0.36f),
+                            size = Size(splatW * 0.72f, splatH * 0.72f),
+                        )
+                        drawCircle(
+                            color = Color(0xFFF2C94C).copy(alpha = fadeAlpha * 0.95f),
+                            radius = max(1.5f, rad * 0.16f),
+                            center = Offset(sx - splatW * 0.15f, sy),
+                        )
+                        drawCircle(
+                            color = Color(0xFFF2C94C).copy(alpha = fadeAlpha * 0.95f),
+                            radius = max(1.5f, rad * 0.14f),
+                            center = Offset(sx + splatW * 0.18f, sy - splatH * 0.1f),
+                        )
+                    } else {
+                        drawCircle(inkColor.copy(alpha = fadeAlpha), rad + inkW, Offset(sx, sy))
+                        drawCircle(Color(0xFFC82319).copy(alpha = fadeAlpha), rad, Offset(sx, sy))
+                        drawCircle(Color(0xFFE8422A).copy(alpha = fadeAlpha), rad * 0.72f, Offset(sx - rad * 0.14f, sy - rad * 0.14f))
+                        drawCircle(Color(0xFFFFA58A).copy(alpha = fadeAlpha * 0.85f), rad * 0.24f, Offset(sx - rad * 0.32f, sy - rad * 0.32f))
+                        // Rotating green stem calyx
+                        val ca = cos(p.angle)
+                        val sa = sin(p.angle)
+                        val stemCx = sx + sa * rad * 0.65f
+                        val stemCy = sy - ca * rad * 0.65f
+                        drawLine(
+                            color = Color(0xFF3E7A2A).copy(alpha = fadeAlpha),
+                            start = Offset(stemCx - ca * rad * 0.38f, stemCy - sa * rad * 0.38f),
+                            end = Offset(stemCx + ca * rad * 0.38f, stemCy + sa * rad * 0.38f),
+                            strokeWidth = max(2f, rad * 0.26f),
+                            cap = StrokeCap.Round,
+                        )
+                    }
+                }
+                ThrownItemKind.ROCK -> {
+                    val ca = cos(p.angle)
+                    val sa = sin(p.angle)
+                    val r0 = rad * 1.05f
+                    val r1 = rad * 0.88f
+                    val r2 = rad * 1.12f
+                    val r3 = rad * 0.82f
+                    val r4 = rad * 0.96f
+                    tmpPath.reset()
+                    tmpPath.moveTo(sx + ca * r0, sy + sa * r0)
+                    val a1 = p.angle + 1.25f
+                    tmpPath.lineTo(sx + cos(a1) * r1, sy + sin(a1) * r1)
+                    val a2 = p.angle + 2.55f
+                    tmpPath.lineTo(sx + cos(a2) * r2, sy + sin(a2) * r2)
+                    val a3 = p.angle + 3.90f
+                    tmpPath.lineTo(sx + cos(a3) * r3, sy + sin(a3) * r3)
+                    val a4 = p.angle + 5.15f
+                    tmpPath.lineTo(sx + cos(a4) * r4, sy + sin(a4) * r4)
+                    tmpPath.close()
+                    drawPath(tmpPath, Color(0xFF7C7973).copy(alpha = fadeAlpha))
+                    drawPath(tmpPath, inkColor.copy(alpha = fadeAlpha), style = markerStroke)
+                    drawCircle(
+                        color = Color(0xFFA9A59B).copy(alpha = fadeAlpha * 0.85f),
+                        radius = rad * 0.32f,
+                        center = Offset(sx - rad * 0.22f, sy - rad * 0.22f),
+                    )
+                }
+            }
+        }
     }
 
     private fun DrawScope.drawLimb(a: Offset, b: Offset, width: Float, color: Color, inkW: Float = 4f) {

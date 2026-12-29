@@ -36,6 +36,10 @@ class PhysicsEngine {
     val droppedWeapons = ArrayList<DroppedWeapon>(4)
     val severedParts = ArrayList<SeveredPart>(4)
     val screenBloodDrops = ArrayList<ScreenBloodDrop>(8)
+    val thrownProjectiles = ArrayList<ThrownProjectile>(28)
+    private var crowdThrowTimer = 0f
+    private var crowdThrowCount = 0
+    private var crowdThrowTargetIsPlayer: Boolean? = null
     var bloodDecalsResetGen: Int = nextDecalResetGen.getAndIncrement()
         private set
     private var bloodPoolDirtyTimer = 0f
@@ -76,6 +80,8 @@ class PhysicsEngine {
     private var segP1y = 0f
     private var segP2x = 0f
     private var segP2y = 0f
+    private var segS = 0f
+    private var segT = 0f
     private val ragdollInitVx = FloatArray(NodeIdx.COUNT)
     private val ragdollInitVy = FloatArray(NodeIdx.COUNT)
     private val aiDuelist = AiDuelist(0x5A3C91L)
@@ -195,7 +201,8 @@ class PhysicsEngine {
         ParticleKind.SPARK,
         ParticleKind.DUST,
         ParticleKind.WOOD,
-        ParticleKind.SHOCK_RING -> false
+        ParticleKind.SHOCK_RING,
+        ParticleKind.TOMATO_SPLAT -> false
     }
 
     private fun trimParticlesToCategoryCaps() {
@@ -332,6 +339,10 @@ class PhysicsEngine {
         droppedWeapons.clear()
         severedParts.clear()
         screenBloodDrops.clear()
+        thrownProjectiles.clear()
+        crowdThrowTimer = 0f
+        crowdThrowCount = 0
+        crowdThrowTargetIsPlayer = null
         soundQueue.clear()
 
         hitStopTimer = 0f
@@ -658,7 +669,7 @@ class PhysicsEngine {
             if (!f.isFallen) {
                 f.x = (f.x + f.vx * dt).coerceIn(-ARENA_HALF_WIDTH + 0.35f, ARENA_HALF_WIDTH - 0.35f)
                 updateDerivedPose(f, dt)
-            } else if (outcome == BoutOutcome.NONE) {
+            } else {
                 stepRagdoll(f, dt)
                 updateDerivedPose(f, dt)
             }
@@ -675,6 +686,7 @@ class PhysicsEngine {
         }
         updateDroppedWeapons(dt)
         updateSeveredParts(dt)
+        updateCrowdThrows(dt)
         updateParticlesAndEffects(dt)
         updateCamera(dt)
     }
@@ -731,6 +743,7 @@ class PhysicsEngine {
 
         updateDroppedWeapons(dt)
         updateSeveredParts(dt)
+        updateCrowdThrows(dt)
         updateCape(player, dt)
         updateCape(enemy, dt)
     }
@@ -1073,6 +1086,12 @@ class PhysicsEngine {
 
         val prevTipX = f.tipX
         val prevTipY = f.tipY
+        if (prevTipX != 0f || prevTipY != 0f) {
+            f.prevBladeStartX = f.bladeStartX
+            f.prevBladeStartY = f.bladeStartY
+            f.prevTipX = prevTipX
+            f.prevTipY = prevTipY
+        }
 
         val hipBob = abs(sin(f.gaitPhase)) * 0.035f
         val pelvisY = 0.88f - f.crouch + hipBob
@@ -1194,80 +1213,237 @@ class PhysicsEngine {
         outElbow.set(sx + cos(elbowAngle) * l1, sy + sin(elbowAngle) * l1)
     }
 
+    private fun clampHandToArmReach(f: Fighter) {
+        if (f.isFallen) return
+        val maxReach = if (f.gripMode == GripMode.HALF_SWORD) 0.68f else 0.64f
+        val shX = f.x + f.facing * 0.08f
+        val shY = 1.32f - f.crouch
+        val hdx = f.handX - shX
+        val hdy = f.handY - shY
+        val hDist = sqrt(hdx * hdx + hdy * hdy)
+        if (hDist > maxReach) {
+            val inv = maxReach / hDist
+            f.handX = shX + hdx * inv
+            f.handY = shY + hdy * inv
+        }
+        f.handY = f.handY.coerceIn(0.32f, 2.05f)
+    }
+
+    private fun syncBladeEndpoints(f: Fighter) {
+        if (f.isFallen) return
+        val cosA = cos(f.bladeAngle)
+        val sinA = sin(f.bladeAngle)
+        val gripOffsetAlongWeapon = if (f.gripMode == GripMode.HALF_SWORD) {
+            f.weapon.totalLength * f.weapon.halfSwordGripFrac
+        } else {
+            f.weapon.gripHandleLength * 0.62f
+        }
+        f.pommelX = f.handX - cosA * gripOffsetAlongWeapon
+        f.pommelY = f.handY - sinA * gripOffsetAlongWeapon
+        f.bladeStartX = f.pommelX + cosA * (f.weapon.totalLength * f.weapon.bladeStartFrac)
+        f.bladeStartY = f.pommelY + sinA * (f.weapon.totalLength * f.weapon.bladeStartFrac)
+        f.tipX = f.pommelX + cosA * f.weapon.totalLength
+        f.tipY = f.pommelY + sinA * f.weapon.totalLength
+        solveTwoBoneElbow(f.frontShoulderPos.x, f.frontShoulderPos.y, f.handX, f.handY, -f.facing, f.frontElbowPos)
+        if (!f.weapon.hasShield && (f.gripMode == GripMode.HALF_SWORD || f.weapon.isTwoHandedStandard)) {
+            val offFrac = if (f.gripMode == GripMode.HALF_SWORD) 0.14f else 0.10f
+            f.offHandPos.set(f.pommelX + cosA * offFrac, f.pommelY + sinA * offFrac)
+            solveTwoBoneElbow(f.chestPos.x - f.facing * 0.08f, f.chestPos.y, f.offHandPos.x, f.offHandPos.y, -f.facing, f.offElbowPos)
+        }
+    }
+
     private fun resolveWeaponVsWeapon(dt: Float) {
-        if (player.parryCooldown > 0f && enemy.parryCooldown > 0f) return
-        val closestDist = segmentClosestPoints(
-            player.bladeStartX, player.bladeStartY, player.tipX, player.tipY,
-            enemy.bladeStartX, enemy.bladeStartY, enemy.tipX, enemy.tipY,
+        // Guard/ricasso starts slightly ahead of the hand so crossguards also block incoming steel
+        val pStartX = player.pommelX + (player.bladeStartX - player.pommelX) * 0.52f
+        val pStartY = player.pommelY + (player.bladeStartY - player.pommelY) * 0.52f
+        val eStartX = enemy.pommelX + (enemy.bladeStartX - enemy.pommelX) * 0.52f
+        val eStartY = enemy.pommelY + (enemy.bladeStartY - enemy.pommelY) * 0.52f
+
+        var closestDist = segmentClosestPoints(
+            pStartX, pStartY, player.tipX, player.tipY,
+            eStartX, eStartY, enemy.tipX, enemy.tipY,
         )
-        if (closestDist < 0.085f) {
-            val relVx = player.tipVx - enemy.tipVx
-            val relVy = player.tipVy - enemy.tipVy
-            val relSpeed = sqrt(relVx * relVx + relVy * relVy)
-            val contactX = (segP1x + segP2x) * 0.5f
-            val contactY = (segP1y + segP2y) * 0.5f
-
-            // Opposing push-out & rebound impulse
-            val dx = segP1x - segP2x
-            val dy = segP1y - segP2y
-            val d = max(0.001f, closestDist)
-            val nx = dx / d
-            val ny = dy / d
-
-            val pMass = player.weapon.mass * (if (player.gripMode == GripMode.HALF_SWORD) 1.35f else 1f)
-            val eMass = enemy.weapon.mass * (if (enemy.gripMode == GripMode.HALF_SWORD) 1.35f else 1f)
-            val totalMass = pMass + eMass
-
-            val impulse = (1.6f + relSpeed * 0.55f).coerceIn(1.5f, 8.5f)
-            player.bladeAngVel += (eMass / totalMass) * impulse * (if (ny >= 0f) 1.6f else -1.6f)
-            enemy.bladeAngVel -= (pMass / totalMass) * impulse * (if (ny >= 0f) 1.6f else -1.6f)
-            player.handVx += nx * impulse * 0.35f
-            enemy.handVx -= nx * impulse * 0.35f
-
-            if (relSpeed > 1.8f && (player.parryCooldown <= 0f || enemy.parryCooldown <= 0f)) {
-                player.parryCooldown = 0.16f
-                enemy.parryCooldown = 0.16f
-                parries++
-                spawnSparkBurst(contactX, contactY, if (relSpeed > 5.5f) 14 else 8)
-                spawnShockRing(contactX, contactY, 0xFFF2D492)
-                soundQueue.add(if (relSpeed > 5.0f) CombatSound.SteelClashHigh else CombatSound.SteelClashLow)
-                hapticPulseStrength = max(hapticPulseStrength, (relSpeed / 10f).coerceIn(0.25f, 0.75f))
-                shakeIntensity = max(shakeIntensity, (relSpeed * 0.012f).coerceIn(0.03f, 0.12f))
-                hitStopTimer = max(hitStopTimer, (0.016f + relSpeed * 0.003f).coerceIn(0.018f, 0.038f))
-
-                if (relSpeed > 3.6f) {
-                    addCallout("PARRY", contactX, contactY + 0.16f, 0xFFE5C57B, isCritical = false)
-                }
-                player.balance = max(0f, player.balance - 0.04f * (eMass / pMass))
-                enemy.balance = max(0f, enemy.balance - 0.04f * (pMass / eMass))
-            } else {
-                // Grinding bind sparks when pressing swords together
-                if (rng.nextFloat() < dt * 16f) {
-                    spawnSparkBurst(contactX, contactY, 2)
-                }
+        val bladeRadiusSum = 0.078f
+        var sweptHit = false
+        if (closestDist >= bladeRadiusSum &&
+            (player.prevTipX != 0f || player.prevTipY != 0f) &&
+            (enemy.prevTipX != 0f || enemy.prevTipY != 0f)
+        ) {
+            val midPStartX = (pStartX + player.prevBladeStartX) * 0.5f
+            val midPStartY = (pStartY + player.prevBladeStartY) * 0.5f
+            val midPTipX = (player.tipX + player.prevTipX) * 0.5f
+            val midPTipY = (player.tipY + player.prevTipY) * 0.5f
+            val midEStartX = (eStartX + enemy.prevBladeStartX) * 0.5f
+            val midEStartY = (eStartY + enemy.prevBladeStartY) * 0.5f
+            val midETipX = (enemy.tipX + enemy.prevTipX) * 0.5f
+            val midETipY = (enemy.tipY + enemy.prevTipY) * 0.5f
+            val sweptDist = segmentClosestPoints(
+                midPStartX, midPStartY, midPTipX, midPTipY,
+                midEStartX, midEStartY, midETipX, midETipY,
+            )
+            if (sweptDist < bladeRadiusSum) {
+                closestDist = sweptDist
+                sweptHit = true
             }
+        }
+        if (closestDist >= bladeRadiusSum) return
+
+        val contactX = (segP1x + segP2x) * 0.5f
+        val contactY = (segP1y + segP2y) * 0.5f
+
+        val relVx = player.tipVx - enemy.tipVx
+        val relVy = player.tipVy - enemy.tipVy
+        val relSpeed = sqrt(relVx * relVx + relVy * relVy)
+
+        // Compute non-zero separating normal from Enemy blade toward Player blade (even when blades cross!)
+        var nx: Float
+        var ny: Float
+        if (closestDist >= 0.005f) {
+            nx = (segP1x - segP2x) / closestDist
+            ny = (segP1y - segP2y) / closestDist
+            // If crossing slightly pushed contact past enemy hand side, flip toward player hand side
+            val handBiasX = player.handX - enemy.handX
+            val handBiasY = player.handY - enemy.handY
+            if (sweptHit && (nx * handBiasX + ny * handBiasY) < 0f) {
+                nx = -nx
+                ny = -ny
+            }
+        } else {
+            // Blades crossed at an X! Recover perpendicular to opposing blade oriented toward Player's hilt/side
+            val eDx = enemy.tipX - eStartX
+            val eDy = enemy.tipY - eStartY
+            val eLen = max(0.001f, sqrt(eDx * eDx + eDy * eDy))
+            nx = -eDy / eLen
+            ny = eDx / eLen
+            val sideX = (player.handX - segP2x) * 0.7f + (player.x - enemy.x) * 0.3f
+            val sideY = (player.handY - segP2y) * 0.7f
+            val sideDot = nx * sideX + ny * sideY
+            val velDot = -(relVx * nx + relVy * ny)
+            val signRef = if (abs(sideDot) > 0.02f) sideDot else if (abs(velDot) > 0.05f) velDot else (player.x - enemy.x) * nx
+            if (signRef < 0f) {
+                nx = -nx
+                ny = -ny
+            }
+        }
+
+        val pMass = player.weapon.mass * (if (player.gripMode == GripMode.HALF_SWORD) 1.35f else 1f)
+        val eMass = enemy.weapon.mass * (if (enemy.gripMode == GripMode.HALF_SWORD) 1.35f else 1f)
+        val totalMass = pMass + eMass
+        val pShare = eMass / totalMass
+        val eShare = pMass / totalMass
+
+        // Solid positional & angular push-out (always enforced, even during parryCooldown!)
+        val pen = (bladeRadiusSum - closestDist).coerceIn(0.005f, 0.14f)
+        val handPush = pen * 0.78f
+        player.handX += nx * handPush * pShare
+        player.handY += ny * handPush * pShare
+        enemy.handX -= nx * handPush * eShare
+        enemy.handY -= ny * handPush * eShare
+
+        val rAx = segP1x - player.handX
+        val rAy = segP1y - player.handY
+        val torqueA = (rAx * ny - rAy * nx).coerceIn(-1.1f, 1.1f)
+        val rBx = segP2x - enemy.handX
+        val rBy = segP2y - enemy.handY
+        val torqueB = (rBx * (-ny) - rBy * (-nx)).coerceIn(-1.1f, 1.1f)
+
+        val angPush = pen * 1.45f
+        player.bladeAngle = normalizeAngle(player.bladeAngle + torqueA * angPush * pShare)
+        enemy.bladeAngle = normalizeAngle(enemy.bladeAngle + torqueB * angPush * eShare)
+
+        clampHandToArmReach(player)
+        clampHandToArmReach(enemy)
+        syncBladeEndpoints(player)
+        syncBladeEndpoints(enemy)
+
+        // Contact-point velocity arrest & steel rebound
+        val cVAx = player.handVx - player.bladeAngVel * rAy
+        val cVAy = player.handVy + player.bladeAngVel * rAx
+        val cVBx = enemy.handVx - enemy.bladeAngVel * rBy
+        val cVBy = enemy.handVy + enemy.bladeAngVel * rBx
+        val vn = (cVAx - cVBx) * nx + (cVAy - cVBy) * ny
+        if (vn < 0f) {
+            val bounce = if (-vn > 2.2f) 0.36f else 0.08f
+            val j = (-(1f + bounce) * vn).coerceIn(0f, 11.5f)
+            player.handVx += nx * j * 0.62f * pShare
+            player.handVy += ny * j * 0.62f * pShare
+            enemy.handVx -= nx * j * 0.62f * eShare
+            enemy.handVy -= ny * j * 0.62f * eShare
+            player.bladeAngVel = (player.bladeAngVel + torqueA * j * 2.2f * pShare).coerceIn(-22f, 22f)
+            enemy.bladeAngVel = (enemy.bladeAngVel + torqueB * j * 2.2f * eShare).coerceIn(-22f, 22f)
+        } else {
+            // Bind friction while sliding blades against each other
+            player.bladeAngVel *= 0.88f
+            enemy.bladeAngVel *= 0.88f
+        }
+
+        // Parry audio/sparks/callout only when cooldown allows
+        if (relSpeed > 1.8f && (player.parryCooldown <= 0f || enemy.parryCooldown <= 0f)) {
+            player.parryCooldown = 0.16f
+            enemy.parryCooldown = 0.16f
+            parries++
+            spawnSparkBurst(contactX, contactY, if (relSpeed > 5.5f) 14 else 8)
+            spawnShockRing(contactX, contactY, 0xFFF2D492)
+            soundQueue.add(if (relSpeed > 5.0f) CombatSound.SteelClashHigh else CombatSound.SteelClashLow)
+            hapticPulseStrength = max(hapticPulseStrength, (relSpeed / 10f).coerceIn(0.25f, 0.75f))
+            shakeIntensity = max(shakeIntensity, (relSpeed * 0.012f).coerceIn(0.03f, 0.12f))
+            hitStopTimer = max(hitStopTimer, (0.016f + relSpeed * 0.003f).coerceIn(0.018f, 0.038f))
+
+            if (relSpeed > 3.6f) {
+                addCallout("PARRY", contactX, contactY + 0.16f, 0xFFE5C57B, isCritical = false)
+            }
+            player.balance = max(0f, player.balance - 0.04f * (eMass / pMass))
+            enemy.balance = max(0f, enemy.balance - 0.04f * (pMass / eMass))
+        } else if (rng.nextFloat() < dt * 16f) {
+            spawnSparkBurst(contactX, contactY, 2)
         }
     }
 
     private fun resolveWeaponVsShield(attacker: Fighter, defender: Fighter) {
-        if (!defender.weapon.hasShield || defender.parryCooldown > 0f) return
+        if (!defender.weapon.hasShield) return
         val dist = pointToSegmentDist(
             defender.shieldX, defender.shieldY,
             attacker.bladeStartX, attacker.bladeStartY, attacker.tipX, attacker.tipY,
         )
-        if (dist < defender.weapon.shieldRadius + 0.04f) {
+        val shieldBlockRadius = defender.weapon.shieldRadius + 0.045f
+        if (dist < shieldBlockRadius) {
+            // Physical push-out so weapons never pass through a raised shield even during cooldown
+            var nx = attacker.handX - defender.shieldX
+            var ny = attacker.handY - defender.shieldY
+            val nLen = sqrt(nx * nx + ny * ny)
+            if (nLen > 0.004f) {
+                nx /= nLen
+                ny /= nLen
+            } else {
+                nx = -attacker.facing
+                ny = 0.25f
+            }
+            val pen = (shieldBlockRadius - dist).coerceIn(0f, 0.18f)
+            attacker.handX += nx * pen * 0.85f
+            attacker.handY += ny * pen * 0.85f
+            clampHandToArmReach(attacker)
+            syncBladeEndpoints(attacker)
+
+            val vn = attacker.handVx * nx + attacker.handVy * ny
+            if (vn < 0f) {
+                attacker.handVx -= nx * vn * 1.28f
+                attacker.handVy -= ny * vn * 1.28f
+            }
+
             val speed = sqrt(attacker.tipVx * attacker.tipVx + attacker.tipVy * attacker.tipVy)
-            if (speed > 1.8f) {
-                attacker.parryCooldown = 0.22f
+            if (defender.parryCooldown <= 0f && speed > 1.8f) {
+                attacker.parryCooldown = 0.20f
                 defender.parryCooldown = 0.20f
-                attacker.bladeAngVel = -attacker.bladeAngVel * 0.85f - attacker.facing * 4.5f
-                attacker.handVx -= attacker.facing * 2.2f
+                attacker.bladeAngVel = -attacker.bladeAngVel * 0.80f - attacker.facing * 4.5f
+                attacker.handVx -= attacker.facing * 2.0f
                 defender.balance = max(0f, defender.balance - (speed * attacker.weapon.mass * 0.012f))
                 spawnSparkBurst(defender.shieldX, defender.shieldY, 9)
                 soundQueue.add(CombatSound.PlateRicochet)
                 shakeIntensity = max(shakeIntensity, 0.06f)
                 hapticPulseStrength = max(hapticPulseStrength, 0.35f)
                 addCallout("BLOCKED", defender.shieldX, defender.shieldY + 0.18f, 0xFFC4CAD1, false)
+            } else {
+                attacker.bladeAngVel *= 0.65f
             }
         }
     }
@@ -1309,8 +1485,14 @@ class PhysicsEngine {
 
     private fun resolveWeaponVsBody(attacker: Fighter, defender: Fighter) {
         val tipSpeed = sqrt(attacker.tipVx * attacker.tipVx + attacker.tipVy * attacker.tipVy)
-        // Require a real committed swing or thrust — glancing touches bounce instead of one-shotting
-        if (tipSpeed < 2.35f) return
+        val canInflictHit = tipSpeed >= 2.15f
+        val segAx = attacker.bladeStartX
+        val segAy = attacker.bladeStartY
+        val segBx = attacker.tipX
+        val segBy = attacker.tipY
+        val abx = segBx - segAx
+        val aby = segBy - segAy
+        val segLenSq = max(1e-5f, abx * abx + aby * aby)
 
         // Evaluate hit zones in priority order: head, neck, torso, legs, arms (zero-alloc)
         for (zoneIdx in 0..4) {
@@ -1344,9 +1526,50 @@ class PhysicsEngine {
                     zx = defender.frontElbowPos.x; zy = defender.frontElbowPos.y; zRadius = 0.13f
                 }
             }
-            if (defender.zoneHitCooldown[zone.ordinal] > 0f) continue
-            val dEdge = pointToSegmentDist(zx, zy, attacker.bladeStartX, attacker.bladeStartY, attacker.tipX, attacker.tipY)
+            val tClosest = (((zx - segAx) * abx + (zy - segAy) * aby) / segLenSq).coerceIn(0f, 1f)
+            val cBx = segAx + tClosest * abx
+            val cBy = segAy + tClosest * aby
+            val dxBody = cBx - zx
+            val dyBody = cBy - zy
+            val dEdge = sqrt(dxBody * dxBody + dyBody * dyBody)
             if (dEdge > zRadius) continue
+
+            // Always apply physical body stopping / armor deflection on solid body zones (never ghost through!)
+            var nx: Float
+            var ny: Float
+            if (dEdge >= 0.004f) {
+                nx = dxBody / dEdge
+                ny = dyBody / dEdge
+            } else {
+                val hx = attacker.handX - zx
+                val hy = attacker.handY - zy
+                val hLen = sqrt(hx * hx + hy * hy)
+                if (hLen > 0.004f) {
+                    nx = hx / hLen
+                    ny = hy / hLen
+                } else {
+                    nx = -attacker.facing
+                    ny = 0.15f
+                }
+            }
+
+            if (!canInflictHit || defender.zoneHitCooldown[zone.ordinal] > 0f) {
+                if (zone != HitZone.ARMS) {
+                    val pen = (zRadius - dEdge).coerceIn(0f, 0.14f)
+                    attacker.handX += nx * pen * 0.62f
+                    attacker.handY += ny * pen * 0.62f
+                    clampHandToArmReach(attacker)
+                    syncBladeEndpoints(attacker)
+                    val vn = attacker.handVx * nx + attacker.handVy * ny
+                    if (vn < 0f) {
+                        attacker.handVx -= nx * vn * 1.05f
+                        attacker.handVy -= ny * vn * 1.05f
+                    }
+                    attacker.bladeAngVel *= 0.62f
+                    break
+                }
+                continue
+            }
 
             // Distinguish Thrust vs Slash by alignment of tip velocity with blade direction
             val bx = cos(attacker.bladeAngle)
@@ -1558,6 +1781,37 @@ class PhysicsEngine {
                 )
             }
 
+            // Physical blade resistance / armor rebound so swings stop or bounce off the enemy
+            val pen = (zRadius - dEdge).coerceIn(0f, 0.14f)
+            val leverX = cBx - attacker.handX
+            val leverY = cBy - attacker.handY
+            val impactTorque = (leverX * ny - leverY * nx).coerceIn(-1.0f, 1.0f)
+            if (isDeflectedOnPlate) {
+                attacker.handX += nx * pen * 0.85f
+                attacker.handY += ny * pen * 0.85f
+                attacker.bladeAngle = normalizeAngle(attacker.bladeAngle + impactTorque * pen * 1.4f)
+                attacker.bladeAngVel = (-attacker.bladeAngVel * 0.55f + impactTorque * 5.2f).coerceIn(-20f, 20f)
+                val vn = attacker.handVx * nx + attacker.handVy * ny
+                if (vn < 0f) {
+                    attacker.handVx -= nx * vn * 1.42f
+                    attacker.handVy -= ny * vn * 1.42f
+                }
+            } else {
+                // Blade bites into flesh/padding and arrests forward swing instead of passing right through
+                attacker.handX += nx * pen * 0.54f
+                attacker.handY += ny * pen * 0.54f
+                attacker.bladeAngVel *= 0.28f
+                attacker.handVx *= 0.44f
+                attacker.handVy *= 0.44f
+                val vn = attacker.handVx * nx + attacker.handVy * ny
+                if (vn < 0f) {
+                    attacker.handVx -= nx * vn * 1.06f
+                    attacker.handVy -= ny * vn * 1.06f
+                }
+            }
+            clampHandToArmReach(attacker)
+            syncBladeEndpoints(attacker)
+
             // Knockdown / KO check
             if (defender.hp <= 0.015f || (defender.balance <= 0.03f && finalDamage > 0.10f)) {
                 triggerKnockdown(defender, attacker.facing * (2.2f + velocityFactor * 1.7f), isLethal = willBeLethal)
@@ -1616,6 +1870,8 @@ class PhysicsEngine {
             }
             shakeIntensity = max(shakeIntensity, 0.09f)
             hapticPulseStrength = max(hapticPulseStrength, 0.45f)
+            attacker.bladeAngVel *= 0.45f
+            attacker.handVy = max(attacker.handVy, 0.4f)
             break
         }
     }
@@ -2341,6 +2597,11 @@ class PhysicsEngine {
                             p.vy = -p.vy * 0.3f
                             p.vx *= 0.7f
                         }
+                        ParticleKind.TOMATO_SPLAT -> {
+                            p.y = 0.012f
+                            p.vy = 0f
+                            p.vx *= 0.35f
+                        }
                         else -> Unit
                     }
                 }
@@ -2549,6 +2810,193 @@ class PhysicsEngine {
     private fun spawnShockRing(x: Float, y: Float, colorHex: Long) {
         if (performanceEnhancer || effectsQuality < QualityLevel.MEDIUM) return
         spawnParticle(x, y, 0f, 0f, 0.20f, 0.06f, ParticleKind.SHOCK_RING, colorHex)
+    }
+
+    private fun spawnTomatoSplat(x: Float, y: Float, impactVx: Float) {
+        val count = if (performanceEnhancer || effectsQuality <= QualityLevel.LOW) 5 else 10
+        val dir = if (impactVx >= 0f) 1f else -1f
+        repeat(count) { idx ->
+            val ang = (rng.nextFloat() - 0.5f) * PI.toFloat() * 1.4f
+            val spd = 1.2f + rng.nextFloat() * 3.4f
+            val isSeed = idx % 4 == 0
+            spawnParticle(
+                x = x,
+                y = y,
+                vx = cos(ang) * spd * dir * 0.65f + (rng.nextFloat() - 0.5f) * 1.6f,
+                vy = 0.9f + abs(sin(ang)) * spd * 0.85f,
+                life = 0.42f + rng.nextFloat() * 0.34f,
+                size = if (isSeed) 0.016f else (0.026f + rng.nextFloat() * 0.022f),
+                kind = ParticleKind.TOMATO_SPLAT,
+                colorHex = when {
+                    isSeed -> 0xFFF2C94C
+                    rng.nextBoolean() -> 0xFFD92B1E
+                    else -> 0xFFE5532A
+                },
+            )
+        }
+    }
+
+    private fun updateCrowdThrows(dt: Float) {
+        if (outcome == BoutOutcome.NONE) return
+        val loser = when (outcome) {
+            BoutOutcome.VICTORY -> enemy
+            BoutOutcome.DEFEAT, BoutOutcome.YIELD -> player
+            BoutOutcome.NONE -> return
+        }
+        if (crowdThrowTargetIsPlayer == null) {
+            crowdThrowTargetIsPlayer = loser.isPlayer
+            crowdThrowTimer = 0.06f
+            crowdThrowCount = 0
+        }
+
+        val maxThrows = if (performanceEnhancer || effectsQuality <= QualityLevel.LOW) 10
+        else if (effectsQuality == QualityLevel.MEDIUM) 16
+        else 22
+
+        if (crowdThrowCount < maxThrows) {
+            crowdThrowTimer -= dt
+            if (crowdThrowTimer <= 0f) {
+                val burst = if (crowdThrowCount < 3) 2 else 1
+                repeat(burst) {
+                    if (crowdThrowCount >= maxThrows || thrownProjectiles.size >= 26) return@repeat
+                    crowdThrowCount++
+                    val targetNode = if (loser.isFallen) {
+                        val pool = if (loser.isDecapitated) intArrayOf(NodeIdx.CHEST, NodeIdx.PELVIS)
+                        else intArrayOf(NodeIdx.CHEST, NodeIdx.HEAD, NodeIdx.PELVIS)
+                        loser.ragdollNodes[pool[rng.nextInt(pool.size)]]
+                    } else null
+                    val tx = ((targetNode?.x ?: loser.chestPos.x) + (rng.nextFloat() - 0.5f) * 0.24f)
+                        .coerceIn(-ARENA_HALF_WIDTH + 0.4f, ARENA_HALF_WIDTH - 0.4f)
+                    val ty = max(0.14f, (targetNode?.y ?: loser.chestPos.y) + (rng.nextFloat() - 0.35f) * 0.16f)
+
+                    val fromLeft = rng.nextBoolean()
+                    val sx = (tx + (if (fromLeft) -(2.4f + rng.nextFloat() * 2.1f) else (2.4f + rng.nextFloat() * 2.1f)))
+                        .coerceIn(-ARENA_HALF_WIDTH - 1.1f, ARENA_HALF_WIDTH + 1.1f)
+                    val sy = 1.65f + rng.nextFloat() * 0.95f
+                    val flightT = 0.42f + rng.nextFloat() * 0.24f
+                    val effGravity = GRAVITY * (if (!isDemoMode) cheats.mods.gravityMult else 1f)
+                    val vx = (tx - sx) / flightT
+                    val vy = (ty - sy - 0.5f * effGravity * flightT * flightT) / flightT
+                    val kind = if (rng.nextFloat() < 0.58f) ThrownItemKind.TOMATO else ThrownItemKind.ROCK
+                    thrownProjectiles.add(
+                        ThrownProjectile(
+                            x = sx,
+                            y = sy,
+                            vx = vx,
+                            vy = vy,
+                            angle = rng.nextFloat() * PI.toFloat() * 2f,
+                            angVel = (if (fromLeft) -1f else 1f) * (7f + rng.nextFloat() * 9f),
+                            size = if (kind == ThrownItemKind.TOMATO) 0.056f + rng.nextFloat() * 0.016f else 0.050f + rng.nextFloat() * 0.020f,
+                            kind = kind,
+                            seed = rng.nextInt(10000),
+                        ),
+                    )
+                }
+                crowdThrowTimer = if (performanceEnhancer || effectsQuality <= QualityLevel.LOW) {
+                    0.34f + rng.nextFloat() * 0.24f
+                } else {
+                    0.18f + rng.nextFloat() * 0.22f
+                }
+            }
+        }
+
+        val effGravity = GRAVITY * (if (!isDemoMode) cheats.mods.gravityMult else 1f)
+        var i = 0
+        while (i < thrownProjectiles.size) {
+            val p = thrownProjectiles[i]
+            p.life -= dt
+            if (p.life <= 0f) {
+                val last = thrownProjectiles.size - 1
+                if (i != last) thrownProjectiles[i] = thrownProjectiles[last]
+                thrownProjectiles.removeAt(last)
+                continue
+            }
+            if (!p.settled) {
+                p.vy += effGravity * dt
+                p.x += p.vx * dt
+                p.y += p.vy * dt
+                p.angle += p.angVel * dt
+
+                if (!p.hasHitTarget) {
+                    val hx: Float
+                    val hy: Float
+                    val hitNode = if (loser.isFallen) loser.ragdollNodes[NodeIdx.CHEST] else null
+                    val headNode = if (loser.isFallen && !loser.isDecapitated) loser.ragdollNodes[NodeIdx.HEAD] else null
+                    val hitChest = hitNode != null && sqrt((p.x - hitNode.x) * (p.x - hitNode.x) + (p.y - hitNode.y) * (p.y - hitNode.y)) < 0.26f
+                    val hitHead = headNode != null && sqrt((p.x - headNode.x) * (p.x - headNode.x) + (p.y - headNode.y) * (p.y - headNode.y)) < 0.22f
+                    val hitStanding = !loser.isFallen && (
+                        sqrt((p.x - loser.chestPos.x) * (p.x - loser.chestPos.x) + (p.y - loser.chestPos.y) * (p.y - loser.chestPos.y)) < 0.28f ||
+                            sqrt((p.x - loser.headPos.x) * (p.x - loser.headPos.x) + (p.y - loser.headPos.y) * (p.y - loser.headPos.y)) < 0.22f
+                        )
+                    if (hitChest || hitHead || hitStanding) {
+                        p.hasHitTarget = true
+                        val impactedNode = if (hitHead) headNode else hitNode
+                        hx = impactedNode?.x ?: loser.chestPos.x
+                        hy = max(0.08f, impactedNode?.y ?: loser.chestPos.y)
+                        if (p.kind == ThrownItemKind.TOMATO) {
+                            p.squashed = true
+                            p.vx *= 0.22f
+                            p.vy = -0.25f
+                            p.angVel = 0f
+                            spawnTomatoSplat(p.x, p.y, p.vx)
+                            impactedNode?.let { n ->
+                                n.prevX = n.x - (p.vx * 0.002f).coerceIn(-0.006f, 0.006f)
+                                n.prevY = n.y - 0.004f
+                            }
+                            if (!isDemoMode) {
+                                soundQueue.add(CombatSound.FleshCut)
+                            }
+                        } else {
+                            // Rock bounces cleanly off armor/body and visibly jolts the fallen loser
+                            val dir = if (p.vx >= 0f) 1f else -1f
+                            p.vx = -p.vx * 0.32f + (rng.nextFloat() - 0.5f) * 1.4f
+                            p.vy = max(1.05f, abs(p.vy) * 0.36f)
+                            p.angVel = -p.angVel * 0.65f
+                            impactedNode?.let { n ->
+                                n.prevX = n.x - dir * 0.011f
+                                n.prevY = n.y - 0.013f
+                            }
+                            if (loser.armorFor(HitZone.TORSO) > 0.35f) {
+                                spawnSparkBurst(hx, hy, 5)
+                                if (!isDemoMode) soundQueue.add(CombatSound.PlateRicochet)
+                            } else {
+                                spawnDustBurst(hx, hy, 4)
+                                if (!isDemoMode) soundQueue.add(CombatSound.KickThud)
+                            }
+                        }
+                    }
+                }
+
+                val floorLimit = if (p.kind == ThrownItemKind.TOMATO && !p.squashed) p.size * 0.5f else p.size * 0.55f
+                if (p.y <= floorLimit) {
+                    p.y = floorLimit
+                    if (p.kind == ThrownItemKind.TOMATO) {
+                        if (!p.squashed) {
+                            spawnTomatoSplat(p.x, 0.04f, p.vx)
+                            if (!isDemoMode && !p.hasHitTarget) soundQueue.add(CombatSound.FleshCut)
+                        }
+                        p.squashed = true
+                        p.settled = true
+                        p.vx = 0f
+                        p.vy = 0f
+                        p.angVel = 0f
+                    } else {
+                        if (abs(p.vy) > 0.85f) {
+                            p.vy = -p.vy * 0.34f
+                            p.vx *= 0.62f
+                            p.angVel *= 0.65f
+                            spawnDustBurst(p.x, 0.02f, 2)
+                        } else {
+                            p.vy = 0f
+                            p.vx = 0f
+                            p.angVel = 0f
+                            p.settled = true
+                        }
+                    }
+                }
+            }
+            i++
+        }
     }
 
     private fun spawnParticle(

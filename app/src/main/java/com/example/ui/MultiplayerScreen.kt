@@ -36,6 +36,7 @@ import androidx.compose.material.icons.automirrored.filled.Logout
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Construction
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Groups
@@ -49,6 +50,7 @@ import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Shuffle
 import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.outlined.SportsMartialArts
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -63,6 +65,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -117,25 +120,11 @@ fun MultiplayerAuthScreen(
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
-    var attemptingSilentSignIn by remember { mutableStateOf(true) }
+    var attemptingSilentSignIn by remember { mutableStateOf(false) }
     var authError by remember { mutableStateOf<String?>(null) }
+    var showWorkInProgressDialog by remember { mutableStateOf(false) }
 
     BackHandler { onBack() }
-
-    LaunchedEffect(Unit) {
-        attemptAutoSignIn(
-            context = context,
-            credentialManager = credentialManager,
-            onAuthSuccess = {
-                attemptingSilentSignIn = false
-                onAuthSuccess()
-            },
-            onUnauthenticated = {
-                attemptingSilentSignIn = false
-            },
-            scope = scope,
-        )
-    }
 
     Box(
         modifier = Modifier
@@ -245,6 +234,7 @@ fun MultiplayerAuthScreen(
                         },
                         onAuthError = { msg -> authError = msg },
                         onAuthCancelled = { msg -> authError = msg },
+                        onClickOverride = { showWorkInProgressDialog = true },
                         modifier = Modifier.fillMaxWidth(),
                     )
                 }
@@ -300,6 +290,73 @@ fun MultiplayerAuthScreen(
                 }
             }
         }
+    }
+
+    if (showWorkInProgressDialog) {
+        AlertDialog(
+            onDismissRequest = { showWorkInProgressDialog = false },
+            containerColor = IronCharcoal,
+            titleContentColor = ForgedGold,
+            textContentColor = ParchmentBright,
+            icon = {
+                Icon(
+                    imageVector = Icons.Default.Construction,
+                    contentDescription = null,
+                    tint = ForgedGold,
+                    modifier = Modifier.size(32.dp),
+                )
+            },
+            title = {
+                Text(
+                    text = "WORK IN PROGRESS",
+                    style = MaterialTheme.typography.titleLarge,
+                    color = ForgedGold,
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Work in progress — wait for Kyash to update this.",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = ParchmentBright,
+                    )
+                    Text(
+                        text = "You can play Wi-Fi / Hotspot Duel (2 Phones) or Local Duel right now without signing in.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ParchmentMuted,
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showWorkInProgressDialog = false
+                        onOpenLan()
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Oxblood,
+                        contentColor = ParchmentBright,
+                    ),
+                    border = BorderStroke(1.dp, ForgedGold),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("wip_open_lan_button"),
+                ) {
+                    Text("WI-FI / HOTSPOT DUEL", style = MaterialTheme.typography.labelLarge)
+                }
+            },
+            dismissButton = {
+                TextButton(
+                    onClick = { showWorkInProgressDialog = false },
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("wip_close_button"),
+                ) {
+                    Text("OK", color = ForgedGold, style = MaterialTheme.typography.labelLarge)
+                }
+            },
+            modifier = Modifier.testTag("google_signin_wip_dialog"),
+        )
     }
 }
 

@@ -354,7 +354,29 @@ enum class ParticleKind {
     DUST,
     WOOD,
     SHOCK_RING,
+    TOMATO_SPLAT,
 }
+
+enum class ThrownItemKind {
+    TOMATO,
+    ROCK,
+}
+
+data class ThrownProjectile(
+    var x: Float,
+    var y: Float,
+    var vx: Float,
+    var vy: Float,
+    var angle: Float,
+    var angVel: Float,
+    var size: Float,
+    var kind: ThrownItemKind,
+    var hasHitTarget: Boolean = false,
+    var settled: Boolean = false,
+    var squashed: Boolean = false,
+    var life: Float = 8.0f,
+    val seed: Int = 0,
+)
 
 data class Particle(
     var x: Float,
@@ -442,6 +464,10 @@ class Fighter(
     var bladeStartY: Float = 0f
     var tipX: Float = 0f
     var tipY: Float = 0f
+    var prevBladeStartX: Float = 0f
+    var prevBladeStartY: Float = 0f
+    var prevTipX: Float = 0f
+    var prevTipY: Float = 0f
     var tipVx: Float = 0f
     var tipVy: Float = 0f
     var shieldX: Float = 0f

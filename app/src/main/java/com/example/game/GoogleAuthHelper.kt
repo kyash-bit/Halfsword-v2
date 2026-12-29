@@ -232,6 +232,7 @@ fun GoogleSignInButton(
     onAuthError: (String) -> Unit,
     modifier: Modifier = Modifier,
     onAuthCancelled: (String) -> Unit = {},
+    onClickOverride: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -240,6 +241,10 @@ fun GoogleSignInButton(
 
     Button(
         onClick = {
+            if (onClickOverride != null) {
+                onClickOverride()
+                return@Button
+            }
             isLoading = true
             onGoogleSignInClicked(
                 context = context,

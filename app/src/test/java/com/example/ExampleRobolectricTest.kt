@@ -43,4 +43,48 @@ class ExampleRobolectricTest {
     val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
     assertTrue("Expected MainActivity instance", controller.get() != null)
   }
+
+  @Test
+  fun `sword collisions separate blades and loser receives tomatoes and rocks`() {
+    val engine = com.example.game.PhysicsEngine()
+    engine.startLocalBout(
+      p1Name = "Sir Test",
+      p1Tier = com.example.game.ArmorTier.KNIGHT,
+      p1Weapon = com.example.game.WeaponType.LONGSWORD,
+      p1Loadout = com.example.game.ArmorLoadout.fromTier(com.example.game.ArmorTier.KNIGHT),
+      p2Name = "Foe Test",
+      p2Tier = com.example.game.ArmorTier.KNIGHT,
+      p2Weapon = com.example.game.WeaponType.LONGSWORD,
+      p2Loadout = com.example.game.ArmorLoadout.fromTier(com.example.game.ArmorTier.KNIGHT),
+      twoPlayer = true,
+    )
+    // Bring fighters into close blade range and drive both blades toward the center clash
+    engine.player.x = -0.55f
+    engine.enemy.x = 0.55f
+    val p1Attack = com.example.game.FighterControlInput(
+      moveX = 0f,
+      handTargetX = 0.48f,
+      handTargetY = 1.32f,
+      bladeLocalAngle = 0.05f,
+      isDraggingBlade = true,
+    )
+    engine.localP2Input = com.example.game.FighterControlInput(
+      moveX = 0f,
+      handTargetX = 0.36f,
+      handTargetY = 1.30f,
+      bladeLocalAngle = 1.02f,
+      wantsGuard = true,
+    )
+    repeat(30) {
+      engine.stepFrame(1f / 60f, p1Attack)
+    }
+    assertTrue("Expected sword clash / parry telemetry on colliding blades", engine.parries > 0)
+
+    // Force bout end and verify crowd throws tomatoes and rocks toward the loser
+    engine.forceKillEnemy()
+    repeat(60) {
+      engine.stepFrame(1f / 60f, com.example.game.FighterControlInput())
+    }
+    assertTrue("Expected crowd to throw tomatoes and rocks when someone loses", engine.thrownProjectiles.isNotEmpty())
+  }
 }

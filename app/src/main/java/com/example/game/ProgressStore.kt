@@ -59,6 +59,16 @@ class ProgressStore(private val context: Context) {
         val LOCAL_P2_CHEST = stringPreferencesKey("local_p2_chest")
         val LOCAL_P2_LEGS = stringPreferencesKey("local_p2_legs")
         val LOCAL_P2_FEET = stringPreferencesKey("local_p2_feet")
+        val UPGRADE_ARMOR = intPreferencesKey("upgrade_armor")
+        val UPGRADE_WEAPON_DAMAGE = intPreferencesKey("upgrade_weapon_damage")
+        val UPGRADE_HEALING = intPreferencesKey("upgrade_healing")
+        val UPGRADE_HASTE = intPreferencesKey("upgrade_haste")
+        val UPGRADE_CRIT = intPreferencesKey("upgrade_crit")
+        val UPGRADE_STAMINA = intPreferencesKey("upgrade_stamina")
+        val UPGRADE_PARRY = intPreferencesKey("upgrade_parry")
+        val UPGRADE_SHIELD = intPreferencesKey("upgrade_shield")
+        val UPGRADE_GOLD_FIND = intPreferencesKey("upgrade_gold_find")
+        val UPGRADE_LIFESTEAL = intPreferencesKey("upgrade_lifesteal")
     }
 
     val localSetupFlow: Flow<GameViewModel.LocalBoutSetup> = context.ironboundDataStore.data.map { prefs ->
@@ -136,7 +146,46 @@ class ProgressStore(private val context: Context) {
             showControlHints = prefs[Keys.SHOW_CONTROL_HINTS] ?: true,
             showCombatCallouts = prefs[Keys.SHOW_COMBAT_CALLOUTS] ?: true,
             performanceEnhancer = prefs[Keys.PERFORMANCE_ENHANCER] ?: false,
+            upgradeArmor = (prefs[Keys.UPGRADE_ARMOR] ?: 1).coerceIn(1, 50),
+            upgradeWeaponDamage = (prefs[Keys.UPGRADE_WEAPON_DAMAGE] ?: 1).coerceIn(1, 35),
+            upgradeHealing = (prefs[Keys.UPGRADE_HEALING] ?: 0).coerceIn(0, 5),
+            upgradeHaste = (prefs[Keys.UPGRADE_HASTE] ?: 1).coerceIn(1, 5),
+            upgradeCrit = (prefs[Keys.UPGRADE_CRIT] ?: 1).coerceIn(1, 25),
+            upgradeStamina = (prefs[Keys.UPGRADE_STAMINA] ?: 1).coerceIn(1, 20),
+            upgradeParry = (prefs[Keys.UPGRADE_PARRY] ?: 1).coerceIn(1, 15),
+            upgradeShield = (prefs[Keys.UPGRADE_SHIELD] ?: 0).coerceIn(0, 15),
+            upgradeGoldFind = (prefs[Keys.UPGRADE_GOLD_FIND] ?: 1).coerceIn(1, 10),
+            upgradeLifesteal = (prefs[Keys.UPGRADE_LIFESTEAL] ?: 0).coerceIn(0, 10),
         )
+    }
+
+    suspend fun upgradeSkill(keyName: String, cost: Int, maxLevel: Int): Boolean {
+        var success = false
+        context.ironboundDataStore.edit { prefs ->
+            val prefKey = when (keyName) {
+                "armor" -> Keys.UPGRADE_ARMOR
+                "weapon_damage" -> Keys.UPGRADE_WEAPON_DAMAGE
+                "healing" -> Keys.UPGRADE_HEALING
+                "haste" -> Keys.UPGRADE_HASTE
+                "crit" -> Keys.UPGRADE_CRIT
+                "stamina" -> Keys.UPGRADE_STAMINA
+                "parry" -> Keys.UPGRADE_PARRY
+                "shield" -> Keys.UPGRADE_SHIELD
+                "gold_find" -> Keys.UPGRADE_GOLD_FIND
+                "lifesteal" -> Keys.UPGRADE_LIFESTEAL
+                else -> return@edit
+            }
+            val defaultVal = if (keyName == "healing" || keyName == "shield" || keyName == "lifesteal") 0 else 1
+            val currentLevel = (prefs[prefKey] ?: defaultVal).coerceIn(0, maxLevel)
+            if (currentLevel >= maxLevel) return@edit
+            val gold = (prefs[Keys.GOLD] ?: 120).coerceAtLeast(0)
+            if (gold >= cost) {
+                prefs[Keys.GOLD] = gold - cost
+                prefs[prefKey] = currentLevel + 1
+                success = true
+            }
+        }
+        return success
     }
 
     suspend fun recordVictory(levelCleared: Int, streak: Int, gapCritsEarned: Int, goldEarned: Int) {

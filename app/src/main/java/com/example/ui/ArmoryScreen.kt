@@ -29,7 +29,18 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.AdminPanelSettings
+import androidx.compose.material.icons.filled.Bloodtype
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.FitnessCenter
+import androidx.compose.material.icons.filled.FlashOn
+import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.Paid
+import androidx.compose.material.icons.filled.Security
+import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -46,8 +57,10 @@ import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
@@ -62,6 +75,7 @@ import com.example.game.LeggingsPiece
 import com.example.game.ProgressState
 import com.example.game.WeaponCategory
 import com.example.game.WeaponType
+import com.example.ui.theme.ArterialCrimson
 import com.example.ui.theme.ForgedGold
 import com.example.ui.theme.IronBorder
 import com.example.ui.theme.IronCharcoal
@@ -71,10 +85,12 @@ import com.example.ui.theme.Oxblood
 import com.example.ui.theme.ParchmentBright
 import com.example.ui.theme.ParchmentDim
 import com.example.ui.theme.ParchmentMuted
+import com.example.ui.theme.SteelLight
 
 private enum class ArmoryTab(val label: String) {
     WEAPONS("WEAPONS"),
     ARMOR("ARMOR"),
+    UPGRADES("UPGRADES"),
     ENDLESS("ENDLESS"),
 }
 
@@ -110,6 +126,7 @@ fun ArmoryScreen(
     onStartTournament: () -> Unit,
     onStartLevel: (Int) -> Unit,
     onStartBout: (ArmorTier) -> Unit,
+    onUpgradeSkill: (String, Int, Int) -> Unit,
     onBack: () -> Unit,
 ) {
     BackHandler(onBack = onBack)
@@ -211,6 +228,7 @@ fun ArmoryScreen(
                     val countSuffix = when (tab) {
                         ArmoryTab.WEAPONS -> " (${WeaponType.entries.size})"
                         ArmoryTab.ARMOR -> " ($totalArmorPieces)"
+                        ArmoryTab.UPGRADES -> " (10)"
                         ArmoryTab.ENDLESS -> " ∞"
                     }
                     Surface(
@@ -289,6 +307,7 @@ fun ArmoryScreen(
             // LEFT PANE: Live Inspection Showcase
             val isWeaponTab = activeTab == ArmoryTab.WEAPONS
             val isEndlessTab = activeTab == ArmoryTab.ENDLESS
+            val isUpgradesTab = activeTab == ArmoryTab.UPGRADES
             val previewWeaponOwned = progress.isWeaponOwned(previewWeapon)
             val canAffordPreview = progress.gold >= previewWeapon.priceGold
             val showBuyAction = isWeaponTab && !previewWeaponOwned
@@ -313,6 +332,7 @@ fun ArmoryScreen(
                         ArmorSubTab.FOOTINGS -> progress.selectedFootings.displayName
                         ArmorSubTab.SETS -> "TIER ${progress.selectedPlayerTier.tierNumber} • ${progress.selectedPlayerTier.title}"
                     }
+                    ArmoryTab.UPGRADES -> "SPOTLIGHT WORKSHOP"
                     ArmoryTab.ENDLESS -> inspectedProfile.name
                 },
                 subtitle = when (activeTab) {
@@ -322,6 +342,7 @@ fun ArmoryScreen(
                         "LOCKED • ${previewWeapon.priceGold} G  •  ${previewWeapon.shortDesc}"
                     }
                     ArmoryTab.ARMOR -> "${progress.selectedHelmet.displayName} • ${progress.selectedChestplate.displayName} • ${progress.selectedFootings.displayName}"
+                    ArmoryTab.UPGRADES -> "Armor Lvl ${progress.upgradeArmor}/50 • Dmg Lvl ${progress.upgradeWeaponDamage}/35 • Haste Lvl ${progress.upgradeHaste}/5"
                     ArmoryTab.ENDLESS -> "LVL ${inspectedProfile.level} • ${inspectedProfile.rankTitle} • ${inspectedProfile.weapon.displayName}"
                 },
                 ctaLabel = when {
@@ -605,6 +626,203 @@ fun ArmoryScreen(
                                 )
                             }
                         }
+                    }
+                    ArmoryTab.UPGRADES -> {
+                        LazyColumn(
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                            contentPadding = PaddingValues(bottom = 4.dp),
+                        ) {
+                            val upgradesList = listOf(
+                                Triple("armor", Triple("Armor Plating", "Increases defensive armor rating and plate sheen", 50), progress.upgradeArmor),
+                                Triple("weapon_damage", Triple("Weapon Damage", "Increases blade cutting power and thermal runic glow", 35), progress.upgradeWeaponDamage),
+                                Triple("healing", Triple("Divine Healing", "Grants active health regeneration per second", 5), progress.upgradeHealing),
+                                Triple("haste", Triple("Battle Haste", "Increases attack swing speed and footwork mobility", 5), progress.upgradeHaste),
+                                Triple("crit", Triple("Critical Strike", "Increases armor gap precision critical strike chance", 25), progress.upgradeCrit),
+                                Triple("stamina", Triple("Stamina Endurance", "Increases stamina pool and recovery rate", 20), progress.upgradeStamina),
+                                Triple("parry", Triple("Parry Reflexes", "Widens parry window and counterattack speed", 15), progress.upgradeParry),
+                                Triple("shield", Triple("Shield Reinforcement", "Strengthens block integrity and shield bash impact", 15), progress.upgradeShield),
+                                Triple("gold_find", Triple("Gold Find", "Increases gold coins earned from bouts and dragon bounties", 10), progress.upgradeGoldFind),
+                                Triple("lifesteal", Triple("Vampiric Lifesteal", "Restores health when landing successful blade hits", 10), progress.upgradeLifesteal),
+                            )
+
+                            items(upgradesList, key = { it.first }) { (key, info, curLvl) ->
+                                val (title, desc, maxLvl) = info
+                                val cost = when (key) {
+                                    "healing" -> (curLvl + 1) * 120
+                                    "shield" -> (curLvl + 1) * 60
+                                    "lifesteal" -> (curLvl + 1) * 140
+                                    "armor" -> curLvl * 35
+                                    "weapon_damage" -> curLvl * 45
+                                    "haste" -> curLvl * 180
+                                    "crit" -> curLvl * 40
+                                    "stamina" -> curLvl * 30
+                                    "parry" -> curLvl * 50
+                                    else -> curLvl * 90
+                                }.coerceAtLeast(35)
+                                val canAfford = progress.gold >= cost
+
+                                val icon = when (key) {
+                                    "armor" -> Icons.Default.Shield
+                                    "weapon_damage" -> Icons.Default.LocalFireDepartment
+                                    "healing" -> Icons.Default.Favorite
+                                    "haste" -> Icons.Default.FlashOn
+                                    "crit" -> Icons.Default.Star
+                                    "stamina" -> Icons.Default.FitnessCenter
+                                    "parry" -> Icons.Default.Security
+                                    "shield" -> Icons.Default.AdminPanelSettings
+                                    "gold_find" -> Icons.Default.Paid
+                                    else -> Icons.Default.Bloodtype
+                                }
+                                val accent = when (key) {
+                                    "armor" -> ForgedGold
+                                    "weapon_damage" -> ArterialCrimson
+                                    "healing" -> Color(0xFF3AD17A)
+                                    "haste" -> Color(0xFF47C5FB)
+                                    "crit" -> ForgedGold
+                                    "stamina" -> ParchmentBright
+                                    "parry" -> Color(0xFF8C7A5B)
+                                    "shield" -> SteelLight
+                                    "gold_find" -> ForgedGold
+                                    else -> ArterialCrimson
+                                }
+
+                                UpgradeCard(
+                                    title = title,
+                                    description = desc,
+                                    level = curLvl,
+                                    maxLevel = maxLvl,
+                                    cost = cost,
+                                    canAfford = canAfford,
+                                    icon = icon,
+                                    accent = accent,
+                                    tag = "upgrade_item_$key",
+                                    onUpgrade = { onUpgradeSkill(key, cost, maxLvl) },
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun UpgradeCard(
+    title: String,
+    description: String,
+    level: Int,
+    maxLevel: Int,
+    cost: Int,
+    canAfford: Boolean,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    accent: Color,
+    tag: String,
+    onUpgrade: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(6.dp),
+        color = IronCharcoal,
+        border = BorderStroke(1.dp, if (level >= maxLevel) ForgedGold.copy(alpha = 0.6f) else IronBorder),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag(tag),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+            Surface(
+                shape = RoundedCornerShape(4.dp),
+                color = accent.copy(alpha = 0.22f),
+                border = BorderStroke(1.dp, accent.copy(alpha = 0.7f)),
+                modifier = Modifier.size(38.dp),
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = accent,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = title.uppercase(),
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = ParchmentBright,
+                        maxLines = 1,
+                    )
+                    Text(
+                        text = if (level >= maxLevel) "MAX LVL" else "LVL $level / $maxLevel",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = if (level >= maxLevel) ForgedGold else ParchmentMuted,
+                        maxLines = 1,
+                    )
+                }
+                Text(
+                    text = description,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ParchmentDim,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+
+            Spacer(modifier = Modifier.width(4.dp))
+
+            if (level < maxLevel) {
+                Button(
+                    onClick = onUpgrade,
+                    enabled = canAfford,
+                    shape = RoundedCornerShape(4.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (canAfford) Oxblood else IronObsidian,
+                        contentColor = ParchmentBright,
+                        disabledContainerColor = IronObsidian,
+                        disabledContentColor = ParchmentDim,
+                    ),
+                    border = BorderStroke(1.25.dp, if (canAfford) ForgedGold else IronBorder),
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("${tag}_button"),
+                ) {
+                    Text(
+                        text = "$cost G",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = if (canAfford) ForgedGold else ParchmentDim,
+                    )
+                }
+            } else {
+                Surface(
+                    shape = RoundedCornerShape(4.dp),
+                    color = ForgedGold.copy(alpha = 0.2f),
+                    border = BorderStroke(1.dp, ForgedGold),
+                    modifier = Modifier.height(48.dp),
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.padding(horizontal = 12.dp),
+                    ) {
+                        Text(
+                            text = "MAXED",
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            color = ForgedGold,
+                        )
                     }
                 }
             }

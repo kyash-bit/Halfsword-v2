@@ -963,6 +963,16 @@ data class ProgressState(
     val showControlHints: Boolean = true,
     val showCombatCallouts: Boolean = true,
     val performanceEnhancer: Boolean = false,
+    val upgradeArmor: Int = 1,          // 1 - 50
+    val upgradeWeaponDamage: Int = 1,    // 1 - 35
+    val upgradeHealing: Int = 0,         // 0 - 5
+    val upgradeHaste: Int = 1,           // 1 - 5
+    val upgradeCrit: Int = 1,            // 1 - 25
+    val upgradeStamina: Int = 1,         // 1 - 20
+    val upgradeParry: Int = 1,           // 1 - 15
+    val upgradeShield: Int = 0,          // 0 - 15
+    val upgradeGoldFind: Int = 1,        // 1 - 10
+    val upgradeLifesteal: Int = 0,       // 0 - 10
 ) {
     fun isWeaponOwned(weapon: WeaponType): Boolean =
         weapon == WeaponType.LONGSWORD || ownedWeapons.contains(weapon.name)

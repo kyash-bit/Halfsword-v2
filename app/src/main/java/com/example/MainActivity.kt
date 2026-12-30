@@ -258,6 +258,7 @@ class MainActivity : ComponentActivity() {
                                 onStartTournament = { vm.startTournamentBout() },
                                 onStartLevel = { level -> vm.startTournamentBout(level) },
                                 onStartBout = { tier -> vm.startFreeBout(tier) },
+                                onUpgradeSkill = { key, cost, maxLvl -> vm.upgradeSkill(key, cost, maxLvl) },
                                 onBack = { vm.navigateTo(ScreenRoute.TITLE) },
                             )
                             ScreenRoute.MULTIPLAYER -> {

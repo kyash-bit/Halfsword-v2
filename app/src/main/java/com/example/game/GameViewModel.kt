@@ -519,6 +519,16 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         return true
     }
 
+    fun upgradeSkill(keyName: String, cost: Int, maxLevel: Int): Boolean {
+        val state = _progress.value
+        if (state.gold < cost) return false
+        audioEngine.play(CombatSound.CoinPurse)
+        viewModelScope.launch {
+            progressStore.upgradeSkill(keyName, cost, maxLevel)
+        }
+        return true
+    }
+
     // ---- Password-protected Cheat Ledger (password: Kyuubi123) ----
 
     fun tryUnlockCheats(password: String): Boolean {

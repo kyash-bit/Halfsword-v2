@@ -6,9 +6,7 @@ A 15th-century physics-driven medieval sword-dueling game for Android built with
 
 ## Cutscene
 
-[![Ironbound Cutscene](docs/ironbound_cutscene.gif)](docs/ironbound_cutscene.mp4)
-
-> Click the preview above or [watch the 720p HD cutscene with audio (MP4)](docs/ironbound_cutscene.mp4).
+![Ironbound Cutscene](docs/ironbound_cutscene.gif)
 
 ## Download
 

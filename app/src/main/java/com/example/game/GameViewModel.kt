@@ -15,11 +15,14 @@ import kotlin.math.sqrt
 
 class GameViewModel(application: Application) : AndroidViewModel(application) {
     private val progressStore = ProgressStore(application.applicationContext)
-    val audioEngine = AudioEngine(application.applicationContext.cacheDir)
+    val audioEngine = AudioEngine(application.applicationContext.cacheDir, application.applicationContext)
     val physics = PhysicsEngine()
 
     private val _screen = MutableStateFlow(ScreenRoute.TITLE)
     val screen: StateFlow<ScreenRoute> = _screen.asStateFlow()
+
+    private var isLobbyRevealed = false
+    private var isAppForeground = true
 
     private val _progress = MutableStateFlow(ProgressState())
     val progress: StateFlow<ProgressState> = _progress.asStateFlow()
@@ -134,6 +137,33 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun setScreenRoute(route: ScreenRoute) {
+        _screen.value = route
+        updateLobbyMusic()
+    }
+
+    private fun updateLobbyMusic() {
+        val inLobby = _screen.value != ScreenRoute.ARENA && isLobbyRevealed
+        audioEngine.setLobbyMusicState(inLobby = inLobby, isForeground = isAppForeground)
+    }
+
+    fun onLobbyRevealed(revealed: Boolean) {
+        if (isLobbyRevealed == revealed) return
+        isLobbyRevealed = revealed
+        updateLobbyMusic()
+    }
+
+    fun onAppForegroundChanged(isForeground: Boolean) {
+        if (isAppForeground == isForeground) return
+        isAppForeground = isForeground
+        updateLobbyMusic()
+    }
+
+    fun playDemoSoundQueue(sounds: List<CombatSound>) {
+        if (!isAppForeground || _screen.value != ScreenRoute.TITLE || sounds.isEmpty()) return
+        dispatchSoundQueue(sounds, volumeMultiplier = 0.85f)
+    }
+
     fun navigateTo(route: ScreenRoute) {
         if (route != ScreenRoute.ARENA) {
             _multiplayerSession.value = null
@@ -143,7 +173,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         if (route != ScreenRoute.ARENA && route != ScreenRoute.LOCAL && route != ScreenRoute.LOCAL_ARMORY) {
             activeLocalSetup = null
         }
-        _screen.value = route
+        setScreenRoute(route)
         isPaused = false
     }
 
@@ -194,7 +224,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         isPaused = false
         physics.cheats = if (twoPlayer) CheatState() else _cheats.value
         _hudState.value = physics.snapshotHud(false, false, currentTierIndex, winStreak, 0)
-        _screen.value = ScreenRoute.ARENA
+        setScreenRoute(ScreenRoute.ARENA)
     }
 
     fun isLocalSetupActive(): Boolean = activeLocalSetup != null
@@ -255,7 +285,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             roundNumber = room.roundNumber,
         )
         _hudState.value = physics.snapshotHud(false, false, 0, winStreak, 0, session)
-        _screen.value = ScreenRoute.ARENA
+        setScreenRoute(ScreenRoute.ARENA)
     }
 
     fun onRemoteEnemyInputReceived(doc: DuelInputDoc?) {
@@ -286,7 +316,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         mpInputCallback = null
         mpLiveStateCallback = null
         isPaused = false
-        _screen.value = returnRoute
+        setScreenRoute(returnRoute)
     }
 
     fun startTournamentBout(level: Int? = null) {
@@ -317,7 +347,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         isPaused = false
         physics.cheats = _cheats.value
         _hudState.value = physics.snapshotHud(false, true, currentTierIndex, winStreak, 0)
-        _screen.value = ScreenRoute.ARENA
+        setScreenRoute(ScreenRoute.ARENA)
     }
 
     fun startFreeBout(enemyTier: ArmorTier) {
@@ -343,7 +373,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         isPaused = false
         physics.cheats = _cheats.value
         _hudState.value = physics.snapshotHud(false, false, currentTierIndex, winStreak, 0)
-        _screen.value = ScreenRoute.ARENA
+        setScreenRoute(ScreenRoute.ARENA)
     }
 
     fun rematch() {
@@ -1203,38 +1233,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         localP2Input.triggerKick = false
 
         // Dispatch audio events (deduplicated per frame)
-        val sounds = physics.drainSoundQueue()
-        if (sounds.isNotEmpty()) {
-            var playedMask = 0
-            for (i in sounds.indices) {
-                val s = sounds[i]
-                val bit = 1 shl when (s) {
-                    CombatSound.SteelClashHigh -> 0
-                    CombatSound.SteelClashLow -> 1
-                    CombatSound.PlateRicochet -> 2
-                    CombatSound.BluntCrunch -> 3
-                    CombatSound.FleshCut -> 4
-                    CombatSound.KickThud -> 5
-                    CombatSound.BodyFall -> 6
-                    CombatSound.ArmorClankHeavy -> 7
-                    CombatSound.CrowdCheer -> 8
-                    CombatSound.Whoosh -> 9
-                    CombatSound.GripShift -> 10
-                    CombatSound.PainGroanLight -> 11
-                    CombatSound.PainGroanHeavy -> 12
-                    CombatSound.PainGroanHelm -> 13
-                    CombatSound.DeathRattle -> 14
-                    CombatSound.EffortGrunt -> 15
-                    CombatSound.FleshGurgle -> 16
-                    CombatSound.BoneBreak -> 17
-                    CombatSound.CoinPurse -> 18
-                }
-                if ((playedMask and bit) == 0) {
-                    playedMask = playedMask or bit
-                    audioEngine.play(s)
-                }
-            }
-        }
+        dispatchSoundQueue(physics.drainSoundQueue(), volumeMultiplier = 1.0f)
 
         // Dispatch haptic pulse
         val haptic = physics.drainHaptic()
@@ -1322,6 +1321,39 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             _hudState.value = physics.snapshotHud(isPaused, isTournamentMode, currentTierIndex, winStreak, lastBoutGoldReward, session)
         }
         _frameCounter.value = _frameCounter.value + 1L
+    }
+
+    private fun dispatchSoundQueue(sounds: List<CombatSound>, volumeMultiplier: Float = 1.0f) {
+        if (sounds.isEmpty()) return
+        var playedMask = 0
+        for (i in sounds.indices) {
+            val s = sounds[i]
+            val bit = 1 shl when (s) {
+                CombatSound.SteelClashHigh -> 0
+                CombatSound.SteelClashLow -> 1
+                CombatSound.PlateRicochet -> 2
+                CombatSound.BluntCrunch -> 3
+                CombatSound.FleshCut -> 4
+                CombatSound.KickThud -> 5
+                CombatSound.BodyFall -> 6
+                CombatSound.ArmorClankHeavy -> 7
+                CombatSound.CrowdCheer -> 8
+                CombatSound.Whoosh -> 9
+                CombatSound.GripShift -> 10
+                CombatSound.PainGroanLight -> 11
+                CombatSound.PainGroanHeavy -> 12
+                CombatSound.PainGroanHelm -> 13
+                CombatSound.DeathRattle -> 14
+                CombatSound.EffortGrunt -> 15
+                CombatSound.FleshGurgle -> 16
+                CombatSound.BoneBreak -> 17
+                CombatSound.CoinPurse -> 18
+            }
+            if ((playedMask and bit) == 0) {
+                playedMask = playedMask or bit
+                audioEngine.play(s, volumeScaleMultiplier = volumeMultiplier)
+            }
+        }
     }
 
     fun clearHapticEvent() {

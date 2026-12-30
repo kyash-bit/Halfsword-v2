@@ -8,6 +8,7 @@ import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -18,6 +19,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.lifecycle.viewmodel.initializer
@@ -70,6 +74,28 @@ class MainActivity : ComponentActivity() {
 
                 var showIntroSplash by remember { mutableStateOf(true) }
                 var revealMainUnderlay by remember { mutableStateOf(false) }
+
+                val lifecycleOwner = LocalLifecycleOwner.current
+                DisposableEffect(lifecycleOwner, vm) {
+                    val observer = LifecycleEventObserver { _, event ->
+                        when (event) {
+                            Lifecycle.Event.ON_START,
+                            Lifecycle.Event.ON_RESUME -> vm.onAppForegroundChanged(true)
+                            Lifecycle.Event.ON_PAUSE,
+                            Lifecycle.Event.ON_STOP -> vm.onAppForegroundChanged(false)
+                            else -> Unit
+                        }
+                    }
+                    lifecycleOwner.lifecycle.addObserver(observer)
+                    onDispose {
+                        lifecycleOwner.lifecycle.removeObserver(observer)
+                    }
+                }
+
+                val lobbyVisible = revealMainUnderlay || !showIntroSplash || screen != ScreenRoute.TITLE
+                LaunchedEffect(lobbyVisible) {
+                    vm.onLobbyRevealed(lobbyVisible)
+                }
 
                 val mpUid = currentUser?.uid
                 val mpActiveNeeded = mpUid != null && (screen == ScreenRoute.MULTIPLAYER || mpSession != null)
@@ -191,6 +217,7 @@ class MainActivity : ComponentActivity() {
                                     onActivateCheat = { vm.activateCheat(it) },
                                     onClearAllCheats = { vm.clearAllCheats() },
                                     settingsActions = vm.settingsActions,
+                                    onDispatchDemoSounds = vm::playDemoSoundQueue,
                                 )
                                 ScreenRoute.LOCAL -> LocalModeScreen(
                                     savedSetup = savedLocalSetup,

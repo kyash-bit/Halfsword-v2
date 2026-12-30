@@ -515,8 +515,7 @@ class PhysicsEngine {
         val dtClamped = deltaSeconds.coerceIn(0f, 0.05f)
         val leftInput = demoAiLeft.computeInput(player, enemy, dtClamped, boutTime)
         stepFrame(dtClamped, leftInput)
-        // Drain audio & haptics silently so the menu duel never blasts SFX
-        soundQueue.clear()
+        // Keep demo duel haptics silent so the lobby never vibrates the phone
         hapticPulseStrength = 0f
         if (outcome != BoutOutcome.NONE) {
             demoRestartTimer += dtClamped
@@ -903,7 +902,7 @@ class PhysicsEngine {
             f.stamina = max(0f, f.stamina - 0.14f)
             f.vx += f.facing * 1.45f
             spawnDustBurst(f.x - f.facing * 0.15f, 0.05f, 4)
-            if (!isDemoMode && f.groanCooldown <= 0f) {
+            if (f.groanCooldown <= 0f) {
                 soundQueue.add(CombatSound.EffortGrunt)
                 f.groanCooldown = 0.35f
             }
@@ -1937,7 +1936,7 @@ class PhysicsEngine {
     }
 
     private fun emitPainGroan(f: Fighter, heavy: Boolean, lethal: Boolean) {
-        if (isDemoMode || f.isDecapitated) return
+        if (f.isDecapitated) return
         if (!lethal && f.groanCooldown > 0f) return
         val sound = when {
             lethal -> CombatSound.DeathRattle
@@ -2453,6 +2452,7 @@ class PhysicsEngine {
             outcome = BoutOutcome.DEFEAT
             statusBanner = "FALLEN"
             statusBannerTimer = 99f
+            if (isDemoMode) soundQueue.add(CombatSound.CrowdCheer)
         } else if (enemy.hp <= 0.0f) {
             triggerKnockdown(enemy, player.facing * 2.5f, isLethal = true)
         } else if (player.hp <= 0.0f) {
@@ -2943,9 +2943,7 @@ class PhysicsEngine {
                                 n.prevX = n.x - (p.vx * 0.002f).coerceIn(-0.006f, 0.006f)
                                 n.prevY = n.y - 0.004f
                             }
-                            if (!isDemoMode) {
-                                soundQueue.add(CombatSound.FleshCut)
-                            }
+                            soundQueue.add(CombatSound.FleshCut)
                         } else {
                             // Rock bounces cleanly off armor/body and visibly jolts the fallen loser
                             val dir = if (p.vx >= 0f) 1f else -1f
@@ -2958,10 +2956,10 @@ class PhysicsEngine {
                             }
                             if (loser.armorFor(HitZone.TORSO) > 0.35f) {
                                 spawnSparkBurst(hx, hy, 5)
-                                if (!isDemoMode) soundQueue.add(CombatSound.PlateRicochet)
+                                soundQueue.add(CombatSound.PlateRicochet)
                             } else {
                                 spawnDustBurst(hx, hy, 4)
-                                if (!isDemoMode) soundQueue.add(CombatSound.KickThud)
+                                soundQueue.add(CombatSound.KickThud)
                             }
                         }
                     }
@@ -2973,7 +2971,7 @@ class PhysicsEngine {
                     if (p.kind == ThrownItemKind.TOMATO) {
                         if (!p.squashed) {
                             spawnTomatoSplat(p.x, 0.04f, p.vx)
-                            if (!isDemoMode && !p.hasHitTarget) soundQueue.add(CombatSound.FleshCut)
+                            if (!p.hasHitTarget) soundQueue.add(CombatSound.FleshCut)
                         }
                         p.squashed = true
                         p.settled = true

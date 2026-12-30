@@ -76,6 +76,7 @@ import com.example.R
 import com.example.game.ArenaRenderer
 import com.example.game.CheatEntry
 import com.example.game.CheatState
+import com.example.game.CombatSound
 import com.example.game.PhysicsEngine
 import com.example.game.ProgressState
 import com.example.game.QualityLevel
@@ -102,6 +103,7 @@ fun TitleScreen(
     onActivateCheat: (CheatEntry) -> String?,
     onClearAllCheats: () -> Unit,
     settingsActions: SettingsActions,
+    onDispatchDemoSounds: (List<CombatSound>) -> Unit = {},
 ) {
     var revealed by remember { mutableStateOf(false) }
     var showCheatsDialog by remember { mutableStateOf(false) }
@@ -137,7 +139,10 @@ fun TitleScreen(
     }
 
     LaunchedEffect(modalOpen, lowDemoMode) {
-        if (modalOpen) return@LaunchedEffect
+        if (modalOpen) {
+            demoEngine.drainSoundQueue()
+            return@LaunchedEffect
+        }
         val stepIntervalNs = if (lowDemoMode) 40_000_000L else 30_000_000L
         var lastStepNanos = 0L
         while (true) {
@@ -150,6 +155,10 @@ fun TitleScreen(
                         val dt = (elapsed / 1_000_000_000.0).toFloat().coerceIn(0f, 0.05f)
                         frameTimeSec += dt
                         demoEngine.stepDemoFrame(dt)
+                        val sounds = demoEngine.drainSoundQueue()
+                        if (sounds.isNotEmpty()) {
+                            onDispatchDemoSounds(sounds)
+                        }
                         frameCount++
                         lastStepNanos = nanos
                     }

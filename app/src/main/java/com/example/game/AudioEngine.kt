@@ -1,7 +1,10 @@
 package com.example.game
 
+import android.content.Context
 import android.media.AudioAttributes
+import android.media.MediaPlayer
 import android.media.SoundPool
+import com.example.R
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -18,12 +21,16 @@ import kotlin.math.sin
 import kotlin.random.Random
 
 /**
- * Procedural PCM foley & formant-synthesized vocal engine for Ironbound:
+ * Procedural PCM foley, formant-synthesized vocal engine, and lobby music controller for Ironbound:
  * - Synthesizes and caches 16-bit WAV foley/vocal banks off the main thread
  * - Plays all combat impacts via low-latency Android SoundPool (zero UI-thread IPC stalls)
+ * - Plays looping lobby music (R.raw.arena_lapidea) strictly while in lobby screens & foregrounded
  * - Supports polyphonic playback with per-hit pitch jitter
  */
-class AudioEngine(private val cacheDir: File? = null) {
+class AudioEngine(
+    private val cacheDir: File? = null,
+    private val appContext: Context? = null,
+) {
     private val sampleRate = 22050
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val soundVariants = ConcurrentHashMap<CombatSound, IntArray>()
@@ -33,8 +40,21 @@ class AudioEngine(private val cacheDir: File? = null) {
     @Volatile private var soundPool: SoundPool? = null
     @Volatile private var released = false
     @Volatile var muted: Boolean = false
+        set(value) {
+            field = value
+            syncLobbyMusicPlayback()
+        }
     @Volatile var masterVolume: Float = 1.0f
+        set(value) {
+            field = value
+            syncLobbyMusicPlayback()
+        }
     @Volatile var vocalsEnabled: Boolean = true
+
+    private var lobbyMusicPlayer: MediaPlayer? = null
+    private var lobbyMusicInLobby: Boolean = false
+    private var lobbyMusicForeground: Boolean = true
+    private val lobbyMusicLock = Any()
 
     init {
         if (cacheDir != null) {
@@ -274,9 +294,82 @@ class AudioEngine(private val cacheDir: File? = null) {
         }
     }
 
-    fun play(sound: CombatSound) {
+    fun setLobbyMusicState(inLobby: Boolean, isForeground: Boolean) {
+        synchronized(lobbyMusicLock) {
+            lobbyMusicInLobby = inLobby
+            lobbyMusicForeground = isForeground
+        }
+        syncLobbyMusicPlayback()
+    }
+
+    private fun ensureLobbyPlayerLocked(): MediaPlayer? {
+        lobbyMusicPlayer?.let { return it }
+        val ctx = appContext ?: return null
+        if (released) return null
+        return runCatching {
+            val afd = ctx.resources.openRawResourceFd(R.raw.arena_lapidea) ?: return null
+            val mp = MediaPlayer()
+            try {
+                val attrs = AudioAttributes.Builder()
+                    .setUsage(AudioAttributes.USAGE_GAME)
+                    .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                    .build()
+                mp.setAudioAttributes(attrs)
+                mp.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+                mp.isLooping = true
+                mp.setOnErrorListener { failed, _, _ ->
+                    synchronized(lobbyMusicLock) {
+                        if (lobbyMusicPlayer === failed) {
+                            lobbyMusicPlayer = null
+                        }
+                    }
+                    runCatching { failed.release() }
+                    true
+                }
+                mp.prepare()
+                lobbyMusicPlayer = mp
+                mp
+            } catch (t: Throwable) {
+                runCatching { mp.release() }
+                throw t
+            } finally {
+                runCatching { afd.close() }
+            }
+        }.getOrNull()
+    }
+
+    private fun syncLobbyMusicPlayback() {
+        synchronized(lobbyMusicLock) {
+            if (released) return
+            val volScale = masterVolume.coerceIn(0f, 1.0f)
+            val shouldPlay = lobbyMusicInLobby && lobbyMusicForeground && !muted && volScale > 0.001f
+            if (!shouldPlay) {
+                val mp = lobbyMusicPlayer ?: return
+                runCatching {
+                    if (mp.isPlaying) {
+                        mp.pause()
+                    }
+                    if (!lobbyMusicInLobby) {
+                        mp.seekTo(0)
+                    }
+                }
+                return
+            }
+
+            val mp = ensureLobbyPlayerLocked() ?: return
+            val musicVol = (0.52f * volScale).coerceIn(0f, 1f)
+            runCatching {
+                mp.setVolume(musicVol, musicVol)
+                if (!mp.isPlaying) {
+                    mp.start()
+                }
+            }
+        }
+    }
+
+    fun play(sound: CombatSound, volumeScaleMultiplier: Float = 1.0f) {
         if (muted || released) return
-        val volScale = masterVolume.coerceIn(0f, 1.0f)
+        val volScale = (masterVolume * volumeScaleMultiplier).coerceIn(0f, 1.0f)
         if (volScale <= 0.001f) return
         if (!vocalsEnabled && (
                 sound == CombatSound.PainGroanLight ||
@@ -328,6 +421,11 @@ class AudioEngine(private val cacheDir: File? = null) {
     fun release() {
         released = true
         scope.cancel()
+        synchronized(lobbyMusicLock) {
+            runCatching { lobbyMusicPlayer?.stop() }
+            runCatching { lobbyMusicPlayer?.release() }
+            lobbyMusicPlayer = null
+        }
         runCatching { soundPool?.release() }
         soundPool = null
         soundVariants.clear()

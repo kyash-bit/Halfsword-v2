@@ -87,4 +87,27 @@ class ExampleRobolectricTest {
     }
     assertTrue("Expected crowd to throw tomatoes and rocks when someone loses", engine.thrownProjectiles.isNotEmpty())
   }
+
+  @Test
+  fun `demo duel emits combat sounds while keeping haptics silent and lobby audio toggles safely`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val demo = com.example.game.PhysicsEngine()
+    demo.startDemoDuel()
+    demo.player.x = -0.5f
+    demo.enemy.x = 0.5f
+    val collected = mutableListOf<com.example.game.CombatSound>()
+    repeat(180) {
+      demo.stepDemoFrame(1f / 60f)
+      collected += demo.drainSoundQueue()
+      assertEquals(0f, demo.drainHaptic(), 0.0001f)
+    }
+    assertTrue("Expected unmuted demo AI duel to emit combat sounds", collected.isNotEmpty())
+
+    val audio = com.example.game.AudioEngine(context.cacheDir, context)
+    audio.setLobbyMusicState(inLobby = true, isForeground = true)
+    audio.setLobbyMusicState(inLobby = false, isForeground = true)
+    audio.muted = true
+    audio.masterVolume = 0.5f
+    audio.release()
+  }
 }

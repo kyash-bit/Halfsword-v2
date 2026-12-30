@@ -109,6 +109,8 @@ class LanMultiplayerManager(
     @Volatile private var remoteHostIp: InetAddress? = null
     @Volatile private var remoteUdpPort: Int = 0
     @Volatile private var lastUdpRxMs: Long = 0L
+    @Volatile private var peerUdpConfirmedRxMs: Long = 0L
+    @Volatile private var lastStateRoundRx: Long = -1L
     @Volatile private var lastStateSeqRx: Long = -1L
     @Volatile private var lastInputSeqRx: Long = -1L
 
@@ -359,8 +361,10 @@ class LanMultiplayerManager(
                     activeSocket = client
                     remoteHostIp = client.inetAddress
                     lastUdpRxMs = 0L
+                    peerUdpConfirmedRxMs = 0L
                     lastInputSeqRx = -1L
                     lastStateSeqRx = -1L
+                    lastStateRoundRx = -1L
                     startIoLoops(client, isHost = true)
                     startPingLoop(isHost = true)
                     _activeRoom.value?.let { sendRoomUpdate(it) }
@@ -410,8 +414,10 @@ class LanMultiplayerManager(
                 openUdpSocket(preferredPort = 0, isHost = false)
                 peerUdpAddress = InetSocketAddress(sock.inetAddress, port)
                 lastUdpRxMs = 0L
+                peerUdpConfirmedRxMs = 0L
                 lastInputSeqRx = -1L
                 lastStateSeqRx = -1L
+                lastStateRoundRx = -1L
                 startIoLoops(sock, isHost = false)
                 startPingLoop(isHost = false)
                 sendControlJson(
@@ -461,6 +467,7 @@ class LanMultiplayerManager(
         }
         lastInputSeqRx = -1L
         lastStateSeqRx = -1L
+        lastStateRoundRx = 1L
         val updated = room.copy(
             status = "dueling",
             roundNumber = 1L,
@@ -477,6 +484,7 @@ class LanMultiplayerManager(
         if (_role.value == LanConnectionRole.HOST) {
             lastInputSeqRx = -1L
             lastStateSeqRx = -1L
+            lastStateRoundRx = room.roundNumber + 1L
             val updated = room.copy(
                 status = "dueling",
                 roundNumber = room.roundNumber + 1L,
@@ -549,7 +557,8 @@ class LanMultiplayerManager(
     fun sendLiveState(doc: DuelLiveStateDoc) {
         if (_role.value != LanConnectionRole.HOST || activeSocket == null) return
         val wire = encodeCompactState(doc)
-        dispatchRealtimeWire(wire)
+        val forceTcpToo = doc.seq <= 12L || (doc.seq % 18L == 0L) || doc.outcome != "NONE"
+        dispatchRealtimeWire(wire, forceTcpToo = forceTcpToo)
     }
 
     fun sendGuestInput(
@@ -563,27 +572,30 @@ class LanMultiplayerManager(
         val kickBit = pendingKickLatch.getAndSet(false)
         latestStandUpTapsSent.set(standUpTaps)
         val wire = encodeCompactInput(input, kickBit, standUpTaps, yielded, seq)
-        dispatchRealtimeWire(wire)
+        val forceTcpToo = kickBit || yielded || seq <= 8L || (seq % 20L == 0L)
+        dispatchRealtimeWire(wire, forceTcpToo = forceTcpToo)
     }
 
-    private fun dispatchRealtimeWire(wire: String) {
-        val udpFresh = isUdpActive()
-        if (udpFresh) {
-            sendUdpDatagramAsync(wire)
-            return
-        }
-        // Try UDP opportunistically during handshake while also delivering reliably over compact TCP
+    private fun dispatchRealtimeWire(wire: String, forceTcpToo: Boolean = false) {
+        val udpReady = isBidirectionalUdpActive()
         if (peerUdpAddress != null && udpSocket != null) {
             sendUdpDatagramAsync(wire)
+        }
+        if (udpReady && !forceTcpToo) {
+            return
         }
         latestTcpRealtime.set(wire)
         wakeWriter()
     }
 
-    private fun isUdpActive(): Boolean {
-        val rx = lastUdpRxMs
-        return rx > 0L && (SystemClock.elapsedRealtime() - rx) < UDP_ALIVE_TIMEOUT_MS && peerUdpAddress != null && udpSocket != null
-    }
+    private fun isBidirectionalUdpActive(nowMs: Long = SystemClock.elapsedRealtime()): Boolean =
+        shouldUseUdpOnly(
+            lastUdpRxMs = lastUdpRxMs,
+            peerUdpConfirmedRxMs = peerUdpConfirmedRxMs,
+            hasUdpSocketAndAddr = peerUdpAddress != null && udpSocket != null,
+            forceTcpToo = false,
+            nowMs = nowMs,
+        )
 
     private fun wakeWriter() {
         synchronized(writerLock) {
@@ -633,7 +645,7 @@ class LanMultiplayerManager(
             }
         }
         udpReaderJob = scope.launch {
-            val buf = ByteArray(1024)
+            val buf = ByteArray(2048)
             val packet = DatagramPacket(buf, buf.size)
             while (isActive && udpSocket === sock && !sock.isClosed) {
                 try {
@@ -642,11 +654,18 @@ class LanMultiplayerManager(
                     if (len <= 0) continue
                     val line = String(packet.data, packet.offset, len, Charsets.UTF_8)
                     val srcAddr = packet.socketAddress
-                    if (isHost && peerUdpAddress == null) {
+                    if (isHost) {
                         peerUdpAddress = srcAddr
                     }
-                    lastUdpRxMs = SystemClock.elapsedRealtime()
-                    if (!_usingUdp.value) _usingUdp.value = true
+                    val nowMs = SystemClock.elapsedRealtime()
+                    val prevRx = lastUdpRxMs
+                    lastUdpRxMs = nowMs
+                    if (prevRx == 0L || (nowMs - prevRx) >= UDP_ALIVE_TIMEOUT_MS) {
+                        controlQueue.add("UC|1")
+                        wakeWriter()
+                    }
+                    val bidir = isBidirectionalUdpActive(nowMs)
+                    if (_usingUdp.value != bidir) _usingUdp.value = bidir
                     handleCompactPacket(line, isHost = isHost, fromUdpAddress = srcAddr)
                 } catch (_: Exception) {
                     if (!isActive || sock.isClosed) break
@@ -669,6 +688,7 @@ class LanMultiplayerManager(
         udpSocket = null
         peerUdpAddress = null
         lastUdpRxMs = 0L
+        peerUdpConfirmedRxMs = 0L
         _usingUdp.value = false
         try {
             s?.close()
@@ -716,12 +736,20 @@ class LanMultiplayerManager(
             while (isActive && activeSocket != null) {
                 val nowMs = SystemClock.elapsedRealtime()
                 val pingWire = "P|$nowMs"
-                if (isUdpActive()) {
+                val bidirUdp = isBidirectionalUdpActive(nowMs)
+                _usingUdp.value = bidirUdp
+                val localUdpFresh = lastUdpRxMs > 0L && (nowMs - lastUdpRxMs) < UDP_ALIVE_TIMEOUT_MS
+                if (peerUdpAddress != null && udpSocket != null) {
                     sendUdpDatagramNow(pingWire)
-                } else {
-                    if (!isHost && peerUdpAddress != null && udpSocket != null) {
+                    if (!isHost && !bidirUdp) {
                         sendUdpDatagramNow("UH|$localUid")
                     }
+                }
+                if (localUdpFresh) {
+                    controlQueue.add("UC|1")
+                    wakeWriter()
+                }
+                if (!bidirUdp) {
                     controlQueue.add(pingWire)
                     wakeWriter()
                 }
@@ -767,6 +795,8 @@ class LanMultiplayerManager(
         remoteUdpPort = 0
         lastInputSeqRx = -1L
         lastStateSeqRx = -1L
+        lastStateRoundRx = -1L
+        peerUdpConfirmedRxMs = 0L
         pendingKickLatch.set(false)
         latestStandUpTapsSent.set(0L)
         latestTcpRealtime.set(null)
@@ -876,6 +906,12 @@ class LanMultiplayerManager(
 
             'S' -> if (!isHost) {
                 val doc = decodeCompactState(line, hostId = _activeRoom.value?.hostId ?: "lan_host") ?: return
+                if (doc.roundNumber > lastStateRoundRx) {
+                    lastStateRoundRx = doc.roundNumber
+                    lastStateSeqRx = -1L
+                } else if (doc.roundNumber < lastStateRoundRx) {
+                    return
+                }
                 if (doc.seq < lastStateSeqRx && doc.outcome == "NONE" && doc.seq > 0L) return
                 lastStateSeqRx = doc.seq
                 val listener = directStateListener
@@ -899,6 +935,10 @@ class LanMultiplayerManager(
             }
 
             'Q' -> {
+                if (fromUdpAddress != null) {
+                    peerUdpConfirmedRxMs = SystemClock.elapsedRealtime()
+                    _usingUdp.value = isBidirectionalUdpActive()
+                }
                 val sent = line.substring(2).toLongOrNull() ?: return
                 val rtt = (SystemClock.elapsedRealtime() - sent).toInt().coerceIn(0, 9999)
                 val prev = _pingMs.value
@@ -918,7 +958,13 @@ class LanMultiplayerManager(
                         remoteUdpPort = port
                         peerUdpAddress = InetSocketAddress(ip, port)
                     }
-                    _usingUdp.value = true
+                    if (fromUdpAddress != null) {
+                        peerUdpConfirmedRxMs = SystemClock.elapsedRealtime()
+                    }
+                    _usingUdp.value = isBidirectionalUdpActive()
+                } else if (line.startsWith("UC|")) {
+                    peerUdpConfirmedRxMs = SystemClock.elapsedRealtime()
+                    _usingUdp.value = isBidirectionalUdpActive()
                 }
             }
         }
@@ -957,6 +1003,7 @@ class LanMultiplayerManager(
     private fun closeUdpPeerOnly() {
         peerUdpAddress = null
         lastUdpRxMs = 0L
+        peerUdpConfirmedRxMs = 0L
         _usingUdp.value = false
     }
 
@@ -1034,6 +1081,7 @@ class LanMultiplayerManager(
                 if (room.status == "dueling" && _activeRoom.value?.roundNumber != room.roundNumber ||
                     _activeRoom.value?.status != "dueling" && room.status == "dueling"
                 ) {
+                    lastStateRoundRx = room.roundNumber
                     lastStateSeqRx = -1L
                     lastInputSeqRx = -1L
                 }
@@ -1182,6 +1230,19 @@ class LanMultiplayerManager(
         private const val SERVICE_TYPE_PREFIX = "_ironbound._tcp"
         private const val PING_INTERVAL_MS = 650L
         private const val UDP_ALIVE_TIMEOUT_MS = 2200L
+
+        fun shouldUseUdpOnly(
+            lastUdpRxMs: Long,
+            peerUdpConfirmedRxMs: Long,
+            hasUdpSocketAndAddr: Boolean,
+            forceTcpToo: Boolean,
+            nowMs: Long,
+        ): Boolean {
+            if (forceTcpToo || !hasUdpSocketAndAddr) return false
+            val localFresh = lastUdpRxMs > 0L && (nowMs - lastUdpRxMs) < UDP_ALIVE_TIMEOUT_MS
+            val peerConfirmedFresh = peerUdpConfirmedRxMs > 0L && (nowMs - peerUdpConfirmedRxMs) < UDP_ALIVE_TIMEOUT_MS
+            return localFresh && peerConfirmedFresh
+        }
 
         private fun fmt3(v: Double): String = String.format(Locale.US, "%.3f", v)
         private fun fmt2(v: Double): String = String.format(Locale.US, "%.2f", v)

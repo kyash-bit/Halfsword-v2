@@ -144,14 +144,15 @@ internal object WeaponRenderer {
         isHalfSword: Boolean,
         bloodCoat: Float = 0f,
         goreQuality: QualityLevel = QualityLevel.HIGH,
+        mirrorNormal: Boolean = false,
     ) {
         val dx = tip.x - pommel.x
         val dy = tip.y - pommel.y
         val len = max(1f, (tip - pommel).getDistance())
         val ux = dx / len
         val uy = dy / len
-        val nx = -uy
-        val ny = ux
+        val nx = if (mirrorNormal) uy else -uy
+        val ny = if (mirrorNormal) -ux else ux
         val bladeStart = Offset(pommel.x + dx * weapon.bladeStartFrac, pommel.y + dy * weapon.bladeStartFrac)
         val steel = Color(weapon.steelTintHex)
         val accent = Color(weapon.accentHex)

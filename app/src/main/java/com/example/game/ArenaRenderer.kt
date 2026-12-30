@@ -974,6 +974,7 @@ class ArenaRenderer {
             isHalfSword = f.gripMode == GripMode.HALF_SWORD,
             bloodCoat = if (goreQuality == QualityLevel.NONE) 0f else f.bloodCoat,
             goreQuality = goreQuality,
+            mirrorNormal = f.facing < 0f,
         )
     }
 
@@ -987,14 +988,17 @@ class ArenaRenderer {
         val half = dw.weapon.totalLength * 0.5f
         val c = cos(dw.angle)
         val s = sin(dw.angle)
+        val pommel = Offset(wx(dw.x - c * half), wy(dw.y - s * half))
+        val tip = Offset(wx(dw.x + c * half), wy(dw.y + s * half))
         drawWeaponGeometry(
             weapon = dw.weapon,
-            pommel = Offset(wx(dw.x - c * half), wy(dw.y - s * half)),
-            tip = Offset(wx(dw.x + c * half), wy(dw.y + s * half)),
+            pommel = pommel,
+            tip = tip,
             ppu = ppu,
             isHalfSword = false,
             bloodCoat = if (goreQuality == QualityLevel.NONE) 0f else 0.25f,
             goreQuality = goreQuality,
+            mirrorNormal = tip.x < pommel.x,
         )
     }
 
@@ -1006,6 +1010,7 @@ class ArenaRenderer {
         isHalfSword: Boolean,
         bloodCoat: Float = 0f,
         goreQuality: QualityLevel = QualityLevel.HIGH,
+        mirrorNormal: Boolean = false,
     ) {
         with(WeaponRenderer) {
             drawDetailedWeapon(
@@ -1016,6 +1021,7 @@ class ArenaRenderer {
                 isHalfSword = isHalfSword,
                 bloodCoat = bloodCoat,
                 goreQuality = goreQuality,
+                mirrorNormal = mirrorNormal,
             )
         }
     }

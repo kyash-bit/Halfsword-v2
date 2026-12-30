@@ -120,6 +120,7 @@ class PhysicsEngine {
     var performanceEnhancer: Boolean = false
     private var demoRestartTimer = 0f
     private var guestLastAppliedSeq = -1L
+    private var guestLastAppliedRound = -1L
     private val rng = Random(System.nanoTime())
 
     private fun allowCheats(): Boolean = !isDemoMode && !isMultiplayerMode && !isLocalPvpMode
@@ -395,6 +396,7 @@ class PhysicsEngine {
         isLocalPvpMode = false
         localP2Input = FighterControlInput()
         guestLastAppliedSeq = -1L
+        guestLastAppliedRound = -1L
         demoRestartTimer = 0f
     }
 
@@ -476,10 +478,10 @@ class PhysicsEngine {
         val backOffset = if (f.x >= d.x) 1.75f else -1.75f
         d.mountReturnX = (d.x + backOffset).coerceIn(-ARENA_HALF_WIDTH + 0.7f, ARENA_HALF_WIDTH - 0.7f)
         d.mountHitApplied = false
-        d.mountGrip = 0.62f
+        d.mountGrip = 0.80f
         d.mountStabProgress = 0f
         d.mountSwayPhase = 0f
-        d.mountBuckTimer = 0.55f
+        d.mountBuckTimer = 0.85f
         d.mountBuckBurst = 0f
         d.swayOffsetX = 0f
         d.swayOffsetY = 0f
@@ -500,12 +502,29 @@ class PhysicsEngine {
     fun onDragonMountHoldTap() {
         val d = dragon
         if (d.mountedByPlayer != true || d.mountStage != 2) return
-        d.mountGrip = (d.mountGrip + 0.14f).coerceAtMost(1.0f)
-        d.mountStabProgress = (d.mountStabProgress + 0.088f).coerceAtMost(1.0f)
+        d.mountGrip = (d.mountGrip + 0.18f).coerceAtMost(1.0f)
+        d.mountStabProgress = (d.mountStabProgress + 0.135f).coerceAtMost(1.0f)
         val (bx, by) = d.backMountPos()
-        shakeIntensity = max(shakeIntensity, 0.08f)
+        shakeIntensity = max(shakeIntensity, 0.09f)
         hapticPulseStrength = max(hapticPulseStrength, 0.45f)
         spawnSparkBurst(bx, by + 0.12f, 4)
+        if (goreQuality != QualityLevel.NONE) {
+            player.bloodCoat = (player.bloodCoat + 0.14f).coerceAtMost(1.0f)
+            spawnBloodSpray(bx, by + 0.05f, -d.facing, 7, severe = false)
+            if (rng.nextFloat() < 0.45f) {
+                spawnFleshChunks(bx, by + 0.05f, -d.facing, 1)
+            }
+            if (d.wounds.size < 20 && rng.nextFloat() < 0.40f) {
+                addDragonWound(
+                    ux = -0.18f + (rng.nextFloat() - 0.5f) * 0.24f,
+                    uy = -0.30f + (rng.nextFloat() - 0.5f) * 0.14f,
+                    angle = (rng.nextFloat() - 0.5f) * 0.9f,
+                    length = 0.20f,
+                    kind = WoundKind.STAB,
+                )
+            }
+        }
+        soundQueue.add(CombatSound.FleshCut)
         if (rng.nextFloat() < 0.45f) {
             soundQueue.add(CombatSound.SteelClashLow)
         } else {
@@ -617,6 +636,7 @@ class PhysicsEngine {
         remoteEnemyInput = FighterControlInput()
         multiplayerOutcomeCode = "NONE"
         guestLastAppliedSeq = -1L
+        guestLastAppliedRound = roundNumber
         guestHasSnapshot = false
         guestP1TargetX = player.x
         guestP1TargetVx = 0f
@@ -870,7 +890,22 @@ class PhysicsEngine {
                     }
                     f.leanAngle += (targetLean - f.leanAngle) * limbAlpha
                 } else {
-                    f.x = (f.x + f.vx * dt).coerceIn(-ARENA_HALF_WIDTH + 0.35f, ARENA_HALF_WIDTH - 0.35f)
+                    if (predictLocal && (localGuestInput.isDraggingBlade || localGuestInput.wantsGuard || abs(localGuestInput.moveX) > 0.08f)) {
+                        f.vx = localGuestInput.moveX * 2.55f
+                        f.x = (f.x + f.vx * dt).coerceIn(-ARENA_HALF_WIDTH + 0.35f, ARENA_HALF_WIDTH - 0.35f)
+                        val desiredLocalHandX = f.x + f.facing * localGuestInput.handTargetX
+                        val desiredLocalHandY = localGuestInput.handTargetY
+                        val desiredWorldAngle = if (f.facing > 0f) {
+                            localGuestInput.bladeLocalAngle
+                        } else {
+                            PI.toFloat() - localGuestInput.bladeLocalAngle
+                        }
+                        f.handX += (desiredLocalHandX - f.handX) * limbAlpha
+                        f.handY += (desiredLocalHandY - f.handY) * limbAlpha
+                        f.bladeAngle = lerpAngle(f.bladeAngle, desiredWorldAngle, limbAlpha)
+                    } else {
+                        f.x = (f.x + f.vx * dt).coerceIn(-ARENA_HALF_WIDTH + 0.35f, ARENA_HALF_WIDTH - 0.35f)
+                    }
                 }
                 updateDerivedPose(f, dt)
             } else {
@@ -3904,6 +3939,12 @@ class PhysicsEngine {
 
     fun applyLiveStateDoc(doc: DuelLiveStateDoc, localIsHost: Boolean) {
         if (!isMultiplayerMode || localIsHost) return
+        if (doc.roundNumber > guestLastAppliedRound) {
+            guestLastAppliedRound = doc.roundNumber
+            guestLastAppliedSeq = -1L
+        } else if (doc.roundNumber < guestLastAppliedRound) {
+            return
+        }
         if (doc.seq <= guestLastAppliedSeq && doc.outcome == "NONE") return
         guestLastAppliedSeq = doc.seq
 
@@ -4203,12 +4244,15 @@ class PhysicsEngine {
     private fun stepDragonEvent(dt: Float) {
         val d = dragon
         d.phaseTimer += dt
-        d.tailPhase += dt * (if (d.phase == DragonPhase.DYING) 1.8f else 4.2f)
+        d.tailPhase += dt * (if (d.phase == DragonPhase.DYING) 1.8f else 4.9f)
         if (d.hitFlashTimer > 0f) d.hitFlashTimer -= dt
         if (d.playerHitCooldown > 0f) d.playerHitCooldown -= dt
         if (d.enemyHitCooldown > 0f) d.enemyHitCooldown -= dt
         if (d.fireDamageCooldownP > 0f) d.fireDamageCooldownP -= dt
         if (d.fireDamageCooldownE > 0f) d.fireDamageCooldownE -= dt
+        if (d.maulHitCooldownP > 0f) d.maulHitCooldownP -= dt
+        if (d.maulHitCooldownE > 0f) d.maulHitCooldownE -= dt
+        if (d.jawBloodyTimer > 0f) d.jawBloodyTimer -= dt
         if (d.fireSoundCooldown > 0f) d.fireSoundCooldown -= dt
         if (d.mountCooldown > 0f) d.mountCooldown -= dt
 
@@ -4218,13 +4262,35 @@ class PhysicsEngine {
             return
         }
 
+        // Ambient arterial blood dripping from wounded wyrm onto the arena mud
+        if (goreQuality != QualityLevel.NONE && (d.wounds.isNotEmpty() || d.hpFraction < 0.88f) && d.phase != DragonPhase.SLAIN) {
+            d.bleedDripTimer -= dt
+            if (d.bleedDripTimer <= 0f) {
+                val severity = (1f - d.hpFraction).coerceIn(0.15f, 1f)
+                d.bleedDripTimer = (0.16f - severity * 0.09f).coerceAtLeast(0.055f)
+                val (cx, cy) = d.bodyCenter()
+                val dropX = cx + (rng.nextFloat() - 0.5f) * 2.2f
+                val dropY = cy - 0.25f + rng.nextFloat() * 0.65f
+                spawnParticle(
+                    x = dropX,
+                    y = dropY,
+                    vx = (rng.nextFloat() - 0.5f) * 0.9f,
+                    vy = -0.35f + rng.nextFloat() * 0.45f,
+                    life = 0.62f,
+                    size = 0.036f + rng.nextFloat() * 0.026f,
+                    kind = if (rng.nextFloat() < 0.35f) ParticleKind.ARTERIAL_DROP else ParticleKind.BLOOD,
+                    colorHex = activeBloodColor(bright = rng.nextBoolean()),
+                )
+            }
+        }
+
         // Ambient ember glow flakes drifting off the colossal dragon
-        if (rng.nextFloat() < dt * 16f && d.phase != DragonPhase.DYING) {
+        if (rng.nextFloat() < dt * 20f && d.phase != DragonPhase.DYING) {
             spawnParticle(
                 x = d.x + (rng.nextFloat() - 0.5f) * 4.2f,
                 y = d.y + (rng.nextFloat() - 0.5f) * 2.0f,
-                vx = (rng.nextFloat() - 0.5f) * 1.1f,
-                vy = 0.7f + rng.nextFloat() * 1.4f,
+                vx = (rng.nextFloat() - 0.5f) * 1.3f,
+                vy = 0.7f + rng.nextFloat() * 1.5f,
                 life = 0.60f + rng.nextFloat() * 0.45f,
                 size = 0.032f + rng.nextFloat() * 0.028f,
                 kind = ParticleKind.EMBER,
@@ -4236,51 +4302,55 @@ class PhysicsEngine {
 
         when (d.phase) {
             DragonPhase.DESCENDING -> {
-                d.wingPhase += dt * 7.6f
-                val targetX = d.perchSide * 4.15f
-                val targetY = 2.45f
-                d.x += (targetX - d.x) * min(1f, dt * 2.5f)
-                d.y += (targetY - d.y) * min(1f, dt * 2.3f)
+                d.wingPhase += dt * 8.4f
+                val targetX = d.perchSide * 4.05f
+                val targetY = 2.35f
+                d.x += (targetX - d.x) * min(1f, dt * 2.8f)
+                d.y += (targetY - d.y) * min(1f, dt * 2.6f)
                 d.facing = -d.perchSide
-                d.jawOpen = 0.52f + 0.25f * sin(d.phaseTimer * 6f)
-                if (abs(d.y - targetY) < 0.16f || d.phaseTimer > 2.4f) {
+                d.jawOpen = 0.62f + 0.30f * sin(d.phaseTimer * 7f)
+                if (abs(d.y - targetY) < 0.16f || d.phaseTimer > 2.2f) {
                     d.y = targetY
                     d.phase = DragonPhase.HOVERING
                     d.phaseTimer = 0f
-                    d.jawOpen = 0.22f
-                    shakeIntensity = max(shakeIntensity, 0.34f)
-                    spawnShockRing(d.x - d.perchSide * 1.4f, 0.16f, 0xFFFF8C28)
-                    // Wing-gust downdraft knocks both knights backward!
+                    d.jawOpen = 0.35f
+                    shakeIntensity = max(shakeIntensity, 0.42f)
+                    spawnShockRing(d.x - d.perchSide * 1.4f, 0.16f, 0xFFFF5722)
+                    spawnDustBurst(d.x - d.perchSide * 1.2f, 0.12f, 12)
+                    // Violent wing-slam downdraft bruises and hurls both knights backward!
                     if (!player.isFallen && !player.isDead) {
                         val pushP = if (player.x >= d.x) 1f else -1f
-                        player.vx += pushP * 3.2f
-                        player.stamina = max(0f, player.stamina - 0.16f)
+                        player.vx += pushP * 4.4f
+                        player.stamina = max(0f, player.stamina - 0.24f)
+                        if (!(allowCheats() && cheats.mods.godMode)) {
+                            player.hp = max(0.05f, player.hp - 0.08f)
+                            player.hitFlashTimer = 0.14f
+                        }
                     }
                     if (!enemy.isFallen && !enemy.isDead) {
                         val pushE = if (enemy.x >= d.x) 1f else -1f
-                        enemy.vx += pushE * 3.2f
-                        enemy.stamina = max(0f, enemy.stamina - 0.16f)
+                        enemy.vx += pushE * 4.4f
+                        enemy.stamina = max(0f, enemy.stamina - 0.24f)
+                        enemy.hp = max(0.05f, enemy.hp - 0.08f)
+                        enemy.hitFlashTimer = 0.14f
                     }
-                    addCallout("GUST!", d.x - d.perchSide * 1.4f, 1.4f, 0xFFFFB74DL, isCritical = true)
+                    addCallout("WYRM SLAM!", d.x - d.perchSide * 1.4f, 1.45f, 0xFFFF6D00L, isCritical = true)
                 }
             }
             DragonPhase.HOVERING -> {
-                d.wingPhase += dt * 6.8f
+                d.wingPhase += dt * 7.8f
                 val targetF = if (d.targetIsPlayer && !player.isFallen && !player.isDead) player else if (!enemy.isFallen && !enemy.isDead) enemy else player
-                val hoverX = d.perchSide * (3.15f + sin(boutTime * 1.3f) * 0.35f)
-                d.x += (hoverX - d.x) * min(1f, dt * 2.4f)
+                val hoverX = d.perchSide * (2.95f + sin(boutTime * 1.6f) * 0.40f)
+                d.x += (hoverX - d.x) * min(1f, dt * 3.0f)
                 d.facing = if (targetF.x >= d.x) 1f else -1f
-                d.y += (2.35f - d.y) * min(1f, dt * 2.5f)
-                d.jawOpen = 0.18f + 0.12f * sin(boutTime * 5f)
-                if (d.phaseTimer > 1.35f) {
-                    d.phase = DragonPhase.WINDUP_FIRE
+                d.y += (2.22f - d.y) * min(1f, dt * 2.8f)
+                d.jawOpen = 0.28f + 0.22f * abs(sin(boutTime * 7f))
+                if (d.phaseTimer > 0.88f) {
                     d.phaseTimer = 0f
-                    // Alternate between targeting the player and turning around to face the ally enemy!
                     d.attackCycleCount++
                     val bothAlive = !player.isFallen && !player.isDead && !enemy.isFallen && !enemy.isDead
                     d.targetIsPlayer = if (bothAlive) (d.attackCycleCount % 2 == 0) else !player.isFallen
                     val focus = if (d.targetIsPlayer) player else enemy
-                    // Choose perch side behind the *other* fighter when turning around so back is exposed clearly!
                     if (d.targetIsPlayer) {
                         d.perchSide = if (player.x >= 0f) -1f else 1f
                         d.facing = -d.perchSide
@@ -4288,39 +4358,93 @@ class PhysicsEngine {
                         d.perchSide = if (enemy.x >= 0f) -1f else 1f
                         d.facing = if (enemy.x >= d.x) 1f else -1f
                     }
-                    val nearStart = (focus.x - d.facing * 1.55f).coerceIn(-edgeLimit, edgeLimit)
-                    val farEnd = (focus.x + d.facing * 1.85f).coerceIn(-edgeLimit, edgeLimit)
-                    d.fireStartX = nearStart
-                    d.fireEndX = farEnd
-                    d.fireTargetX = nearStart
-                    val (hx, hy) = d.headPos()
-                    d.fireAngle = atan2(0.28f - hy, d.fireTargetX - hx)
-                    soundQueue.add(CombatSound.DragonRoar)
-                    addCallout(
-                        if (!d.targetIsPlayer) "BACK EXPOSED!" else "CATACLYSM!",
-                        d.x - d.perchSide * 1.2f,
-                        d.y + 1.45f,
-                        if (!d.targetIsPlayer) 0xFFFFE57FL else 0xFFFF6D00L,
-                        isCritical = true,
-                    )
+
+                    // Alternate fierce claw-bite swoop mauls with sweeping cataclysmic fire!
+                    val doSwoopMaul = d.attackCycleCount % 2 == 1
+                    if (doSwoopMaul) {
+                        d.phase = DragonPhase.SWOOP_MAUL
+                        d.maulLungeStarted = false
+                        d.maulHitCooldownP = 0f
+                        d.maulHitCooldownE = 0f
+                        soundQueue.add(CombatSound.DragonRoar)
+                        addCallout(
+                            if (!d.targetIsPlayer) "BACK EXPOSED!" else "WYRM LUNGE!",
+                            d.x - d.perchSide * 1.1f,
+                            d.y + 1.45f,
+                            if (!d.targetIsPlayer) 0xFFFFE57FL else 0xFFFF3D00L,
+                            isCritical = true,
+                        )
+                    } else {
+                        d.phase = DragonPhase.WINDUP_FIRE
+                        val nearStart = (focus.x - d.facing * 1.55f).coerceIn(-edgeLimit, edgeLimit)
+                        val farEnd = (focus.x + d.facing * 1.95f).coerceIn(-edgeLimit, edgeLimit)
+                        d.fireStartX = nearStart
+                        d.fireEndX = farEnd
+                        d.fireTargetX = nearStart
+                        val (hx, hy) = d.headPos()
+                        d.fireAngle = atan2(0.28f - hy, d.fireTargetX - hx)
+                        soundQueue.add(CombatSound.DragonRoar)
+                        addCallout(
+                            if (!d.targetIsPlayer) "BACK EXPOSED!" else "CATACLYSM!",
+                            d.x - d.perchSide * 1.2f,
+                            d.y + 1.45f,
+                            if (!d.targetIsPlayer) 0xFFFFE57FL else 0xFFFF6D00L,
+                            isCritical = true,
+                        )
+                    }
+                }
+            }
+            DragonPhase.SWOOP_MAUL -> {
+                d.wingPhase += dt * 11.2f
+                val focus = if (d.targetIsPlayer && !player.isFallen && !player.isDead) player else if (!enemy.isFallen && !enemy.isDead) enemy else player
+                if (d.phaseTimer < 0.36f) {
+                    // Snarling crouch telegraph before lunging forward
+                    val crouchX = (focus.x - d.facing * 2.55f).coerceIn(-edgeLimit, edgeLimit)
+                    d.x += (crouchX - d.x) * min(1f, dt * 4.5f)
+                    d.y += (1.82f - d.y) * min(1f, dt * 5.2f)
+                    d.facing = if (focus.x >= d.x) 1f else -1f
+                    d.jawOpen = 1.0f
+                    d.swayTiltDeg = -8f
+                } else if (d.phaseTimer < 0.92f) {
+                    // Brutal low swoop: jaws snap shut and razor foreclaws rake across the knight!
+                    if (!d.maulLungeStarted) {
+                        d.maulLungeStarted = true
+                        soundQueue.add(CombatSound.Whoosh)
+                        soundQueue.add(CombatSound.DragonRoar)
+                        shakeIntensity = max(shakeIntensity, 0.22f)
+                    }
+                    val lungeTargetX = (focus.x - d.facing * 1.05f).coerceIn(-edgeLimit, edgeLimit)
+                    d.x += (lungeTargetX - d.x) * min(1f, dt * 9.5f)
+                    d.y += (1.42f - d.y) * min(1f, dt * 8.0f)
+                    d.jawOpen = (0.95f - ((d.phaseTimer - 0.36f) * 3.8f)).coerceIn(0.08f, 0.95f)
+                    d.swayTiltDeg = 13f
+                    checkDragonMaulHit(player, isPlayer = true)
+                    checkDragonMaulHit(enemy, isPlayer = false)
+                } else {
+                    d.swayTiltDeg *= max(0f, 1f - dt * 10f)
+                    if (d.phaseTimer >= 1.15f) {
+                        d.swayTiltDeg = 0f
+                        d.phase = DragonPhase.RECOVERING
+                        d.phaseTimer = 0f
+                    }
                 }
             }
             DragonPhase.WINDUP_FIRE -> {
-                d.wingPhase += dt * 8.6f
+                d.wingPhase += dt * 9.4f
                 val focus = if (d.targetIsPlayer && !player.isFallen && !player.isDead) player else if (!enemy.isFallen && !enemy.isDead) enemy else player
-                val perchX = d.perchSide * (if (d.targetIsPlayer) 4.25f else 3.25f)
-                d.x += (perchX - d.x) * min(1f, dt * 4.0f)
-                d.y += (2.55f - d.y) * min(1f, dt * 2.8f)
+                val perchX = d.perchSide * (if (d.targetIsPlayer) 4.10f else 3.20f)
+                d.x += (perchX - d.x) * min(1f, dt * 4.4f)
+                d.y += (2.48f - d.y) * min(1f, dt * 3.2f)
                 d.facing = if (focus.x >= d.x) 1f else -1f
-                d.jawOpen = min(1f, d.jawOpen + dt * 2.8f)
+                d.jawOpen = min(1f, d.jawOpen + dt * 3.4f)
                 val (hx, hy) = d.headPos()
                 d.fireTargetX = focus.x.coerceIn(-edgeLimit, edgeLimit)
                 d.fireAngle = atan2(0.22f - hy, d.fireTargetX - hx)
-                if (rng.nextFloat() < dt * 28f) {
+                if (rng.nextFloat() < dt * 32f) {
                     spawnParticle(
                         x = hx + (rng.nextFloat() - 0.5f) * 0.55f,
                         y = hy + (rng.nextFloat() - 0.5f) * 0.40f,
-                        vx = d.facing * (0.5f + rng.nextFloat() * 1.1f),
+                        vx = d.facing * (0.6f + rng.nextFloat() * 1.3f),
                         vy = 0.5f + rng.nextFloat() * 0.9f,
                         life = 0.30f + rng.nextFloat() * 0.22f,
                         size = 0.065f + rng.nextFloat() * 0.045f,
@@ -4328,49 +4452,49 @@ class PhysicsEngine {
                         colorHex = if (rng.nextBoolean()) 0xFFFFE57F else 0xFFFF6D00,
                     )
                 }
-                if (d.phaseTimer > 0.85f) {
+                if (d.phaseTimer > 0.68f) {
                     d.phase = DragonPhase.BREATHING_FIRE
                     d.phaseTimer = 0f
                     d.fireSoundCooldown = 0f
                     d.fireStartX = (focus.x - d.facing * 1.35f).coerceIn(-edgeLimit, edgeLimit)
-                    d.fireEndX = (focus.x + d.facing * 1.95f).coerceIn(-edgeLimit, edgeLimit)
+                    d.fireEndX = (focus.x + d.facing * 2.05f).coerceIn(-edgeLimit, edgeLimit)
                     d.fireTargetX = d.fireStartX
-                    shakeIntensity = max(shakeIntensity, 0.24f)
+                    shakeIntensity = max(shakeIntensity, 0.28f)
                 }
             }
             DragonPhase.BREATHING_FIRE -> {
-                d.wingPhase += dt * 7.6f
-                d.jawOpen = 0.98f
+                d.wingPhase += dt * 8.4f
+                d.jawOpen = 1.0f
                 val focus = if (d.targetIsPlayer && !player.isFallen && !player.isDead) player else if (!enemy.isFallen && !enemy.isDead) enemy else player
                 d.facing = if (focus.x >= d.x) 1f else -1f
                 if (d.fireSoundCooldown <= 0f) {
                     soundQueue.add(CombatSound.DragonFire)
-                    d.fireSoundCooldown = 0.56f
+                    d.fireSoundCooldown = 0.52f
                 }
                 // Sweep directly across the arena floor onto the targeted fighter (NEVER shooting out of the arena!)
-                val sweepFrac = (d.phaseTimer / 2.30f).coerceIn(0f, 1f)
+                val sweepFrac = (d.phaseTimer / 2.10f).coerceIn(0f, 1f)
                 val baseSweepX = d.fireStartX + (d.fireEndX - d.fireStartX) * sweepFrac
                 val liveTargetX = focus.x.coerceIn(-edgeLimit, edgeLimit)
-                d.fireTargetX = (baseSweepX * 0.58f + liveTargetX * 0.42f).coerceIn(-edgeLimit, edgeLimit)
+                d.fireTargetX = (baseSweepX * 0.52f + liveTargetX * 0.48f).coerceIn(-edgeLimit, edgeLimit)
 
                 val (hx, hy) = d.headPos()
                 val desiredAimAngle = atan2(0.16f - hy, d.fireTargetX - hx)
-                d.fireAngle += normalizeAngle(desiredAimAngle - d.fireAngle) * min(1f, dt * 8.5f)
+                d.fireAngle += normalizeAngle(desiredAimAngle - d.fireAngle) * min(1f, dt * 9.5f)
                 val dirX = cos(d.fireAngle)
                 val dirY = sin(d.fireAngle)
                 val maxLen = if (dirY < -0.06f) (-hy / dirY).coerceIn(1.0f, d.fireLength) else d.fireLength
                 val ex = (hx + dirX * maxLen).coerceIn(-ARENA_HALF_WIDTH + 0.15f, ARENA_HALF_WIDTH - 0.15f)
                 val ey = max(0.05f, hy + dirY * maxLen)
 
-                if (rng.nextFloat() < dt * 46f) {
+                if (rng.nextFloat() < dt * 52f) {
                     val t = 0.20f + rng.nextFloat() * 0.80f
                     spawnParticle(
-                        x = hx + (ex - hx) * t + (rng.nextFloat() - 0.5f) * 0.58f,
-                        y = hy + (ey - hy) * t + (rng.nextFloat() - 0.5f) * 0.40f,
-                        vx = dirX * (1.5f + rng.nextFloat() * 1.8f),
-                        vy = 0.55f + rng.nextFloat() * 1.2f,
+                        x = hx + (ex - hx) * t + (rng.nextFloat() - 0.5f) * 0.62f,
+                        y = hy + (ey - hy) * t + (rng.nextFloat() - 0.5f) * 0.42f,
+                        vx = dirX * (1.7f + rng.nextFloat() * 2.0f),
+                        vy = 0.55f + rng.nextFloat() * 1.3f,
                         life = 0.30f + rng.nextFloat() * 0.30f,
-                        size = 0.11f + rng.nextFloat() * 0.08f,
+                        size = 0.115f + rng.nextFloat() * 0.085f,
                         kind = ParticleKind.FLAME,
                         colorHex = if (rng.nextBoolean()) 0xFFFF8F00 else 0xFFD82B14,
                     )
@@ -4378,19 +4502,19 @@ class PhysicsEngine {
                 checkDragonFireHit(player, isPlayer = true, hx, hy, ex, ey)
                 checkDragonFireHit(enemy, isPlayer = false, hx, hy, ex, ey)
 
-                if (d.phaseTimer > 2.35f) {
+                if (d.phaseTimer > 2.25f) {
                     d.phase = DragonPhase.RECOVERING
                     d.phaseTimer = 0f
                 }
             }
             DragonPhase.RECOVERING -> {
-                d.wingPhase += dt * 6.4f
+                d.wingPhase += dt * 7.0f
                 // Swoop low and closer so melee knights get a real punish window on the dragon's skull & belly!
-                val recoverX = d.perchSide * 3.05f
-                d.x += (recoverX - d.x) * min(1f, dt * 2.8f)
-                d.y += (1.95f - d.y) * min(1f, dt * 3.4f)
-                d.jawOpen = max(0.14f, d.jawOpen - dt * 1.8f)
-                if (d.phaseTimer > 1.75f) {
+                val recoverX = d.perchSide * 3.00f
+                d.x += (recoverX - d.x) * min(1f, dt * 3.2f)
+                d.y += (1.92f - d.y) * min(1f, dt * 3.8f)
+                d.jawOpen = max(0.16f, d.jawOpen - dt * 1.8f)
+                if (d.phaseTimer > 1.38f) {
                     d.phase = DragonPhase.HOVERING
                     d.phaseTimer = 0f
                 }
@@ -4398,8 +4522,32 @@ class PhysicsEngine {
             DragonPhase.DYING -> {
                 d.deathTimer += dt
                 d.wingPhase += dt * 3.2f
+                val prevY = d.y
                 d.y = max(1.05f, d.y - dt * 0.85f)
-                if (rng.nextFloat() < dt * 36f) {
+                if (prevY > 1.08f && d.y <= 1.08f) {
+                    shakeIntensity = max(shakeIntensity, 0.55f)
+                    spawnBloodSpray(d.x, 0.45f, -d.facing, 28, severe = true)
+                    spawnFleshChunks(d.x, 0.55f, d.facing, 5)
+                    spawnBoneShards(d.x, 0.55f, -d.facing, 4)
+                    spawnShockRing(d.x, 0.25f, 0xFFB8120E)
+                    soundQueue.add(CombatSound.BodyFall)
+                    soundQueue.add(CombatSound.FleshGurgle)
+                }
+                if (goreQuality != QualityLevel.NONE && rng.nextFloat() < dt * 26f) {
+                    val gX = d.x + (rng.nextFloat() - 0.5f) * 3.2f
+                    val gY = d.y + (rng.nextFloat() - 0.5f) * 1.1f
+                    spawnParticle(
+                        x = gX,
+                        y = gY,
+                        vx = (rng.nextFloat() - 0.5f) * 3.4f,
+                        vy = 1.2f + rng.nextFloat() * 2.6f,
+                        life = 0.55f + rng.nextFloat() * 0.35f,
+                        size = 0.042f + rng.nextFloat() * 0.032f,
+                        kind = if (rng.nextFloat() < 0.35f) ParticleKind.ARTERIAL_DROP else ParticleKind.BLOOD,
+                        colorHex = activeBloodColor(bright = rng.nextBoolean()),
+                    )
+                }
+                if (rng.nextFloat() < dt * 34f) {
                     spawnParticle(
                         x = d.x + (rng.nextFloat() - 0.5f) * 4.2f,
                         y = d.y + (rng.nextFloat() - 0.5f) * 1.8f,
@@ -4456,38 +4604,38 @@ class PhysicsEngine {
                     spawnParticle(f.x, f.airY + 0.6f, (rng.nextFloat() - 0.5f) * 1.2f, -0.8f, 0.25f, 0.045f, ParticleKind.EMBER, 0xFFFFE57F)
                 }
                 if (t >= 0.36f) {
-                    d.mountStage = 2 // Enter brutal bucking struggle!
+                    d.mountStage = 2 // Enter violent bucking struggle!
                     d.mountTimer = 0f
-                    d.mountGrip = 0.62f
+                    d.mountGrip = 0.80f
                     d.mountStabProgress = 0f
-                    d.mountBuckTimer = 0.48f
-                    d.mountBuckBurst = 0.35f
+                    d.mountBuckTimer = 0.85f
+                    d.mountBuckBurst = 0.25f
                     shakeIntensity = max(shakeIntensity, 0.22f)
                     soundQueue.add(CombatSound.DragonRoar)
                     addCallout("SPAM TO HOLD ON!", bx, by + 0.9f, 0xFFFFE57FL, isCritical = true)
                 }
             }
             2 -> {
-                // Stage 2: Furious swaying, bucking & spam-to-hold-on struggle!
-                d.mountBuckBurst = max(0f, d.mountBuckBurst - dt * 1.45f)
+                // Stage 2: Furious swaying, bucking & responsive spam-to-hold-on struggle!
+                d.mountBuckBurst = max(0f, d.mountBuckBurst - dt * 1.85f)
                 d.mountBuckTimer -= dt
                 if (d.mountBuckTimer <= 0f) {
-                    d.mountBuckTimer = 0.62f + rng.nextFloat() * 0.42f
+                    d.mountBuckTimer = 0.95f + rng.nextFloat() * 0.45f
                     d.mountBuckBurst = 1.0f
                     shakeIntensity = max(shakeIntensity, 0.26f)
                     soundQueue.add(CombatSound.DragonRoar)
                     addCallout("BUCK!", d.x, d.y + 1.55f, 0xFFFF6D00L, isCritical = true)
                 }
-                d.mountSwayPhase += dt * (9.2f + d.mountBuckBurst * 8.2f)
-                d.swayOffsetX = sin(d.mountSwayPhase) * (0.28f + d.mountBuckBurst * 0.46f)
-                d.swayOffsetY = cos(d.mountSwayPhase * 1.45f) * (0.14f + d.mountBuckBurst * 0.30f)
-                d.swayTiltDeg = sin(d.mountSwayPhase * 0.92f) * (10.5f + d.mountBuckBurst * 17.5f)
+                d.mountSwayPhase += dt * (9.2f + d.mountBuckBurst * 7.8f)
+                d.swayOffsetX = sin(d.mountSwayPhase) * (0.28f + d.mountBuckBurst * 0.44f)
+                d.swayOffsetY = cos(d.mountSwayPhase * 1.45f) * (0.14f + d.mountBuckBurst * 0.28f)
+                d.swayTiltDeg = sin(d.mountSwayPhase * 0.92f) * (10.5f + d.mountBuckBurst * 16.5f)
                 d.jawOpen = 0.65f + d.mountBuckBurst * 0.35f
 
-                // Aggressive grip drain (gets fiercer during buck spikes & as blade approaches kill threshold!)
-                val drain = 0.31f + d.mountBuckBurst * 0.38f + d.mountStabProgress * 0.14f
+                // Tense grip drain (stop tapping -> flung off; brisk spamming -> conquer the wyrm!)
+                val drain = 0.14f + d.mountBuckBurst * 0.15f + d.mountStabProgress * 0.05f
                 d.mountGrip = (d.mountGrip - drain * dt).coerceAtLeast(0f)
-                d.mountStabProgress = (d.mountStabProgress + 0.045f * dt).coerceAtMost(1f)
+                d.mountStabProgress = (d.mountStabProgress + 0.030f * dt).coerceAtMost(1f)
 
                 val (bx, by) = d.backMountPos()
                 f.x = bx
@@ -4540,18 +4688,30 @@ class PhysicsEngine {
                     d.mountHitApplied = true
                     val dmg = d.maxHp * 0.50f
                     d.hp = max(0f, d.hp - dmg)
-                    d.hitFlashTimer = 0.28f
-                    d.jawOpen = 0.96f
+                    d.hitFlashTimer = 0.30f
+                    d.jawOpen = 0.98f
                     landedHits++
-                    shakeIntensity = max(shakeIntensity, 0.50f)
+                    shakeIntensity = max(shakeIntensity, 0.52f)
                     hapticPulseStrength = 1.0f
                     if (hitStopEnabled) hitStopTimer = 0.095f
                     soundQueue.add(CombatSound.SteelClashHigh)
                     soundQueue.add(CombatSound.FleshCut)
+                    soundQueue.add(CombatSound.BoneBreak)
+                    soundQueue.add(CombatSound.FleshGurgle)
                     soundQueue.add(CombatSound.DragonRoar)
                     spawnShockRing(bx, by, 0xFFFFD54F)
                     spawnSparkBurst(bx, by, 22)
-                    spawnBloodSpray(bx, by, d.facing, 18, severe = true)
+                    if (goreQuality != QualityLevel.NONE) {
+                        f.bloodCoat = 1.0f
+                        val goreMult = if (allowCheats()) cheats.mods.goreMult.coerceIn(1f, 3.5f) else 1.0f
+                        spawnBloodSpray(bx, by, d.facing, (28 * goreMult).toInt().coerceAtMost(38), severe = true)
+                        spawnFleshChunks(bx, by, -d.facing, (5 * goreMult).toInt().coerceAtMost(6))
+                        spawnBoneShards(bx, by, d.facing, (4 * goreMult).toInt().coerceAtMost(6))
+                        spawnScreenBlood(3)
+                        addFenceSplatter(bx, 1.45f)
+                        addDragonWound(-0.14f, -0.32f, -0.65f, 0.38f, WoundKind.CRUSH)
+                        d.wingTornCount = (d.wingTornCount + 1).coerceAtMost(5)
+                    }
                     addCallout(
                         if (d.hp <= 0f) "WYRM SLAIN!" else "BACKSTAB! -50%",
                         bx,
@@ -4671,6 +4831,70 @@ class PhysicsEngine {
         updateDerivedPose(f, dt)
     }
 
+    private fun checkDragonMaulHit(f: Fighter, isPlayer: Boolean) {
+        if (f.isDead || f.isFallen || f.dragonMountActive || f.spawnInvulnTimer > 0f) return
+        val cd = if (isPlayer) dragon.maulHitCooldownP else dragon.maulHitCooldownE
+        if (cd > 0f) return
+        val d = dragon
+        val clawStrikeX = d.x + d.facing * 1.95f
+        val dist = abs(f.x - clawStrikeX)
+        if (dist > 1.48f) return
+
+        if (isPlayer) d.maulHitCooldownP = 0.58f else d.maulHitCooldownE = 0.58f
+        if (isPlayer && allowCheats() && cheats.mods.godMode) return
+
+        val blocked = f.guardHold && f.stamina > 0.14f
+        val pushDir = if (f.x >= d.x) 1f else -1f
+        if (blocked) {
+            f.hp = max(0f, f.hp - 0.10f)
+            f.stamina = max(0f, f.stamina - 0.34f)
+            f.balance = max(0f, f.balance - 0.28f)
+            f.vx += pushDir * 4.8f
+            f.hitFlashTimer = 0.16f
+            spawnSparkBurst(f.handX, f.handY, 16)
+            spawnShockRing(f.handX, f.handY, 0xFFFFD54F)
+            soundQueue.add(CombatSound.SteelClashHigh)
+            soundQueue.add(CombatSound.ArmorClankHeavy)
+            addCallout("CLAW PARRY!", f.x, 1.95f, 0xFFFFD54FL, isCritical = true)
+            if (isPlayer) {
+                shakeIntensity = max(shakeIntensity, 0.24f)
+                hapticPulseStrength = max(hapticPulseStrength, 0.78f)
+            }
+        } else {
+            val dmg = 0.30f
+            f.hp = max(0f, f.hp - dmg)
+            f.hitFlashTimer = 0.24f
+            f.hitFlashZone = HitZone.TORSO
+            f.bleedRate = (f.bleedRate + 0.045f).coerceAtMost(0.20f)
+            f.woundCount++
+            f.vx += pushDir * 6.4f
+            f.balance = max(0f, f.balance - 0.54f)
+            d.jawBloodyTimer = 2.8f
+            if (goreQuality != QualityLevel.NONE) {
+                val goreMult = if (allowCheats()) cheats.mods.goreMult.coerceIn(1f, 3.5f) else 1.0f
+                recordWound(f, HitZone.TORSO, WoundKind.SLASH, -0.45f, dmg)
+                spawnBloodSpray(f.chestPos.x, f.chestPos.y, pushDir, (22 * goreMult).toInt().coerceAtMost(36), severe = true)
+                spawnFleshChunks(f.chestPos.x, f.chestPos.y, pushDir, (3 * goreMult).toInt().coerceAtMost(6))
+                spawnBoneShards(f.chestPos.x, f.chestPos.y, pushDir, 2)
+                spawnScreenBlood(if (isPlayer) 3 else 1)
+                addFenceSplatter(f.chestPos.x + pushDir * 0.4f, 1.15f)
+            }
+            soundQueue.add(CombatSound.FleshCut)
+            soundQueue.add(CombatSound.BoneBreak)
+            emitPainGroan(f, heavy = true, lethal = f.hp <= 0f)
+            addCallout("MAULED!", f.x, 2.02f, 0xFFFF2E1FL, isCritical = true)
+            if (isPlayer) {
+                shakeIntensity = max(shakeIntensity, 0.42f)
+                hapticPulseStrength = 1.0f
+            }
+            if (f.hp <= 0f) {
+                triggerKnockdown(f, pushDir * 4.5f, isLethal = true)
+            } else if (f.balance <= 0.14f) {
+                triggerKnockdown(f, pushDir * 3.8f, isLethal = false)
+            }
+        }
+    }
+
     private fun checkDragonFireHit(
         f: Fighter,
         isPlayer: Boolean,
@@ -4683,17 +4907,20 @@ class PhysicsEngine {
         val cd = if (isPlayer) dragon.fireDamageCooldownP else dragon.fireDamageCooldownE
         if (cd > 0f) return
         val dToCone = pointToSegmentDist(f.x, 1.05f, hx, hy, ex, ey)
-        val inGroundSplash = ey < 0.70f && abs(f.x - ex) < 1.15f
-        if (dToCone > 1.15f && !inGroundSplash) return
+        val inGroundSplash = ey < 0.70f && abs(f.x - ex) < 1.25f
+        if (dToCone > 1.22f && !inGroundSplash) return
         if (isPlayer && allowCheats() && cheats.mods.godMode) return
 
         val blocked = f.guardHold
-        val dmg = if (blocked) 0.11f else 0.28f
+        val dmg = if (blocked) 0.12f else 0.32f
         f.hp = max(0f, f.hp - dmg)
-        f.hitFlashTimer = 0.18f
+        f.hitFlashTimer = 0.20f
+        if (!blocked) {
+            f.bleedRate = (f.bleedRate + 0.015f).coerceAtMost(0.20f)
+        }
         val pushDir = if (f.x >= hx) 1f else -1f
-        f.vx += pushDir * (if (blocked) 2.2f else 4.0f)
-        f.balance = max(0f, f.balance - if (blocked) 0.12f else 0.34f)
+        f.vx += pushDir * (if (blocked) 2.5f else 4.6f)
+        f.balance = max(0f, f.balance - if (blocked) 0.16f else 0.42f)
         if (isPlayer) dragon.fireDamageCooldownP = 0.22f else dragon.fireDamageCooldownE = 0.22f
         emitPainGroan(f, heavy = !blocked, lethal = f.hp <= 0f)
         addCallout(
@@ -4705,9 +4932,9 @@ class PhysicsEngine {
         )
         if (isPlayer) hapticPulseStrength = max(hapticPulseStrength, if (blocked) 0.65f else 1.0f)
         if (f.hp <= 0f) {
-            triggerKnockdown(f, pushDir * 3.6f, isLethal = true)
-        } else if (!blocked && f.balance <= 0.08f) {
-            triggerKnockdown(f, pushDir * 2.8f, isLethal = false)
+            triggerKnockdown(f, pushDir * 3.8f, isLethal = true)
+        } else if (!blocked && f.balance <= 0.12f) {
+            triggerKnockdown(f, pushDir * 3.0f, isLethal = false)
         }
     }
 
@@ -4752,6 +4979,54 @@ class PhysicsEngine {
             kind = ParticleKind.EMBER,
             colorHex = 0xFFFFD54F,
         )
+
+        // Visceral dragon gore on every slash/thrust/crush against the wyrm!
+        if (goreQuality != QualityLevel.NONE) {
+            val hitDir = if (impactX >= f.x) 1f else -1f
+            val goreMult = if (allowCheats()) cheats.mods.goreMult.coerceIn(1f, 3.5f) else 1.0f
+            f.bloodCoat = (f.bloodCoat + 0.32f).coerceAtMost(1.0f)
+            val sprayCount = ((if (crit) 22 else 15) * goreMult).toInt().coerceAtMost(36)
+            spawnBloodSpray(impactX, impactY, hitDir, sprayCount, severe = true)
+            spawnFleshChunks(impactX, impactY, hitDir, ((if (crit) 4 else 2) * goreMult).toInt().coerceAtMost(6))
+            if (crit || f.weapon.bluntDamage >= 0.28f || (goreMult > 1.4f && allowCheats())) {
+                spawnBoneShards(impactX, impactY, hitDir, ((if (crit) 3 else 2) * goreMult).toInt().coerceAtMost(5))
+                soundQueue.add(CombatSound.BoneBreak)
+            }
+            if (crit) {
+                soundQueue.add(CombatSound.FleshGurgle)
+            }
+            if (!isDemoMode && (crit || dmg > 0.14f || d.hp <= 0f || goreMult > 1.5f)) {
+                spawnScreenBlood(if (crit) 2 else 1)
+            }
+            addFenceSplatter(impactX, impactY.coerceAtMost(1.65f))
+
+            val woundKind = when {
+                f.gripMode == GripMode.HALF_SWORD -> WoundKind.STAB
+                f.weapon.bluntDamage > f.weapon.cutDamage -> WoundKind.CRUSH
+                else -> WoundKind.SLASH
+            }
+            if (hitHead) {
+                addDragonWound(
+                    ux = 1.02f + (rng.nextFloat() - 0.5f) * 0.42f,
+                    uy = -0.34f + (rng.nextFloat() - 0.5f) * 0.22f,
+                    angle = (rng.nextFloat() - 0.5f) * 1.4f,
+                    length = 0.22f + rng.nextFloat() * 0.14f,
+                    kind = woundKind,
+                )
+            } else {
+                addDragonWound(
+                    ux = (rng.nextFloat() - 0.48f) * 0.95f,
+                    uy = (rng.nextFloat() - 0.50f) * 0.46f,
+                    angle = (rng.nextFloat() - 0.5f) * 1.6f,
+                    length = 0.24f + rng.nextFloat() * 0.16f,
+                    kind = woundKind,
+                )
+            }
+            if (rng.nextFloat() < 0.38f) {
+                d.wingTornCount = (d.wingTornCount + 1).coerceAtMost(5)
+            }
+        }
+
         addCallout(
             if (crit) "CRIT! -${(dmg * 100).toInt()}" else "-${(dmg * 100).toInt()}",
             impactX,
@@ -4760,9 +5035,9 @@ class PhysicsEngine {
             isCritical = crit,
         )
         if (isPlayer) {
-            shakeIntensity = max(shakeIntensity, if (crit) 0.16f else 0.09f)
-            hapticPulseStrength = max(hapticPulseStrength, if (crit) 0.78f else 0.45f)
-            if (hitStopEnabled) hitStopTimer = if (crit) 0.042f else 0.022f
+            shakeIntensity = max(shakeIntensity, if (crit) 0.18f else 0.11f)
+            hapticPulseStrength = max(hapticPulseStrength, if (crit) 0.78f else 0.48f)
+            if (hitStopEnabled) hitStopTimer = if (crit) 0.044f else 0.024f
         }
 
         if (d.hp <= 0f) {
@@ -4772,11 +5047,17 @@ class PhysicsEngine {
             d.pendingBonusGold = 500
             statusBanner = "MYTHIC WYRM SLAIN! +500G"
             statusBannerTimer = 3.0f
-            shakeIntensity = max(shakeIntensity, 0.40f)
+            shakeIntensity = max(shakeIntensity, 0.44f)
             soundQueue.add(CombatSound.DragonRoar)
+            soundQueue.add(CombatSound.FleshGurgle)
             soundQueue.add(CombatSound.CrowdCheer)
             soundQueue.add(CombatSound.CoinPurse)
             spawnShockRing(d.x, d.y, 0xFFFFD54F)
+            if (goreQuality != QualityLevel.NONE) {
+                spawnBloodSpray(d.x, d.y, -d.facing, 28, severe = true)
+                spawnFleshChunks(d.x, d.y, d.facing, 5)
+                spawnBoneShards(d.x, d.y, -d.facing, 4)
+            }
             // Reward both teammates with a fresh breath of vitality before resuming the duel
             if (!player.isDead) {
                 player.hp = min(1f, player.hp + 0.25f)
@@ -4789,6 +5070,13 @@ class PhysicsEngine {
                 enemy.balance = 1f
             }
         }
+    }
+
+    private fun addDragonWound(ux: Float, uy: Float, angle: Float, length: Float, kind: WoundKind) {
+        if (dragon.wounds.size >= 24) {
+            dragon.wounds.removeAt(0)
+        }
+        dragon.wounds.add(DragonWound(ux = ux, uy = uy, angle = angle, length = length, kind = kind))
     }
 
     private fun pointToSegmentDist(px: Float, py: Float, ax: Float, ay: Float, bx: Float, by: Float): Float {

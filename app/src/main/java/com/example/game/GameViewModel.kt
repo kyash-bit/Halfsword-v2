@@ -320,7 +320,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
     fun onRemoteLiveStateDirect(doc: DuelLiveStateDoc) {
         val existing = pendingRemoteLiveState.get()
-        if (existing == null || doc.seq >= existing.seq || doc.outcome != "NONE") {
+        val isNewer = existing == null ||
+            doc.roundNumber > existing.roundNumber ||
+            (doc.roundNumber == existing.roundNumber && doc.seq >= existing.seq) ||
+            doc.outcome != "NONE"
+        if (isNewer) {
             pendingRemoteLiveState.set(doc)
         }
     }

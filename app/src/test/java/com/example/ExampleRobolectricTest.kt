@@ -351,4 +351,161 @@ class ExampleRobolectricTest {
     assertTrue("Expected dragon slain bonus flag", engine.dragon.slainDuringBout)
     assertEquals("Expected +500 bonus gold award after slaying mythic dragon", 500, engine.drainDragonBonusGold())
   }
+
+  @Test
+  fun `attacking dragon produces gore wounds blood coat and swoop maul damages knights`() {
+    val engine = com.example.game.PhysicsEngine()
+    engine.startBout(
+      playerTier = com.example.game.ArmorTier.KNIGHT,
+      playerWeapon = com.example.game.WeaponType.LONGSWORD,
+      enemyTier = com.example.game.ArmorTier.SOLDIER,
+      enemyWeapon = com.example.game.WeaponType.HALBERD,
+    )
+    assertTrue(engine.triggerDragonEventNow())
+    engine.dragon.y = 2.05f
+    engine.dragon.phase = com.example.game.DragonPhase.RECOVERING
+    engine.dragon.playerHitCooldown = 0f
+    engine.player.x = -0.35f
+    val strikeDragon = com.example.game.FighterControlInput(
+      moveX = 0f,
+      handTargetX = 0.34f,
+      handTargetY = 1.92f,
+      bladeLocalAngle = 1.32f,
+      isDraggingBlade = true,
+      thrustBoost = 0.85f,
+    )
+    var sawBloodParticles = false
+    repeat(120) {
+      engine.stepFrame(1f / 60f, strikeDragon)
+      if (engine.particles.any {
+          it.kind == com.example.game.ParticleKind.BLOOD ||
+            it.kind == com.example.game.ParticleKind.ARTERIAL_DROP ||
+            it.kind == com.example.game.ParticleKind.FLESH_CHUNK
+        }
+      ) {
+        sawBloodParticles = true
+      }
+    }
+    assertTrue("Expected persistent dragon wounds when striking dragon", engine.dragon.wounds.isNotEmpty())
+    assertTrue("Expected player weapon/armor bloodCoat after striking dragon", engine.player.bloodCoat > 0f)
+    assertTrue("Expected blood or flesh gore particles when attacking dragon", sawBloodParticles)
+
+    // Verify violent SWOOP_MAUL damages an unguarded knight
+    val hpBeforeMaul = engine.player.hp
+    engine.dragon.phase = com.example.game.DragonPhase.SWOOP_MAUL
+    engine.dragon.phaseTimer = 0.42f
+    engine.dragon.targetIsPlayer = true
+    engine.dragon.maulHitCooldownP = 0f
+    engine.dragon.x = engine.player.x - 0.85f
+    engine.dragon.y = 1.42f
+    engine.dragon.facing = 1f
+    repeat(20) {
+      engine.stepFrame(1f / 60f, com.example.game.FighterControlInput())
+    }
+    assertTrue("Expected SWOOP_MAUL to damage knight", engine.player.hp < hpBeforeMaul)
+  }
+
+  @Test
+  fun `dragon mount hold-on completes plunge with brisk taps and flings on zero taps`() {
+    val engine = com.example.game.PhysicsEngine()
+    engine.startBout(
+      playerTier = com.example.game.ArmorTier.KNIGHT,
+      playerWeapon = com.example.game.WeaponType.LONGSWORD,
+      enemyTier = com.example.game.ArmorTier.SOLDIER,
+      enemyWeapon = com.example.game.WeaponType.HALBERD,
+    )
+    engine.triggerDragonEventNow()
+    engine.dragon.phase = com.example.game.DragonPhase.RECOVERING
+    engine.dragon.targetIsPlayer = false
+    engine.dragon.facing = 1f
+    engine.dragon.x = 0.8f
+    engine.dragon.y = 2.0f
+    engine.player.x = -0.6f
+    assertTrue("Expected player can mount when dragon turned away", engine.triggerDragonMount(forPlayer = true))
+    repeat(30) {
+      engine.stepFrame(1f / 60f, com.example.game.FighterControlInput())
+    }
+    assertEquals("Expected dragon mount to enter Stage 2 hold-on struggle", 2, engine.dragon.mountStage)
+    val startHp = engine.dragon.hp
+
+    // Briskly tap 8 times over ~1 second -> should reach Stage 3 plunge and chunk 50% HP
+    repeat(8) {
+      engine.onDragonMountHoldTap()
+      repeat(8) {
+        engine.stepFrame(1f / 60f, com.example.game.FighterControlInput())
+      }
+    }
+    repeat(50) {
+      engine.stepFrame(1f / 60f, com.example.game.FighterControlInput())
+    }
+    assertTrue("Expected brisk tapping to deal ~50% dragon HP plunge", engine.dragon.hp <= startHp - engine.dragon.maxHp * 0.45f)
+
+    // Now test 0 taps -> grip drains and dragon flings player off (Stage 5 -> unmounted)
+    engine.dragon.phase = com.example.game.DragonPhase.RECOVERING
+    engine.dragon.targetIsPlayer = false
+    engine.dragon.facing = 1f
+    engine.dragon.x = 0.8f
+    engine.dragon.y = 2.0f
+    engine.player.x = -0.6f
+    engine.player.isFallen = false
+    engine.player.spawnInvulnTimer = 0f
+    engine.dragon.mountCooldown = 0f
+    assertTrue(engine.triggerDragonMount(forPlayer = true))
+    repeat(30) { engine.stepFrame(1f / 60f, com.example.game.FighterControlInput()) }
+    var sawFlingStage = false
+    repeat(320) {
+      engine.stepFrame(1f / 60f, com.example.game.FighterControlInput())
+      if (engine.dragon.mountStage == 5) sawFlingStage = true
+    }
+    assertTrue("Expected 0 taps to drain grip and fling player off", sawFlingStage)
+  }
+
+  @Test
+  fun `lan udp requires bidirectional confirmation before disabling tcp fallback`() {
+    val now = 10_000L
+    // One-way UDP (local rx fresh, peer confirmation 0) must keep TCP fallback active
+    assertTrue(
+      "One-way UDP must NOT disable TCP fallback",
+      !LanMultiplayerManager.shouldUseUdpOnly(
+        lastUdpRxMs = 9_500L,
+        peerUdpConfirmedRxMs = 0L,
+        hasUdpSocketAndAddr = true,
+        forceTcpToo = false,
+        nowMs = now,
+      ),
+    )
+    // Stale peer confirmation must also fall back to TCP
+    assertTrue(
+      "Expired peer UDP confirmation must fall back to TCP",
+      !LanMultiplayerManager.shouldUseUdpOnly(
+        lastUdpRxMs = 9_800L,
+        peerUdpConfirmedRxMs = 6_000L,
+        hasUdpSocketAndAddr = true,
+        forceTcpToo = false,
+        nowMs = now,
+      ),
+    )
+    // Both fresh + forceTcpToo = false -> UDP-only allowed
+    assertTrue(
+      "Fresh bidirectional UDP should allow UDP-only mode",
+      LanMultiplayerManager.shouldUseUdpOnly(
+        lastUdpRxMs = 9_800L,
+        peerUdpConfirmedRxMs = 9_700L,
+        hasUdpSocketAndAddr = true,
+        forceTcpToo = false,
+        nowMs = now,
+      ),
+    )
+    // Keyframe override forceTcpToo = true -> always also send TCP
+    assertTrue(
+      "Keyframe forceTcpToo must force TCP alongside UDP",
+      !LanMultiplayerManager.shouldUseUdpOnly(
+        lastUdpRxMs = 9_800L,
+        peerUdpConfirmedRxMs = 9_700L,
+        hasUdpSocketAndAddr = true,
+        forceTcpToo = true,
+        nowMs = now,
+      ),
+    )
+  }
 }

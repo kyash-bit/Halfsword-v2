@@ -515,10 +515,13 @@ private fun DragonBossBar(
     turnedAway: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
-    val danger = phase == DragonPhase.WINDUP_FIRE || phase == DragonPhase.BREATHING_FIRE
+    val danger = phase == DragonPhase.WINDUP_FIRE ||
+        phase == DragonPhase.BREATHING_FIRE ||
+        phase == DragonPhase.SWOOP_MAUL
     val label = when {
         phase == DragonPhase.DYING -> "MYTHIC CRIMSON WYRM — FALLING!"
         turnedAway -> "BACK EXPOSED — LEAP ON WYRM! (-50%)"
+        phase == DragonPhase.SWOOP_MAUL -> "MYTHIC WYRM — CLAW & JAW MAUL!"
         phase == DragonPhase.WINDUP_FIRE -> "MYTHIC WYRM — CATACLYSM INCOMING!"
         phase == DragonPhase.BREATHING_FIRE -> "MYTHIC WYRM — BRACE OR FLEE!"
         else -> "MYTHIC CRIMSON WYRM • TRUCE: TEAM UP!"
@@ -770,35 +773,53 @@ private fun DragonActionOverlays(
                         )
                     }
 
-                    // Giant rapid-tap button
-                    Button(
-                        onClick = { viewModel.onDragonMountHoldTap() },
+                    // Giant rapid-tap button (registers immediately on finger-down so fast spam never drops)
+                    var holdPressed by remember { mutableStateOf(false) }
+                    Surface(
                         shape = RoundedCornerShape(12.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = if (grip < 0.30f) ArterialCrimson else Color(0xFF8B1E0D),
-                            contentColor = Color(0xFFFFF3C4),
-                        ),
+                        color = when {
+                            holdPressed -> ForgedGold.copy(alpha = 0.92f)
+                            grip < 0.30f -> ArterialCrimson
+                            else -> Color(0xFF8B1E0D)
+                        },
                         border = BorderStroke(2.dp, ForgedGold.copy(alpha = dangerPulse)),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(60.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .pointerInput(Unit) {
+                                detectTapGestures(
+                                    onPress = {
+                                        holdPressed = true
+                                        viewModel.onDragonMountHoldTap()
+                                        tryAwaitRelease()
+                                        holdPressed = false
+                                    },
+                                )
+                            }
                             .testTag("dragon_hold_on_button"),
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Bolt,
-                            contentDescription = "Spam to hold on",
-                            tint = ForgedGold,
-                            modifier = Modifier.size(24.dp),
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "SPAM! HOLD ON!",
-                            style = MaterialTheme.typography.titleMedium.copy(
-                                fontWeight = FontWeight.Black,
-                                letterSpacing = 1.8.sp,
-                            ),
-                            color = Color(0xFFFFF3C4),
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxSize(),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Bolt,
+                                contentDescription = "Spam to hold on",
+                                tint = if (holdPressed) IronObsidian else ForgedGold,
+                                modifier = Modifier.size(24.dp),
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "SPAM! HOLD ON!",
+                                style = MaterialTheme.typography.titleMedium.copy(
+                                    fontWeight = FontWeight.Black,
+                                    letterSpacing = 1.8.sp,
+                                ),
+                                color = if (holdPressed) IronObsidian else Color(0xFFFFF3C4),
+                            )
+                        }
                     }
                 }
             }

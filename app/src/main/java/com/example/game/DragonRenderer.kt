@@ -54,8 +54,9 @@ object DragonRenderer {
         val skyAlpha = when (dragon.phase) {
             DragonPhase.DESCENDING -> ((8.4f - dragon.y) / 5.7f).coerceIn(0f, 1f) * 0.32f
             DragonPhase.WINDUP_FIRE -> 0.38f
-            DragonPhase.BREATHING_FIRE -> 0.42f
-            DragonPhase.DYING -> 0.28f * deathFade
+            DragonPhase.BREATHING_FIRE -> 0.44f
+            DragonPhase.SWOOP_MAUL -> 0.46f
+            DragonPhase.DYING -> 0.30f * deathFade
             else -> 0.28f
         }
         drawRect(
@@ -77,6 +78,25 @@ object DragonRenderer {
             topLeft = Offset(sx - wingSpread, floorTopY - 0.18f * ppu),
             size = Size(wingSpread * 2f, 0.42f * ppu),
         )
+
+        // Violent crimson claw-slash danger arc when lunging in SWOOP_MAUL
+        if (dragon.phase == DragonPhase.SWOOP_MAUL) {
+            val strikeX = wx(dragon.x + dragon.facing * 2.15f)
+            val strikeR = 1.65f * ppu
+            drawOval(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        Color(0xFFE01E14).copy(alpha = 0.48f),
+                        Color(0xFF7A0908).copy(alpha = 0.20f),
+                        Color.Transparent,
+                    ),
+                    center = Offset(strikeX, floorTopY + 0.02f * ppu),
+                    radius = strikeR,
+                ),
+                topLeft = Offset(strikeX - strikeR, floorTopY - strikeR * 0.26f),
+                size = Size(strikeR * 2f, strikeR * 0.52f),
+            )
+        }
 
         // Blazing bounce light on the mud when winding up or breathing fire
         if (dragon.phase == DragonPhase.BREATHING_FIRE || dragon.phase == DragonPhase.WINDUP_FIRE) {
@@ -129,8 +149,11 @@ object DragonRenderer {
         val chargeGlow = when (dragon.phase) {
             DragonPhase.WINDUP_FIRE -> (0.5f + 0.5f * sin(frameTimeSec * 28f)).coerceIn(0f, 1f)
             DragonPhase.BREATHING_FIRE -> 1f
+            DragonPhase.SWOOP_MAUL -> (0.35f + 0.25f * sin(frameTimeSec * 36f)).coerceIn(0f, 1f)
             else -> 0f
         }
+        val bloodyFury = (dragon.jawBloodyTimer > 0f || dragon.phase == DragonPhase.SWOOP_MAUL || dragon.hpFraction < 0.72f)
+        val clawSwipeActive = dragon.phase == DragonPhase.SWOOP_MAUL && dragon.phaseTimer >= 0.34f
 
         withTransform({
             translate(left = cx, top = cy)
@@ -150,6 +173,7 @@ object DragonRenderer {
                 isBack = true,
                 alpha = alpha,
                 hitFlash = hitFlash,
+                tearCount = (dragon.wingTornCount / 2).coerceIn(0, 3),
             )
 
             // 2. Sinuous Spiked Tail (curving gracefully behind the dragon)
@@ -164,21 +188,44 @@ object DragonRenderer {
                 isFront = false,
                 alpha = alpha,
                 hitFlash = hitFlash,
+                bloodyClaws = bloodyFury,
             )
 
             // 4. Muscular Crimson Torso + Bronze Ribbed Belly Plates
             drawDragonTorso(u = u, alpha = alpha, hitFlash = hitFlash, chargeGlow = chargeGlow)
 
-            // 5. Foreleg with Extended Razor Claws
+            // 5. Foreleg with Extended Razor Claws (slashes forward violently in SWOOP_MAUL)
+            val clawSwing = if (dragon.phase == DragonPhase.SWOOP_MAUL) {
+                sin((dragon.phaseTimer * 9f).coerceAtMost(PI.toFloat())) * 0.42f
+            } else 0f
             drawDragonLeg(
                 u = u,
                 hip = Offset(0.36f * u, 0.14f * u),
-                knee = Offset(0.56f * u, 0.48f * u),
-                foot = Offset(0.76f * u, 0.66f * u),
+                knee = Offset((0.56f + clawSwing * 0.65f) * u, (0.48f - clawSwing * 0.25f) * u),
+                foot = Offset((0.76f + clawSwing * 1.15f) * u, (0.66f - clawSwing * 0.20f) * u),
                 isFront = true,
                 alpha = alpha,
                 hitFlash = hitFlash,
+                bloodyClaws = bloodyFury || clawSwipeActive,
             )
+
+            if (clawSwipeActive) {
+                val swipeAlpha = (1f - ((dragon.phaseTimer - 0.34f) / 0.55f)).coerceIn(0f, 1f) * alpha
+                if (swipeAlpha > 0.04f) {
+                    for (s in -1..1) {
+                        val yOff = s * 0.14f * u
+                        drawArc(
+                            color = Color(0xFFFF3A24).copy(alpha = 0.80f * swipeAlpha),
+                            startAngle = -55f,
+                            sweepAngle = 115f,
+                            useCenter = false,
+                            topLeft = Offset(0.55f * u, -0.05f * u + yOff),
+                            size = Size(1.10f * u, 0.92f * u),
+                            style = Stroke(width = 0.052f * u, cap = StrokeCap.Round),
+                        )
+                    }
+                }
+            }
 
             // 6. S-Curved Scaled Neck + Dorsal Ivory Spines + Glowing Fire Throat
             drawDragonNeck(u = u, bob = bob, chargeGlow = chargeGlow, alpha = alpha, hitFlash = hitFlash)
@@ -190,6 +237,15 @@ object DragonRenderer {
                 chargeGlow = chargeGlow,
                 alpha = alpha,
                 hitFlash = hitFlash,
+                bloodyJaws = bloodyFury,
+            )
+
+            // 7b. Visible Dragon Gore: open slashes, torn ribs, oozing blood & scale fissures
+            drawDragonGore(
+                u = u,
+                dragon = dragon,
+                alpha = alpha,
+                frameTimeSec = frameTimeSec,
             )
 
             // 8. Foreground Wing (bold crimson silhouette sweeping above the arena)
@@ -201,6 +257,7 @@ object DragonRenderer {
                 isBack = false,
                 alpha = alpha,
                 hitFlash = hitFlash,
+                tearCount = dragon.wingTornCount.coerceIn(0, 5),
             )
 
             // 9. Pulsing weak-spot mount sigil on upper back when dragon turns away
@@ -390,6 +447,7 @@ object DragonRenderer {
         isBack: Boolean,
         alpha: Float,
         hitFlash: Float,
+        tearCount: Int = 0,
     ) {
         val sx = scaleX
         val shoulder = origin
@@ -425,6 +483,26 @@ object DragonRenderer {
             ),
         )
         drawPath(path = wingPath, color = ink.copy(alpha = alpha), style = Stroke(width = 0.036f * u, join = StrokeJoin.Round))
+
+        // Jagged crimson wing tears / perforated membrane gashes when wounded
+        if (tearCount > 0) {
+            for (tIdx in 0 until tearCount) {
+                val frac = 0.24f + tIdx * 0.15f
+                val gx = elbow.x + (wrist.x - elbow.x) * frac + (tIdx % 2 - 0.5f) * 0.12f * u * sx
+                val gy = elbow.y + (wrist.y - elbow.y) * frac + (0.28f + (tIdx % 3) * 0.11f) * u
+                val r = (0.09f + (tIdx % 2) * 0.04f) * u
+                val tear = Path().apply {
+                    moveTo(gx - r, gy - r * 0.35f)
+                    lineTo(gx + r * 0.2f, gy - r * 0.85f)
+                    lineTo(gx + r * 0.95f, gy + r * 0.15f)
+                    lineTo(gx + r * 0.1f, gy + r * 0.85f)
+                    lineTo(gx - r * 0.65f, gy + r * 0.35f)
+                    close()
+                }
+                drawPath(tear, Color(0xFF1E0303).copy(alpha = 0.90f * alpha))
+                drawPath(tear, Color(0xFFB51510).copy(alpha = 0.92f * alpha), style = Stroke(width = 0.024f * u, join = StrokeJoin.Round))
+            }
+        }
 
         // Wing membrane finger spars
         val sparColor = blendFlash(if (isBack) Color(0xFF3A0909) else scaleDark, hitFlash).copy(alpha = alpha)
@@ -590,6 +668,7 @@ object DragonRenderer {
         isFront: Boolean,
         alpha: Float,
         hitFlash: Float,
+        bloodyClaws: Boolean = false,
     ) {
         val cDark = blendFlash(scaleDark, hitFlash).copy(alpha = alpha)
         val cMid = blendFlash(if (isFront) scaleBright else scaleMid, hitFlash).copy(alpha = alpha)
@@ -602,17 +681,27 @@ object DragonRenderer {
         drawLine(ink.copy(alpha = alpha), knee, foot, strokeWidth = thick * 0.78f + 0.04f * u, cap = StrokeCap.Round)
         drawLine(cDark, knee, foot, strokeWidth = thick * 0.76f, cap = StrokeCap.Round)
 
-        // Three curved ivory talons
+        // Three curved ivory talons (stained dark crimson after mauling/bleeding)
         for (i in -1..1) {
             val ox = foot.x + (0.06f + i * 0.07f) * u
             val oy = foot.y + 0.02f * u
+            val tipY = oy + (0.17f + if (i == 0) 0.05f else 0f) * u
             val talon = Path().apply {
                 moveTo(ox - 0.03f * u, oy)
-                lineTo(ox + 0.10f * u, oy + (0.17f + if (i == 0) 0.05f else 0f) * u)
+                lineTo(ox + 0.10f * u, tipY)
                 lineTo(ox + 0.02f * u, oy + 0.04f * u)
                 close()
             }
             drawPath(talon, hornIvory.copy(alpha = alpha))
+            if (bloodyClaws) {
+                drawLine(
+                    color = Color(0xFFAA120D).copy(alpha = 0.92f * alpha),
+                    start = Offset(ox + 0.04f * u, oy + 0.06f * u),
+                    end = Offset(ox + 0.10f * u, tipY),
+                    strokeWidth = 0.028f * u,
+                    cap = StrokeCap.Round,
+                )
+            }
             drawPath(talon, ink.copy(alpha = alpha), style = Stroke(width = 0.018f * u))
         }
     }
@@ -681,6 +770,7 @@ object DragonRenderer {
         chargeGlow: Float,
         alpha: Float,
         hitFlash: Float,
+        bloodyJaws: Boolean = false,
     ) {
         val hx = 1.06f * u
         val hy = -0.36f * u
@@ -738,9 +828,12 @@ object DragonRenderer {
         drawPath(lowerJaw, blendFlash(scaleDark, hitFlash).copy(alpha = alpha))
         drawPath(lowerJaw, ink.copy(alpha = alpha), style = Stroke(width = 0.03f * u))
 
-        // Lower fangs
+        // Lower fangs (blood-stained if jaw is bloody)
         val lf1 = jPt(0.46f * u, 0.02f * u)
         drawLine(hornIvory.copy(alpha = alpha), lf1, Offset(lf1.x + 0.02f * u, lf1.y - 0.09f * u), strokeWidth = 0.035f * u, cap = StrokeCap.Round)
+        if (bloodyJaws) {
+            drawLine(Color(0xFF9C100C).copy(alpha = 0.92f * alpha), Offset(lf1.x + 0.01f * u, lf1.y - 0.04f * u), Offset(lf1.x + 0.02f * u, lf1.y - 0.09f * u), strokeWidth = 0.026f * u, cap = StrokeCap.Round)
+        }
 
         // Upper armored skull & snout
         val skull = Path().apply {
@@ -765,17 +858,39 @@ object DragonRenderer {
         )
         drawPath(skull, ink.copy(alpha = alpha), style = Stroke(width = 0.036f * u, join = StrokeJoin.Round))
 
-        // Upper sharp fangs
+        // Upper sharp fangs (crimson blood tips when bloodyJaws)
         for (i in 0..2) {
             val fx = hx + (0.28f + i * 0.13f) * u
             val fy = hy + 0.07f * u
+            val tipY = fy + (if (i == 2) 0.11f else 0.075f) * u
             drawLine(
                 hornIvory.copy(alpha = alpha),
                 Offset(fx, fy),
-                Offset(fx + 0.02f * u, fy + (if (i == 2) 0.11f else 0.075f) * u),
+                Offset(fx + 0.02f * u, tipY),
                 strokeWidth = 0.032f * u,
                 cap = StrokeCap.Round,
             )
+            if (bloodyJaws) {
+                drawLine(
+                    Color(0xFFA8100C).copy(alpha = 0.90f * alpha),
+                    Offset(fx + 0.01f * u, fy + (tipY - fy) * 0.45f),
+                    Offset(fx + 0.02f * u, tipY),
+                    strokeWidth = 0.024f * u,
+                    cap = StrokeCap.Round,
+                )
+            }
+        }
+        if (bloodyJaws) {
+            // Dripping crimson saliva/blood from snout tip
+            val jawDrop = jPt(0.49f * u, 0.14f * u)
+            drawLine(
+                Color(0xFF9C0F0B).copy(alpha = 0.85f * alpha),
+                jawDrop,
+                Offset(jawDrop.x - 0.01f * u, jawDrop.y + 0.11f * u),
+                strokeWidth = 0.020f * u,
+                cap = StrokeCap.Round,
+            )
+            drawCircle(Color(0xFF9C0F0B).copy(alpha = 0.90f * alpha), 0.020f * u, Offset(jawDrop.x - 0.01f * u, jawDrop.y + 0.115f * u))
         }
 
         // Blazing amber eye with vertical slit pupil
@@ -800,6 +915,102 @@ object DragonRenderer {
             radius = 0.026f * u,
             center = nostril,
         )
+    }
+
+    private fun DrawScope.drawDragonGore(
+        u: Float,
+        dragon: DragonState,
+        alpha: Float,
+        frameTimeSec: Float,
+    ) {
+        val hpFrac = dragon.hpFraction
+        val darkBlood = Color(0xFF3E0505).copy(alpha = 0.92f * alpha)
+        val brightBlood = Color(0xFFB8120E).copy(alpha = 0.94f * alpha)
+        val crimsonRim = Color(0xFFE02818).copy(alpha = 0.78f * alpha)
+        val boneChip = Color(0xFFE8DCC2).copy(alpha = 0.88f * alpha)
+
+        // Progressive oozing chest/belly gore stains as dragon sustains heavy damage
+        val damageLevel = (1f - hpFrac).coerceIn(0f, 1f)
+        if (damageLevel > 0.12f) {
+            val stainAlpha = (damageLevel * 0.75f).coerceIn(0f, 0.72f) * alpha
+            drawOval(
+                color = Color(0xFF4B0706).copy(alpha = stainAlpha),
+                topLeft = Offset(-0.34f * u, -0.06f * u),
+                size = Size(0.76f * u, 0.42f * u),
+            )
+            // Dripping arterial rivulets down underbelly
+            val dripCount = (damageLevel * 5f).toInt().coerceIn(1, 5)
+            for (dIdx in 0 until dripCount) {
+                val dx = (-0.28f + dIdx * 0.19f) * u
+                val baseY = (0.30f + (dIdx % 2) * 0.06f) * u
+                val len = (0.12f + 0.05f * sin(frameTimeSec * 4.5f + dIdx * 1.3f) + damageLevel * 0.14f) * u
+                drawLine(
+                    color = brightBlood,
+                    start = Offset(dx, baseY),
+                    end = Offset(dx, baseY + len),
+                    strokeWidth = 0.022f * u,
+                    cap = StrokeCap.Round,
+                )
+                drawCircle(brightBlood, 0.020f * u, Offset(dx, baseY + len))
+            }
+        }
+
+        // Individual persistent slashes, stab craters, and exposed cracked ribs/scales
+        for (idx in dragon.wounds.indices) {
+            val w = dragon.wounds[idx]
+            val wx = w.ux * u
+            val wy = w.uy * u
+            val halfL = (w.length * 0.5f) * u
+            val dx = cos(w.angle) * halfL
+            val dy = sin(w.angle) * halfL
+            val nx = -sin(w.angle) * u
+            val ny = cos(w.angle) * u
+
+            if (w.kind == WoundKind.STAB) {
+                // Deep puncture crater + starburst blood stain
+                drawCircle(darkBlood, radius = halfL * 0.78f, center = Offset(wx, wy))
+                drawCircle(crimsonRim, radius = halfL * 0.92f, center = Offset(wx, wy), style = Stroke(width = 0.022f * u))
+                drawCircle(Color(0xFF1A0202).copy(alpha = 0.95f * alpha), radius = halfL * 0.36f, center = Offset(wx, wy))
+            } else {
+                // Gaping ragged slash / crushed rib tear
+                val gash = Path().apply {
+                    moveTo(wx - dx, wy - dy)
+                    quadraticTo(wx + nx * 0.055f, wy + ny * 0.055f, wx + dx, wy + dy)
+                    quadraticTo(wx - nx * 0.055f, wy - ny * 0.055f, wx - dx, wy - dy)
+                    close()
+                }
+                drawPath(gash, darkBlood)
+                drawPath(gash, crimsonRim, style = Stroke(width = 0.022f * u, join = StrokeJoin.Round))
+                drawLine(
+                    color = Color(0xFF1B0202).copy(alpha = 0.95f * alpha),
+                    start = Offset(wx - dx * 0.85f, wy - dy * 0.85f),
+                    end = Offset(wx + dx * 0.85f, wy + dy * 0.85f),
+                    strokeWidth = (if (w.kind == WoundKind.CRUSH) 0.042f else 0.026f) * u,
+                    cap = StrokeCap.Round,
+                )
+                // Exposed bone/scale sliver inside large slashes
+                if (w.length >= 0.24f) {
+                    drawLine(
+                        color = boneChip,
+                        start = Offset(wx - dx * 0.28f + nx * 0.014f, wy - dy * 0.28f + ny * 0.014f),
+                        end = Offset(wx + dx * 0.18f - nx * 0.012f, wy + dy * 0.18f - ny * 0.012f),
+                        strokeWidth = 0.016f * u,
+                        cap = StrokeCap.Round,
+                    )
+                }
+            }
+
+            // Hanging blood drop streaming beneath the wound
+            val dripLen = (0.09f + (idx % 3) * 0.045f + 0.03f * sin(frameTimeSec * 5f + idx)) * u
+            drawLine(
+                color = brightBlood,
+                start = Offset(wx, wy + 0.02f * u),
+                end = Offset(wx, wy + dripLen),
+                strokeWidth = 0.018f * u,
+                cap = StrokeCap.Round,
+            )
+            drawCircle(brightBlood, 0.018f * u, Offset(wx, wy + dripLen))
+        }
     }
 
     private fun blendFlash(base: Color, flash: Float): Color {

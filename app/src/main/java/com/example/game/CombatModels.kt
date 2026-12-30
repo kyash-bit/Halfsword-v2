@@ -639,10 +639,19 @@ enum class DragonPhase {
     HOVERING,
     WINDUP_FIRE,
     BREATHING_FIRE,
+    SWOOP_MAUL,
     RECOVERING,
     DYING,
     SLAIN,
 }
+
+data class DragonWound(
+    val ux: Float,
+    val uy: Float,
+    val angle: Float,
+    val length: Float,
+    val kind: WoundKind,
+)
 
 class DragonState {
     companion object {
@@ -673,6 +682,13 @@ class DragonState {
     var enemyHitCooldown: Float = 0f
     var fireDamageCooldownP: Float = 0f
     var fireDamageCooldownE: Float = 0f
+    var maulHitCooldownP: Float = 0f
+    var maulHitCooldownE: Float = 0f
+    var maulLungeStarted: Boolean = false
+    var jawBloodyTimer: Float = 0f
+    var bleedDripTimer: Float = 0f
+    var wingTornCount: Int = 0
+    val wounds: MutableList<DragonWound> = ArrayList()
     var deathTimer: Float = 0f
     var fireSoundCooldown: Float = 0f
     var pendingBonusGold: Int = 0
@@ -734,6 +750,13 @@ class DragonState {
         enemyHitCooldown = 0f
         fireDamageCooldownP = 0f
         fireDamageCooldownE = 0f
+        maulHitCooldownP = 0f
+        maulHitCooldownE = 0f
+        maulLungeStarted = false
+        jawBloodyTimer = 0f
+        bleedDripTimer = 0f
+        wingTornCount = 0
+        wounds.clear()
         deathTimer = 0f
         fireSoundCooldown = 0f
         pendingBonusGold = 0

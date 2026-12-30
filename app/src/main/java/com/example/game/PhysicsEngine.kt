@@ -40,6 +40,7 @@ class PhysicsEngine {
     private var crowdThrowTimer = 0f
     private var crowdThrowCount = 0
     private var crowdThrowTargetIsPlayer: Boolean? = null
+    val dragon = DragonState()
     var bloodDecalsResetGen: Int = nextDecalResetGen.getAndIncrement()
         private set
     private var bloodPoolDirtyTimer = 0f
@@ -97,6 +98,21 @@ class PhysicsEngine {
     var remoteEnemyInput = FighterControlInput()
     var localP2Input = FighterControlInput()
     var multiplayerOutcomeCode = "NONE"
+
+    // Guest-side smooth snapshot interpolation targets (eliminates choppy stepping & input lag feel)
+    private var guestHasSnapshot = false
+    private var guestP1TargetX = -1.35f
+    private var guestP1TargetVx = 0f
+    private var guestP1TargetHandX = -0.99f
+    private var guestP1TargetHandY = 1.24f
+    private var guestP1TargetBladeAngle = 0.58f
+    private var guestP1TargetLean = 0f
+    private var guestP2TargetX = 1.35f
+    private var guestP2TargetVx = 0f
+    private var guestP2TargetHandX = 0.99f
+    private var guestP2TargetHandY = 1.24f
+    private var guestP2TargetBladeAngle = 2.56f
+    private var guestP2TargetLean = 0f
     var cheats: CheatState = CheatState()
     var goreQuality: QualityLevel = QualityLevel.HIGH
     var effectsQuality: QualityLevel = QualityLevel.HIGH
@@ -202,7 +218,9 @@ class PhysicsEngine {
         ParticleKind.DUST,
         ParticleKind.WOOD,
         ParticleKind.SHOCK_RING,
-        ParticleKind.TOMATO_SPLAT -> false
+        ParticleKind.TOMATO_SPLAT,
+        ParticleKind.FLAME,
+        ParticleKind.EMBER -> false
     }
 
     private fun trimParticlesToCategoryCaps() {
@@ -343,6 +361,7 @@ class PhysicsEngine {
         crowdThrowTimer = 0f
         crowdThrowCount = 0
         crowdThrowTargetIsPlayer = null
+        dragon.reset()
         soundQueue.clear()
 
         hitStopTimer = 0f
@@ -377,6 +396,55 @@ class PhysicsEngine {
         localP2Input = FighterControlInput()
         guestLastAppliedSeq = -1L
         demoRestartTimer = 0f
+    }
+
+    /**
+     * Rolls whether a solo bout gets the rare Crimson Dragon event (10% normally, 50% with cheat toggle).
+     * Call right after assigning [cheats] when starting a bout.
+     */
+    fun rollDragonEventForBout() {
+        if (isDemoMode || isMultiplayerMode || isLocalPvpMode || dragon.hasSpawnedThisBout) return
+        val chance = if (allowCheats() && cheats.mods.dragonEvent50) 0.50f else 0.10f
+        if (rng.nextFloat() < chance) {
+            dragon.pendingSpawnTimer = 3.2f + rng.nextFloat() * 3.8f
+        } else {
+            dragon.pendingSpawnTimer = -1f
+        }
+    }
+
+    /** Immediately summons the Crimson Dragon into the active arena and initiates the fighter truce. */
+    fun triggerDragonEventNow(): Boolean {
+        if (isDemoMode || isMultiplayerMode || outcome != BoutOutcome.NONE || dragon.isActive) return false
+        dragon.reset()
+        dragon.hasSpawnedThisBout = true
+        dragon.phase = DragonPhase.DESCENDING
+        dragon.x = 0.0f
+        dragon.y = 6.2f
+        dragon.facing = if (rng.nextBoolean()) -1f else 1f
+        val levelScale = (enemy.level - 1).coerceAtLeast(0) * 0.06f
+        dragon.maxHp = (2.6f + levelScale).coerceAtMost(5.2f)
+        dragon.hp = dragon.maxHp
+        dragon.phaseTimer = 0f
+        dragon.wingPhase = 0f
+        dragon.tailPhase = 0f
+        dragon.jawOpen = 0.25f
+        statusBanner = "DRAGON! TRUCE — TEAM UP!"
+        statusBannerTimer = 2.6f
+        shakeIntensity = max(shakeIntensity, 0.22f)
+        soundQueue.add(CombatSound.DragonRoar)
+        soundQueue.add(CombatSound.CrowdCheer)
+        // Heal knocked-down fighters briefly so both can fight the dragon together
+        if (player.isFallen && !player.isDead) recoverFromKnockdown(player)
+        if (enemy.isFallen && !enemy.isDead) recoverFromKnockdown(enemy)
+        player.stunTimer = 0f
+        enemy.stunTimer = 0f
+        return true
+    }
+
+    fun drainDragonBonusGold(): Int {
+        val g = dragon.pendingBonusGold
+        dragon.pendingBonusGold = 0
+        return g
     }
 
     fun startLocalBout(
@@ -477,6 +545,19 @@ class PhysicsEngine {
         remoteEnemyInput = FighterControlInput()
         multiplayerOutcomeCode = "NONE"
         guestLastAppliedSeq = -1L
+        guestHasSnapshot = false
+        guestP1TargetX = player.x
+        guestP1TargetVx = 0f
+        guestP1TargetHandX = player.handX
+        guestP1TargetHandY = player.handY
+        guestP1TargetBladeAngle = player.bladeAngle
+        guestP1TargetLean = 0f
+        guestP2TargetX = enemy.x
+        guestP2TargetVx = 0f
+        guestP2TargetHandX = enemy.handX
+        guestP2TargetHandY = enemy.handY
+        guestP2TargetBladeAngle = enemy.bladeAngle
+        guestP2TargetLean = 0f
         statusBanner = "ROUND $roundNumber"
         statusBannerTimer = 1.6f
     }
@@ -573,7 +654,7 @@ class PhysicsEngine {
     fun stepFrame(deltaSeconds: Float, playerInput: FighterControlInput) {
         val dtClamped = deltaSeconds.coerceIn(0f, 0.05f)
         if (isMultiplayerMode && !isMultiplayerHost) {
-            stepGuestVisualFrame(dtClamped)
+            stepGuestVisualFrame(dtClamped, playerInput)
             return
         }
         val simScale = if (allowCheats()) cheats.mods.timeScale.coerceIn(0.15f, 2.5f) else 1f
@@ -613,6 +694,7 @@ class PhysicsEngine {
                 val enemyInput = when {
                     isMultiplayerHost -> remoteEnemyInput
                     isLocalPvpMode -> localP2Input
+                    dragon.isTruceActive -> cachedAiInput ?: computeCoopDragonAiInput(FIXED_DT).also { cachedAiInput = it }
                     allowCheats() && cheats.mods.enemyPassive -> cachedAiInput ?: FighterControlInput().also { cachedAiInput = it }
                     else -> cachedAiInput ?: run {
                         val remainingSteps = 1 + (accumulator / FIXED_DT).toInt()
@@ -632,7 +714,7 @@ class PhysicsEngine {
         updateCamera(dtClamped)
     }
 
-    private fun stepGuestVisualFrame(dt: Float) {
+    private fun stepGuestVisualFrame(dt: Float, localGuestInput: FighterControlInput) {
         val fxShake = effectsShakeMult()
         if (fxShake > 0f && shakeIntensity > 0.001f) {
             shakeX = (rng.nextFloat() * 2f - 1f) * shakeIntensity * fxShake
@@ -652,7 +734,27 @@ class PhysicsEngine {
         if (outcome == BoutOutcome.NONE) {
             boutTime += dt
         }
-        fun stepGuestFighter(f: Fighter) {
+
+        val posAlpha = 1f - kotlin.math.exp((-20f * dt).toDouble()).toFloat()
+        val limbAlpha = 1f - kotlin.math.exp((-26f * dt).toDouble()).toFloat()
+
+        fun lerpAngle(a: Float, b: Float, t: Float): Float {
+            var diff = (b - a) % (2f * PI.toFloat())
+            if (diff > PI.toFloat()) diff -= 2f * PI.toFloat()
+            if (diff < -PI.toFloat()) diff += 2f * PI.toFloat()
+            return a + diff * t
+        }
+
+        fun stepGuestFighter(
+            f: Fighter,
+            targetX: Float,
+            targetVx: Float,
+            targetHandX: Float,
+            targetHandY: Float,
+            targetBladeAngle: Float,
+            targetLean: Float,
+            predictLocal: Boolean,
+        ) {
             if (f.hitFlashTimer > 0f) f.hitFlashTimer -= dt
             for (i in f.trail.lastIndex downTo 0) {
                 val s = f.trail[i]
@@ -666,7 +768,38 @@ class PhysicsEngine {
                 f.gaitPhase += (0f - sin(f.gaitPhase)) * min(1f, dt * 3f)
             }
             if (!f.isFallen) {
-                f.x = (f.x + f.vx * dt).coerceIn(-ARENA_HALF_WIDTH + 0.35f, ARENA_HALF_WIDTH - 0.35f)
+                if (guestHasSnapshot) {
+                    val predVx = if (predictLocal && abs(localGuestInput.moveX) > 0.08f) {
+                        localGuestInput.moveX * 2.55f
+                    } else {
+                        targetVx
+                    }
+                    f.vx += (predVx - f.vx) * posAlpha
+                    val predX = (f.x + predVx * dt).coerceIn(-ARENA_HALF_WIDTH + 0.35f, ARENA_HALF_WIDTH - 0.35f)
+                    val xErr = targetX - predX
+                    f.x = if (abs(xErr) > 0.55f) targetX else (predX + xErr * posAlpha).coerceIn(-ARENA_HALF_WIDTH + 0.35f, ARENA_HALF_WIDTH - 0.35f)
+
+                    if (predictLocal && (localGuestInput.isDraggingBlade || localGuestInput.wantsGuard || localGuestInput.thrustBoost > 0.05f)) {
+                        // Immediate visual blade responsiveness for Guest while gently honoring Host bounds
+                        val desiredLocalHandX = f.x + f.facing * localGuestInput.handTargetX
+                        val desiredLocalHandY = localGuestInput.handTargetY
+                        val desiredWorldAngle = if (f.facing > 0f) {
+                            localGuestInput.bladeLocalAngle
+                        } else {
+                            PI.toFloat() - localGuestInput.bladeLocalAngle
+                        }
+                        f.handX += ((desiredLocalHandX * 0.72f + targetHandX * 0.28f) - f.handX) * limbAlpha
+                        f.handY += ((desiredLocalHandY * 0.72f + targetHandY * 0.28f) - f.handY) * limbAlpha
+                        f.bladeAngle = lerpAngle(f.bladeAngle, lerpAngle(targetBladeAngle, desiredWorldAngle, 0.72f), limbAlpha)
+                    } else {
+                        f.handX += (targetHandX - f.handX) * limbAlpha
+                        f.handY += (targetHandY - f.handY) * limbAlpha
+                        f.bladeAngle = lerpAngle(f.bladeAngle, targetBladeAngle, limbAlpha)
+                    }
+                    f.leanAngle += (targetLean - f.leanAngle) * limbAlpha
+                } else {
+                    f.x = (f.x + f.vx * dt).coerceIn(-ARENA_HALF_WIDTH + 0.35f, ARENA_HALF_WIDTH - 0.35f)
+                }
                 updateDerivedPose(f, dt)
             } else {
                 stepRagdoll(f, dt)
@@ -674,8 +807,31 @@ class PhysicsEngine {
             }
             updateCape(f, dt)
         }
-        stepGuestFighter(player)
-        stepGuestFighter(enemy)
+
+        if (guestHasSnapshot) {
+            guestP1TargetX = (guestP1TargetX + guestP1TargetVx * dt * 0.45f).coerceIn(-ARENA_HALF_WIDTH + 0.35f, ARENA_HALF_WIDTH - 0.35f)
+            guestP2TargetX = (guestP2TargetX + guestP2TargetVx * dt * 0.45f).coerceIn(-ARENA_HALF_WIDTH + 0.35f, ARENA_HALF_WIDTH - 0.35f)
+        }
+        stepGuestFighter(
+            f = player,
+            targetX = guestP1TargetX,
+            targetVx = guestP1TargetVx,
+            targetHandX = guestP1TargetHandX,
+            targetHandY = guestP1TargetHandY,
+            targetBladeAngle = guestP1TargetBladeAngle,
+            targetLean = guestP1TargetLean,
+            predictLocal = false,
+        )
+        stepGuestFighter(
+            f = enemy,
+            targetX = guestP2TargetX,
+            targetVx = guestP2TargetVx,
+            targetHandX = guestP2TargetHandX,
+            targetHandY = guestP2TargetHandY,
+            targetBladeAngle = guestP2TargetBladeAngle,
+            targetLean = guestP2TargetLean,
+            predictLocal = true,
+        )
         if (!player.isFallen && !enemy.isFallen) {
             val dx = enemy.x - player.x
             if (abs(dx) > 0.14f) {
@@ -698,8 +854,25 @@ class PhysicsEngine {
         updateFighterCore(player, playerInput, dt)
         updateFighterCore(enemy, enemyInput, dt)
 
-        // Square off facing automatically when upright and close
-        if (!player.isFallen && !enemy.isFallen) {
+        // Scheduled rare Crimson Dragon descent mid-duel
+        if (!isDemoMode && !isMultiplayerMode && !isLocalPvpMode &&
+            outcome == BoutOutcome.NONE && !dragon.hasSpawnedThisBout && dragon.pendingSpawnTimer >= 0f
+        ) {
+            dragon.pendingSpawnTimer -= dt
+            if (dragon.pendingSpawnTimer <= 0f) {
+                triggerDragonEventNow()
+            }
+        }
+
+        // Square off facing automatically when upright and close (face dragon during truce!)
+        if (dragon.isTruceActive) {
+            if (!player.isFallen) {
+                player.facing = if (dragon.x >= player.x) 1f else -1f
+            }
+            if (!enemy.isFallen) {
+                enemy.facing = if (dragon.x >= enemy.x) 1f else -1f
+            }
+        } else if (!player.isFallen && !enemy.isFallen) {
             val dx = enemy.x - player.x
             if (abs(dx) > 0.14f) {
                 player.facing = if (dx >= 0f) 1f else -1f
@@ -714,18 +887,30 @@ class PhysicsEngine {
 
         // Combat interactions when bout is active
         if (outcome == BoutOutcome.NONE) {
-            if (!player.isFallen && !enemy.isFallen) {
-                resolveWeaponVsWeapon(dt)
-                resolveWeaponVsShield(player, enemy)
-                resolveWeaponVsShield(enemy, player)
-                resolveKickHit(player, enemy)
-                resolveKickHit(enemy, player)
+            if (dragon.isActive) {
+                stepDragonEvent(dt)
             }
-            if (!player.isFallen) {
-                if (enemy.isFallen) resolveWeaponVsRagdoll(player, enemy) else resolveWeaponVsBody(player, enemy)
+            if (dragon.truceEndTimer > 0f) {
+                dragon.truceEndTimer -= dt
+                if (dragon.truceEndTimer <= 0f) {
+                    statusBanner = "TRUCE BROKEN • FIGHT!"
+                    statusBannerTimer = 1.6f
+                }
             }
-            if (!enemy.isFallen) {
-                if (player.isFallen) resolveWeaponVsRagdoll(enemy, player) else resolveWeaponVsBody(enemy, player)
+            if (!dragon.isTruceActive && dragon.truceEndTimer <= 0f) {
+                if (!player.isFallen && !enemy.isFallen) {
+                    resolveWeaponVsWeapon(dt)
+                    resolveWeaponVsShield(player, enemy)
+                    resolveWeaponVsShield(enemy, player)
+                    resolveKickHit(player, enemy)
+                    resolveKickHit(enemy, player)
+                }
+                if (!player.isFallen) {
+                    if (enemy.isFallen) resolveWeaponVsRagdoll(player, enemy) else resolveWeaponVsBody(player, enemy)
+                }
+                if (!enemy.isFallen) {
+                    if (player.isFallen) resolveWeaponVsRagdoll(enemy, player) else resolveWeaponVsBody(enemy, player)
+                }
             }
             checkBoutOutcome()
         } else {
@@ -2553,11 +2738,13 @@ class PhysicsEngine {
                 val gravMult = when (p.kind) {
                     ParticleKind.DUST -> -0.12f
                     ParticleKind.BLOOD_MIST -> -0.04f
+                    ParticleKind.FLAME -> -0.22f
+                    ParticleKind.EMBER -> -0.18f
                     ParticleKind.SPARK -> 0.55f
                     else -> 0.88f
                 }
                 p.vy += effGravity * gravMult * dt
-                if (p.kind == ParticleKind.BLOOD_MIST) {
+                if (p.kind == ParticleKind.BLOOD_MIST || p.kind == ParticleKind.FLAME) {
                     val damp = 1f - min(1f, dt * 3.8f)
                     p.vx *= damp
                     p.vy *= damp
@@ -3327,6 +3514,7 @@ class PhysicsEngine {
             statusBannerTimer = 1.6f
         }
 
+        val firstSnapshot = !guestHasSnapshot
         applySnapshotToFighter(
             f = player,
             dirX = enemy.facing * -1f,
@@ -3347,6 +3535,7 @@ class PhysicsEngine {
             decap = doc.p1Decap,
             helmOff = doc.p1HelmOff,
             standUp = doc.p1StandUp.toFloat(),
+            forceSnap = firstSnapshot,
         )
         applySnapshotToFighter(
             f = enemy,
@@ -3368,7 +3557,9 @@ class PhysicsEngine {
             decap = doc.p2Decap,
             helmOff = doc.p2HelmOff,
             standUp = doc.p2StandUp.toFloat(),
+            forceSnap = firstSnapshot,
         )
+        guestHasSnapshot = true
 
         multiplayerOutcomeCode = doc.outcome
         outcome = when (doc.outcome) {
@@ -3403,6 +3594,7 @@ class PhysicsEngine {
         decap: Boolean,
         helmOff: Boolean,
         standUp: Float,
+        forceSnap: Boolean = false,
     ) {
         val hpDrop = f.hp - hp
         if (hpDrop > 0.01f) {
@@ -3413,16 +3605,38 @@ class PhysicsEngine {
             hapticPulseStrength = max(hapticPulseStrength, 0.55f)
             shakeIntensity = max(shakeIntensity, 0.09f)
         }
-        f.x = x
-        f.vx = vx
+
+        val snapImmediate = forceSnap || abs(f.x - x) > 0.65f || (fallen && !f.isFallen) || (!fallen && f.isFallen)
+        if (f.isPlayer) {
+            guestP1TargetX = x
+            guestP1TargetVx = vx
+            guestP1TargetHandX = handX
+            guestP1TargetHandY = handY
+            guestP1TargetBladeAngle = bladeAngle
+            guestP1TargetLean = lean
+        } else {
+            guestP2TargetX = x
+            guestP2TargetVx = vx
+            guestP2TargetHandX = handX
+            guestP2TargetHandY = handY
+            guestP2TargetBladeAngle = bladeAngle
+            guestP2TargetLean = lean
+        }
+
+        if (snapImmediate) {
+            f.x = x
+            f.vx = vx
+            f.handX = handX
+            f.handY = handY
+            f.bladeAngle = bladeAngle
+            f.leanAngle = lean
+        } else {
+            f.vx = f.vx * 0.35f + vx * 0.65f
+        }
         f.hp = hp
         f.stamina = stamina
         f.balance = balance
         f.bleedRate = bleed
-        f.handX = handX
-        f.handY = handY
-        f.bladeAngle = bladeAngle
-        f.leanAngle = lean
         f.gripMode = if (gripName == GripMode.HALF_SWORD.name) GripMode.HALF_SWORD else GripMode.STANDARD
         f.guardHold = guard
         f.standUpProgress = standUp
@@ -3439,7 +3653,9 @@ class PhysicsEngine {
         }
         f.isFallen = fallen
         f.isDead = dead
-        updateDerivedPose(f, 0f)
+        if (snapImmediate) {
+            updateDerivedPose(f, 0f)
+        }
     }
 
     fun snapshotHud(
@@ -3513,7 +3729,337 @@ class PhysicsEngine {
             lastHitTime = lastHitTime,
             goldReward = goldReward,
             cheatsActive = allowCheats() && cheats.anyCombatActive,
+            dragonActive = dragon.isActive,
+            dragonHp = dragon.hpFraction,
+            dragonPhase = dragon.phase,
+            dragonSlainBonus = dragon.slainDuringBout,
         )
+    }
+
+    private fun computeCoopDragonAiInput(dt: Float): FighterControlInput {
+        val d = dragon
+        if (enemy.isFallen || enemy.isDead) return FighterControlInput()
+        val dx = d.x - enemy.x
+        val dist = abs(dx)
+        val facingDir = if (dx >= 0f) 1f else -1f
+
+        // During fire breath, either step safely back or raise shield guard!
+        if (d.phase == DragonPhase.BREATHING_FIRE || d.phase == DragonPhase.WINDUP_FIRE) {
+            val fireX = d.x + cos(d.fireAngle) * (d.y / max(0.35f, -sin(d.fireAngle))).coerceIn(0.6f, 3.6f)
+            val nearFlame = abs(enemy.x - fireX) < 1.15f
+            if (nearFlame) {
+                return FighterControlInput(
+                    moveX = if (enemy.x < d.x) -0.9f else 0.9f,
+                    handTargetX = 0.28f,
+                    handTargetY = 1.48f,
+                    bladeLocalAngle = 1.25f,
+                    wantsGuard = true,
+                )
+            }
+        }
+
+        val desiredRange = 1.35f
+        val move = when {
+            dist > desiredRange + 0.35f -> facingDir * 0.95f
+            dist < 0.72f -> -facingDir * 0.65f
+            else -> 0f
+        }
+        val swingPhase = boutTime * 5.8f
+        val isStriking = d.y < 2.95f && dist < 2.3f && sin(swingPhase) > -0.15f
+        val handY = if (isStriking) 1.56f + sin(swingPhase) * 0.32f else 1.28f
+        val handX = if (isStriking) 0.56f else 0.36f
+        val angle = if (isStriking) 1.05f + cos(swingPhase) * 0.55f else 0.85f
+        return FighterControlInput(
+            moveX = move,
+            handTargetX = handX,
+            handTargetY = handY,
+            bladeLocalAngle = angle,
+            wantsGuard = !isStriking && d.phase == DragonPhase.WINDUP_FIRE,
+            isDraggingBlade = isStriking,
+            thrustBoost = if (isStriking && sin(swingPhase) > 0.65f) 0.7f else 0f,
+        )
+    }
+
+    private fun stepDragonEvent(dt: Float) {
+        val d = dragon
+        d.phaseTimer += dt
+        d.tailPhase += dt * (if (d.phase == DragonPhase.DYING) 1.8f else 4.2f)
+        if (d.hitFlashTimer > 0f) d.hitFlashTimer -= dt
+        if (d.playerHitCooldown > 0f) d.playerHitCooldown -= dt
+        if (d.enemyHitCooldown > 0f) d.enemyHitCooldown -= dt
+        if (d.fireDamageCooldownP > 0f) d.fireDamageCooldownP -= dt
+        if (d.fireDamageCooldownE > 0f) d.fireDamageCooldownE -= dt
+        if (d.fireSoundCooldown > 0f) d.fireSoundCooldown -= dt
+
+        // Ambient ember glow flakes drifting off the dragon
+        if (rng.nextFloat() < dt * 10f && d.phase != DragonPhase.DYING) {
+            spawnParticle(
+                x = d.x + (rng.nextFloat() - 0.5f) * 2.2f,
+                y = d.y + (rng.nextFloat() - 0.5f) * 1.1f,
+                vx = (rng.nextFloat() - 0.5f) * 0.8f,
+                vy = 0.6f + rng.nextFloat() * 1.1f,
+                life = 0.55f + rng.nextFloat() * 0.45f,
+                size = 0.025f + rng.nextFloat() * 0.02f,
+                kind = ParticleKind.EMBER,
+                colorHex = if (rng.nextBoolean()) 0xFFFFB02E else 0xFFFF4B1F,
+            )
+        }
+
+        when (d.phase) {
+            DragonPhase.DESCENDING -> {
+                d.wingPhase += dt * 7.8f
+                val targetY = 2.05f
+                d.y += (targetY - d.y) * min(1f, dt * 2.2f)
+                d.jawOpen = 0.45f + 0.25f * sin(d.phaseTimer * 6f)
+                if (abs(d.y - targetY) < 0.14f || d.phaseTimer > 2.4f) {
+                    d.y = targetY
+                    d.phase = DragonPhase.HOVERING
+                    d.phaseTimer = 0f
+                    d.jawOpen = 0.18f
+                    shakeIntensity = max(shakeIntensity, 0.18f)
+                    spawnShockRing(d.x, 0.12f, 0xFFFF8C28)
+                }
+            }
+            DragonPhase.HOVERING -> {
+                d.wingPhase += dt * 6.4f
+                val patrolX = sin(boutTime * 0.9f) * 1.8f
+                val prevX = d.x
+                d.x += (patrolX - d.x) * min(1f, dt * 1.5f)
+                if (abs(d.x - prevX) > 0.002f) {
+                    d.facing = if (player.x >= d.x) 1f else -1f
+                }
+                d.y += (1.88f - d.y) * min(1f, dt * 2.5f)
+                d.jawOpen = 0.15f + 0.10f * sin(boutTime * 5f)
+                if (d.phaseTimer > 2.3f) {
+                    d.phase = DragonPhase.WINDUP_FIRE
+                    d.phaseTimer = 0f
+                    val focusFighter = if (!player.isFallen && rng.nextFloat() < 0.65f) player else enemy
+                    d.facing = if (focusFighter.x >= d.x) 1f else -1f
+                    d.fireAngle = if (d.facing > 0f) -0.95f else -(PI.toFloat() - 0.95f)
+                    d.fireSweepDir = if (d.facing > 0f) 1f else -1f
+                    soundQueue.add(CombatSound.DragonRoar)
+                    addCallout("INFERNO!", d.x, d.y + 1.05f, 0xFFFF9A1FL, isCritical = true)
+                }
+            }
+            DragonPhase.WINDUP_FIRE -> {
+                d.wingPhase += dt * 8.2f
+                d.y += (2.25f - d.y) * min(1f, dt * 2.8f)
+                d.jawOpen = min(1f, d.jawOpen + dt * 2.4f)
+                val (hx, hy) = d.headPos()
+                if (rng.nextFloat() < dt * 22f) {
+                    spawnParticle(
+                        x = hx + (rng.nextFloat() - 0.5f) * 0.35f,
+                        y = hy + (rng.nextFloat() - 0.5f) * 0.25f,
+                        vx = d.facing * (0.4f + rng.nextFloat() * 0.8f),
+                        vy = 0.4f + rng.nextFloat() * 0.8f,
+                        life = 0.28f + rng.nextFloat() * 0.2f,
+                        size = 0.045f + rng.nextFloat() * 0.03f,
+                        kind = ParticleKind.FLAME,
+                        colorHex = if (rng.nextBoolean()) 0xFFFFE57F else 0xFFFF6D00,
+                    )
+                }
+                if (d.phaseTimer > 1.05f) {
+                    d.phase = DragonPhase.BREATHING_FIRE
+                    d.phaseTimer = 0f
+                    d.fireSoundCooldown = 0f
+                    shakeIntensity = max(shakeIntensity, 0.14f)
+                }
+            }
+            DragonPhase.BREATHING_FIRE -> {
+                d.wingPhase += dt * 7.2f
+                d.jawOpen = 0.96f
+                if (d.fireSoundCooldown <= 0f) {
+                    soundQueue.add(CombatSound.DragonFire)
+                    d.fireSoundCooldown = 0.62f
+                }
+                // Sweep the blazing fire stream across the arena floor
+                val sweepSpeed = 0.58f
+                d.fireAngle += d.fireSweepDir * sweepSpeed * dt
+                val (hx, hy) = d.headPos()
+                val dirX = cos(d.fireAngle)
+                val dirY = sin(d.fireAngle)
+                val maxLen = if (dirY < -0.06f) (-hy / dirY).coerceIn(0.8f, d.fireLength) else d.fireLength
+                val ex = hx + dirX * maxLen
+                val ey = max(0.05f, hy + dirY * maxLen)
+
+                if (rng.nextFloat() < dt * 36f) {
+                    val t = 0.25f + rng.nextFloat() * 0.75f
+                    spawnParticle(
+                        x = hx + (ex - hx) * t + (rng.nextFloat() - 0.5f) * 0.35f,
+                        y = hy + (ey - hy) * t + (rng.nextFloat() - 0.5f) * 0.25f,
+                        vx = dirX * (1.2f + rng.nextFloat() * 1.4f),
+                        vy = 0.45f + rng.nextFloat() * 0.9f,
+                        life = 0.28f + rng.nextFloat() * 0.28f,
+                        size = 0.08f + rng.nextFloat() * 0.06f,
+                        kind = ParticleKind.FLAME,
+                        colorHex = if (rng.nextBoolean()) 0xFFFF8F00 else 0xFFD82B14,
+                    )
+                }
+                checkDragonFireHit(player, isPlayer = true, hx, hy, ex, ey)
+                checkDragonFireHit(enemy, isPlayer = false, hx, hy, ex, ey)
+
+                if (d.phaseTimer > 1.85f) {
+                    d.phase = DragonPhase.RECOVERING
+                    d.phaseTimer = 0f
+                }
+            }
+            DragonPhase.RECOVERING -> {
+                d.wingPhase += dt * 6.0f
+                d.y += (1.72f - d.y) * min(1f, dt * 3.2f) // drops slightly lower — prime team-up counter window!
+                d.jawOpen = max(0.12f, d.jawOpen - dt * 1.8f)
+                if (d.phaseTimer > 2.2f) {
+                    d.phase = DragonPhase.HOVERING
+                    d.phaseTimer = 0f
+                }
+            }
+            DragonPhase.DYING -> {
+                d.deathTimer += dt
+                d.wingPhase += dt * 3.2f
+                d.y = max(0.45f, d.y - dt * 0.85f)
+                if (rng.nextFloat() < dt * 28f) {
+                    spawnParticle(
+                        x = d.x + (rng.nextFloat() - 0.5f) * 2.4f,
+                        y = d.y + (rng.nextFloat() - 0.5f) * 1.0f,
+                        vx = (rng.nextFloat() - 0.5f) * 2.2f,
+                        vy = 0.8f + rng.nextFloat() * 2.0f,
+                        life = 0.45f + rng.nextFloat() * 0.4f,
+                        size = 0.06f + rng.nextFloat() * 0.05f,
+                        kind = if (rng.nextBoolean()) ParticleKind.FLAME else ParticleKind.EMBER,
+                        colorHex = if (rng.nextFloat() < 0.35f) 0xFFFFD54F else 0xFFFF5722,
+                    )
+                }
+                if (d.deathTimer >= 2.6f) {
+                    d.phase = DragonPhase.SLAIN
+                    d.truceEndTimer = 1.6f
+                    statusBanner = "DUEL RESUMES!"
+                    statusBannerTimer = 1.5f
+                }
+            }
+            DragonPhase.INACTIVE, DragonPhase.SLAIN -> Unit
+        }
+
+        // Let both player and enemy team up to slash/thrust the dragon!
+        if (d.isTruceActive) {
+            if (!player.isFallen && d.playerHitCooldown <= 0f) {
+                checkFighterBladeVsDragon(player, isPlayer = true)
+            }
+            if (!enemy.isFallen && d.enemyHitCooldown <= 0f) {
+                checkFighterBladeVsDragon(enemy, isPlayer = false)
+            }
+        }
+    }
+
+    private fun checkDragonFireHit(
+        f: Fighter,
+        isPlayer: Boolean,
+        hx: Float,
+        hy: Float,
+        ex: Float,
+        ey: Float,
+    ) {
+        if (f.isDead || f.isFallen) return
+        val cd = if (isPlayer) dragon.fireDamageCooldownP else dragon.fireDamageCooldownE
+        if (cd > 0f) return
+        val dToCone = pointToSegmentDist(f.x, 1.05f, hx, hy, ex, ey)
+        if (dToCone > 0.72f) return
+        if (isPlayer && allowCheats() && cheats.mods.godMode) return
+
+        val blocked = f.guardHold
+        val dmg = if (blocked) 0.045f else 0.11f
+        f.hp = max(0f, f.hp - dmg)
+        f.hitFlashTimer = 0.16f
+        val pushDir = if (f.x >= hx) 1f else -1f
+        f.vx += pushDir * (if (blocked) 1.0f else 2.2f)
+        if (isPlayer) dragon.fireDamageCooldownP = 0.38f else dragon.fireDamageCooldownE = 0.38f
+        emitPainGroan(f, heavy = !blocked, lethal = f.hp <= 0f)
+        addCallout(
+            if (blocked) "WARDED" else "BURN!",
+            f.x,
+            1.92f,
+            if (blocked) 0xFFFFD54FL else 0xFFFF4B1FL,
+            isCritical = !blocked,
+        )
+        if (isPlayer) hapticPulseStrength = max(hapticPulseStrength, if (blocked) 0.45f else 0.85f)
+        if (f.hp <= 0f) {
+            triggerKnockdown(f, pushDir * 2.4f, isLethal = true)
+        }
+    }
+
+    private fun checkFighterBladeVsDragon(f: Fighter, isPlayer: Boolean) {
+        val d = dragon
+        val (hx, hy) = d.headPos()
+        val (cx, cy) = d.bodyCenter()
+        val bodyDist = pointToSegmentDist(cx, cy, f.bladeStartX, f.bladeStartY, f.tipX, f.tipY)
+        val headDist = pointToSegmentDist(hx, hy, f.bladeStartX, f.bladeStartY, f.tipX, f.tipY)
+        val hitHead = headDist <= 0.72f
+        val hitBody = bodyDist <= 1.08f
+        if (!hitHead && !hitBody) return
+
+        val impactX = if (hitHead) hx else cx
+        val impactY = if (hitHead) hy else cy
+        val baseDmg = (f.weapon.cutDamage + f.weapon.bluntDamage) * 0.14f + 0.18f
+        val mult = when {
+            isPlayer && allowCheats() && cheats.mods.oneHitKill -> 9.0f
+            isPlayer && allowCheats() -> cheats.mods.playerDmgMult
+            else -> 0.85f
+        }
+        val crit = hitHead
+        val dmg = baseDmg * mult * (if (crit) 1.45f else 1.0f)
+        d.hp = max(0f, d.hp - dmg)
+        d.hitFlashTimer = 0.14f
+        if (isPlayer) d.playerHitCooldown = 0.24f else d.enemyHitCooldown = 0.24f
+
+        landedHits++
+        soundQueue.add(if (crit) CombatSound.SteelClashHigh else CombatSound.BluntCrunch)
+        soundQueue.add(CombatSound.FleshCut)
+        spawnSparkBurst(impactX, impactY, 10)
+        spawnParticle(
+            x = impactX,
+            y = impactY,
+            vx = (rng.nextFloat() - 0.5f) * 2.8f,
+            vy = 1.4f + rng.nextFloat() * 1.8f,
+            life = 0.35f,
+            size = 0.045f,
+            kind = ParticleKind.EMBER,
+            colorHex = 0xFFFFD54F,
+        )
+        addCallout(
+            if (crit) "CRIT! -${(dmg * 100).toInt()}" else "-${(dmg * 100).toInt()}",
+            impactX,
+            impactY + 0.45f,
+            if (crit) 0xFFFFD54FL else 0xFFE86F3AL,
+            isCritical = crit,
+        )
+        if (isPlayer) {
+            shakeIntensity = max(shakeIntensity, if (crit) 0.14f else 0.08f)
+            hapticPulseStrength = max(hapticPulseStrength, if (crit) 0.72f else 0.42f)
+            if (hitStopEnabled) hitStopTimer = if (crit) 0.042f else 0.022f
+        }
+
+        if (d.hp <= 0f) {
+            d.phase = DragonPhase.DYING
+            d.deathTimer = 0f
+            d.slainDuringBout = true
+            d.pendingBonusGold = 150
+            statusBanner = "DRAGON SLAIN! +150G"
+            statusBannerTimer = 2.6f
+            shakeIntensity = max(shakeIntensity, 0.32f)
+            soundQueue.add(CombatSound.DragonRoar)
+            soundQueue.add(CombatSound.CrowdCheer)
+            soundQueue.add(CombatSound.CoinPurse)
+            spawnShockRing(d.x, d.y, 0xFFFFD54F)
+            // Reward both teammates with a fresh breath of vitality before resuming the duel
+            if (!player.isDead) {
+                player.hp = min(1f, player.hp + 0.25f)
+                player.stamina = 1f
+                player.balance = 1f
+            }
+            if (!enemy.isDead) {
+                enemy.hp = min(1f, enemy.hp + 0.25f)
+                enemy.stamina = 1f
+                enemy.balance = 1f
+            }
+        }
     }
 
     private fun pointToSegmentDist(px: Float, py: Float, ax: Float, ay: Float, bx: Float, by: Float): Float {

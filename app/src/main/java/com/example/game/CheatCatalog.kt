@@ -36,6 +36,7 @@ sealed interface CheatEffect {
     data object EnemyPassive : CheatEffect
     data object EnemyFragile : CheatEffect
     data object FreeShop : CheatEffect
+    data object DragonEvent50 : CheatEffect
 
     // Numeric multipliers / modifiers
     data class HpRegen(val perSec: Float) : CheatEffect
@@ -87,6 +88,7 @@ sealed interface CheatEffect {
     data object CrushEnemyHelm : CheatEffect
     data class SetEnemyWeapon(val weapon: WeaponType) : CheatEffect
     data class SetEnemyTier(val tier: ArmorTier) : CheatEffect
+    data object SummonDragon : CheatEffect
 }
 
 @Immutable
@@ -146,6 +148,7 @@ data class ResolvedCheatMods(
     val hitstopMult: Float = 1f,
     val screenTintHex: Long? = null,
     val goldRewardMult: Float = 1f,
+    val dragonEvent50: Boolean = false,
 )
 
 object CheatCatalog {
@@ -173,6 +176,7 @@ object CheatCatalog {
                 CheatEffect.EnemyPassive -> m.copy(enemyPassive = true)
                 CheatEffect.EnemyFragile -> m.copy(enemyFragile = true)
                 CheatEffect.FreeShop -> m.copy(freeShop = true)
+                CheatEffect.DragonEvent50 -> m.copy(dragonEvent50 = true)
                 is CheatEffect.HpRegen -> m.copy(hpRegenPerSec = m.hpRegenPerSec + e.perSec)
                 is CheatEffect.PlayerDefense -> m.copy(playerDefenseBonus = (m.playerDefenseBonus + e.bonus).coerceAtMost(0.95f))
                 is CheatEffect.Thorns -> m.copy(thornsPct = (m.thornsPct + e.pct).coerceAtMost(2.5f))
@@ -380,6 +384,8 @@ object CheatCatalog {
         }
 
         // ---- 7. TIME & FX (80 cheats) ----
+        add("dragon_event_50", "Dragon Event 50%", "50% red dragon spawn (norm 10%)", CheatCategory.ARENA, CheatKind.TOGGLE, CheatEffect.DragonEvent50)
+        add("summon_dragon", "Summon Dragon", "Drop red dragon into arena now", CheatCategory.ARENA, CheatKind.ACTION, CheatEffect.SummonDragon)
         for (i in 1..22) {
             val scale = 0.15f + (i - 1) * 0.10f
             add("time_$i", "Time ${fmt2(scale)}x", "Sim speed ${fmt2(scale)}x", CheatCategory.ARENA, CheatKind.TOGGLE, CheatEffect.TimeScale(scale))
@@ -400,8 +406,8 @@ object CheatCatalog {
             "Blood Moon" to 0x33B81515L, "Eclipse" to 0x4805060AL, "Frostbite" to 0x2E2E89C9L, "Golden Hour" to 0x2ED9961AL,
             "Plague Mist" to 0x2B2F8C35L, "Brimstone" to 0x30C94C14L, "Sepia" to 0x338A6238L, "Amethyst" to 0x2E7328B8L,
             "Storm" to 0x2E243B55L, "Inferno" to 0x38D62800L, "Moonlight" to 0x299BBCE6L, "Parchment" to 0x28E8D5A8L,
-            "Noir" to 0x38121212L, "Ember" to 0x2AE8681CL, "Jade" to 0x28199463L, "Crimson Haze" to 0x328F0B0BL,
-            "Twilight" to 0x323D1B54L, "Sandstorm" to 0x30B89254L, "Steel Blue" to 0x2C4C6A88L, "Candlelight" to 0x25FFB347L,
+            "Ember" to 0x2AE8681CL, "Jade" to 0x28199463L, "Crimson Haze" to 0x328F0B0BL, "Twilight" to 0x323D1B54L,
+            "Sandstorm" to 0x30B89254L, "Steel Blue" to 0x2C4C6A88L,
         )
         for ((idx, pair) in tints.withIndex()) {
             add("tint_$idx", pair.first, "Arena filter", CheatCategory.ARENA, CheatKind.TOGGLE, CheatEffect.ScreenTint(pair.second))

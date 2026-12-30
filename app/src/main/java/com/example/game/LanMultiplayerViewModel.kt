@@ -2,15 +2,9 @@ package com.example.game
 
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
-import androidx.lifecycle.viewModelScope
-import kotlinx.coroutines.Job
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.isActive
-import kotlinx.coroutines.launch
-import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 
 class LanMultiplayerViewModel(
@@ -30,27 +24,26 @@ class LanMultiplayerViewModel(
     val liveState: StateFlow<DuelLiveStateDoc?> = manager.liveState
     val statusMessage: StateFlow<String?> = manager.statusMessage
     val errorMessage: StateFlow<String?> = manager.errorMessage
+    val pingMs: StateFlow<Int?> = manager.pingMs
+    val usingUdp: StateFlow<Boolean> = manager.usingUdp
 
     private val _knightName = MutableStateFlow("Errant Knight")
     val knightName: StateFlow<String> = _knightName.asStateFlow()
 
-    // Coalesced 30Hz LAN frame sender
-    private var inputSenderJob: Job? = null
     private val inputSeq = AtomicLong(0L)
-    @Volatile private var pendingInput: FighterControlInput? = null
-    @Volatile private var pendingStandUpTaps: Long = 0L
-    @Volatile private var pendingYielded: Boolean = false
-    private val urgentInputFlag = AtomicBoolean(false)
-
-    private var stateSenderJob: Job? = null
-    @Volatile private var pendingLiveState: DuelLiveStateDoc? = null
-    private val urgentStateFlag = AtomicBoolean(false)
 
     init {
         manager.setOnRemoteRematchRequested {
             val winner = activeRoom.value?.winnerId
             manager.advanceRematch(winner)
         }
+    }
+
+    fun setRealtimeListeners(
+        onInput: ((DuelInputDoc) -> Unit)?,
+        onState: ((DuelLiveStateDoc) -> Unit)?,
+    ) {
+        manager.setRealtimeListeners(onInput = onInput, onState = onState)
     }
 
     fun updateKnightName(raw: String, progress: ProgressState? = null) {
@@ -91,10 +84,12 @@ class LanMultiplayerViewModel(
     }
 
     fun launchDuel() {
+        inputSeq.set(0L)
         manager.launchDuel()
     }
 
     fun advanceRematch(winnerId: String?) {
+        inputSeq.set(0L)
         manager.advanceRematch(winnerId)
     }
 
@@ -109,16 +104,13 @@ class LanMultiplayerViewModel(
     }
 
     fun stopCombatSync() {
-        inputSenderJob?.cancel()
-        inputSenderJob = null
-        stateSenderJob?.cancel()
-        stateSenderJob = null
-        pendingInput = null
-        pendingLiveState = null
-        pendingStandUpTaps = 0L
-        pendingYielded = false
+        inputSeq.set(0L)
     }
 
+    /**
+     * Immediate frame-rate LAN send (zero artificial sleep throttle).
+     * Packet coalescing happens lock-free inside LanMultiplayerManager's UDP/TCP writers.
+     */
     @Suppress("UNUSED_PARAMETER")
     fun enqueueInput(
         roomId: String,
@@ -128,57 +120,22 @@ class LanMultiplayerViewModel(
         yielded: Boolean,
         urgent: Boolean = false,
     ) {
-        pendingInput = input.copy()
-        pendingStandUpTaps = standUpTaps
-        pendingYielded = yielded
-        if (urgent) urgentInputFlag.set(true)
-
-        if (inputSenderJob?.isActive != true) {
-            inputSenderJob = viewModelScope.launch {
-                while (isActive) {
-                    val snap = pendingInput
-                    if (snap != null) {
-                        urgentInputFlag.set(false)
-                        manager.sendGuestInput(
-                            input = snap,
-                            standUpTaps = pendingStandUpTaps,
-                            yielded = pendingYielded,
-                            seq = inputSeq.incrementAndGet(),
-                        )
-                    }
-                    repeat(3) {
-                        if (urgentInputFlag.get()) return@repeat
-                        delay(11L)
-                    }
-                }
-            }
-        }
+        manager.sendGuestInput(
+            input = input,
+            standUpTaps = standUpTaps,
+            yielded = yielded,
+            seq = inputSeq.incrementAndGet(),
+        )
     }
 
     @Suppress("UNUSED_PARAMETER")
     fun enqueueLiveState(roomId: String, state: DuelLiveStateDoc, urgent: Boolean = false) {
-        pendingLiveState = state
-        if (urgent) urgentStateFlag.set(true)
-
-        if (stateSenderJob?.isActive != true) {
-            stateSenderJob = viewModelScope.launch {
-                while (isActive) {
-                    val snap = pendingLiveState
-                    if (snap != null) {
-                        urgentStateFlag.set(false)
-                        manager.sendLiveState(snap)
-                    }
-                    repeat(3) {
-                        if (urgentStateFlag.get()) return@repeat
-                        delay(11L)
-                    }
-                }
-            }
-        }
+        manager.sendLiveState(state)
     }
 
     override fun onCleared() {
         stopCombatSync()
+        manager.setRealtimeListeners(null, null)
         manager.close()
         super.onCleared()
     }

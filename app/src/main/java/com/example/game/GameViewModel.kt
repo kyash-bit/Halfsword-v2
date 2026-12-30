@@ -8,6 +8,9 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
+import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.PI
 import kotlin.math.atan2
 import kotlin.math.max
@@ -80,6 +83,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
     private var mpInputCallback: ((String, List<String>, FighterControlInput, Long, Boolean, Boolean) -> Unit)? = null
     private var mpLiveStateCallback: ((String, DuelLiveStateDoc, Boolean) -> Unit)? = null
     private var lastPublishedMpOutcome = BoutOutcome.NONE
+
+    // Thread-safe direct socket -> physics intake queues (bypasses Compose LaunchedEffect frame delay)
+    private val pendingRemoteInputDoc = AtomicReference<DuelInputDoc?>(null)
+    private val pendingRemoteKick = AtomicBoolean(false)
+    private val pendingRemoteStandUpTaps = AtomicLong(0L)
+    private val pendingRemoteYielded = AtomicBoolean(false)
+    private val pendingRemoteLiveState = AtomicReference<DuelLiveStateDoc?>(null)
 
     // Touch-drag reference for smooth direct blade control
     private var dragLocalX = 0.34f
@@ -267,6 +277,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         localYielded = false
         liveStateSeq = 0L
         lastPublishedMpOutcome = BoutOutcome.NONE
+        pendingRemoteInputDoc.set(null)
+        pendingRemoteKick.set(false)
+        pendingRemoteStandUpTaps.set(0L)
+        pendingRemoteYielded.set(false)
+        pendingRemoteLiveState.set(null)
         outcomeRecordedForBout = false
         lastBoutGoldReward = 0
         isPaused = false
@@ -286,6 +301,28 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         )
         _hudState.value = physics.snapshotHud(false, false, 0, winStreak, 0, session)
         setScreenRoute(ScreenRoute.ARENA)
+    }
+
+    /**
+     * Thread-safe direct intake from LAN IO reader thread. Bypasses Compose snapshot/LaunchedEffect
+     * so incoming opponent moves and Host snapshots apply at the very start of the next frame.
+     */
+    fun onRemoteEnemyInputDirect(doc: DuelInputDoc) {
+        if (doc.triggerKick) pendingRemoteKick.set(true)
+        if (doc.yielded) pendingRemoteYielded.set(true)
+        var prev = pendingRemoteStandUpTaps.get()
+        while (doc.standUpTaps > prev) {
+            if (pendingRemoteStandUpTaps.compareAndSet(prev, doc.standUpTaps)) break
+            prev = pendingRemoteStandUpTaps.get()
+        }
+        pendingRemoteInputDoc.set(doc)
+    }
+
+    fun onRemoteLiveStateDirect(doc: DuelLiveStateDoc) {
+        val existing = pendingRemoteLiveState.get()
+        if (existing == null || doc.seq >= existing.seq || doc.outcome != "NONE") {
+            pendingRemoteLiveState.set(doc)
+        }
     }
 
     fun onRemoteEnemyInputReceived(doc: DuelInputDoc?) {
@@ -315,6 +352,11 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         _multiplayerSession.value = null
         mpInputCallback = null
         mpLiveStateCallback = null
+        pendingRemoteInputDoc.set(null)
+        pendingRemoteKick.set(false)
+        pendingRemoteStandUpTaps.set(0L)
+        pendingRemoteYielded.set(false)
+        pendingRemoteLiveState.set(null)
         isPaused = false
         setScreenRoute(returnRoute)
     }
@@ -346,6 +388,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         lastBoutGoldReward = 0
         isPaused = false
         physics.cheats = _cheats.value
+        physics.rollDragonEventForBout()
         _hudState.value = physics.snapshotHud(false, true, currentTierIndex, winStreak, 0)
         setScreenRoute(ScreenRoute.ARENA)
     }
@@ -372,6 +415,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         lastBoutGoldReward = 0
         isPaused = false
         physics.cheats = _cheats.value
+        physics.rollDragonEventForBout()
         _hudState.value = physics.snapshotHud(false, false, currentTierIndex, winStreak, 0)
         setScreenRoute(ScreenRoute.ARENA)
     }
@@ -413,6 +457,7 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         lastBoutGoldReward = 0
         isPaused = false
         physics.cheats = _cheats.value
+        physics.rollDragonEventForBout()
         _hudState.value = physics.snapshotHud(false, isTournamentMode, currentTierIndex, winStreak, 0)
     }
 
@@ -613,6 +658,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             } else "ENTER ARENA FIRST"
             is CheatEffect.SetEnemyTier -> if (inArena) {
                 physics.setEnemyTierNow(e.tier); "FOE: ${e.tier.title.uppercase()}"
+            } else "ENTER ARENA FIRST"
+            CheatEffect.SummonDragon -> if (inArena) {
+                if (physics.triggerDragonEventNow()) "RED DRAGON DESCENDS!" else "DRAGON UNAVAILABLE"
             } else "ENTER ARENA FIRST"
             else -> entry.name.uppercase()
         }
@@ -1205,7 +1253,34 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         val kickUrgent = playerInput.triggerKick
         if (session != null) {
             if (session.isHost) {
+                val directDoc = pendingRemoteInputDoc.getAndSet(null)
+                if (directDoc != null) {
+                    val ctrl = directDoc.toControlInput()
+                    if (pendingRemoteKick.getAndSet(false)) {
+                        ctrl.triggerKick = true
+                    }
+                    physics.remoteEnemyInput = ctrl
+                } else if (pendingRemoteKick.getAndSet(false)) {
+                    physics.remoteEnemyInput = physics.remoteEnemyInput.copy(triggerKick = true)
+                }
+                val latestTaps = pendingRemoteStandUpTaps.get()
+                if (latestTaps > remoteStandUpTapLast) {
+                    val delta = (latestTaps - remoteStandUpTapLast).coerceAtMost(4L).toInt()
+                    repeat(delta) { physics.onEnemyStandUpTap() }
+                    remoteStandUpTapLast = latestTaps
+                }
+                if (pendingRemoteYielded.getAndSet(false) && physics.outcome == BoutOutcome.NONE) {
+                    physics.outcome = BoutOutcome.VICTORY
+                    physics.multiplayerOutcomeCode = "GUEST_YIELD"
+                    physics.statusBanner = "${physics.enemy.displayName.uppercase()} YIELDED"
+                    physics.statusBannerTimer = 99f
+                }
+
                 physics.stepFrame(deltaSeconds, playerInput)
+                // Clear latched one-shot remote kick after Host stepped physics
+                if (physics.remoteEnemyInput.triggerKick) {
+                    physics.remoteEnemyInput = physics.remoteEnemyInput.copy(triggerKick = false)
+                }
                 val outcomeChanged = physics.outcome != BoutOutcome.NONE && lastPublishedMpOutcome == BoutOutcome.NONE
                 if (outcomeChanged) lastPublishedMpOutcome = physics.outcome
                 val liveDoc = physics.toLiveStateDoc(
@@ -1216,7 +1291,12 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 )
                 mpLiveStateCallback?.invoke(session.roomCode, liveDoc, outcomeChanged)
             } else {
-                physics.stepFrame(deltaSeconds, FighterControlInput())
+                val directState = pendingRemoteLiveState.getAndSet(null)
+                if (directState != null) {
+                    physics.applyLiveStateDoc(directState, localIsHost = false)
+                }
+                // Pass Guest's own input for instant local blade/hand prediction while reconciling with Host
+                physics.stepFrame(deltaSeconds, playerInput)
                 mpInputCallback?.invoke(
                     session.roomCode,
                     mpMemberUids,
@@ -1234,6 +1314,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
 
         // Dispatch audio events (deduplicated per frame)
         dispatchSoundQueue(physics.drainSoundQueue(), volumeMultiplier = 1.0f)
+
+        // Award bonus gold immediately when the player and enemy slay the dragon
+        val dragonGold = physics.drainDragonBonusGold()
+        if (dragonGold > 0) {
+            _progress.update { it.copy(gold = it.gold + dragonGold) }
+            viewModelScope.launch { progressStore.addGold(dragonGold) }
+        }
 
         // Dispatch haptic pulse
         val haptic = physics.drainHaptic()
@@ -1313,6 +1400,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             prevHud.parries != physics.parries ||
             prevHud.gapCrits != physics.gapCrits ||
             prevHud.goldReward != lastBoutGoldReward ||
+            prevHud.dragonActive != physics.dragon.isActive ||
+            prevHud.dragonPhase != physics.dragon.phase ||
+            kotlin.math.abs(prevHud.dragonHp - physics.dragon.hpFraction) >= 0.01f ||
             kotlin.math.abs(prevHud.playerHp - p.hp) >= 0.012f ||
             kotlin.math.abs(prevHud.enemyHp - e.hp) >= 0.012f ||
             (prevHud.boutDurationSec < 6f) != (physics.boutTime < 6f)
@@ -1348,6 +1438,8 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 CombatSound.FleshGurgle -> 16
                 CombatSound.BoneBreak -> 17
                 CombatSound.CoinPurse -> 18
+                CombatSound.DragonRoar -> 19
+                CombatSound.DragonFire -> 20
             }
             if ((playedMask and bit) == 0) {
                 playedMask = playedMask or bit

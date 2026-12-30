@@ -37,6 +37,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Paid
@@ -48,6 +49,7 @@ import androidx.compose.material.icons.filled.SportsMartialArts
 import androidx.compose.material.icons.filled.VolumeOff
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.WaterDrop
+import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -84,8 +86,10 @@ import com.example.R
 import com.example.game.ArenaRenderer
 import com.example.game.BoutOutcome
 import com.example.game.CombatHudState
+import com.example.game.DragonPhase
 import com.example.game.GameViewModel
 import com.example.game.GripMode
+import com.example.game.LanMultiplayerViewModel
 import com.example.ui.theme.ArterialCrimson
 import com.example.ui.theme.BalanceAmber
 import com.example.ui.theme.ForgedGold
@@ -136,6 +140,7 @@ fun ArenaScreen(
     onMultiplayerRematch: () -> Unit = {},
     onMultiplayerExit: () -> Unit = {},
     onLocalSetupExit: () -> Unit = onExitToTitle,
+    lanViewModel: LanMultiplayerViewModel? = null,
 ) {
     val hapticEvent by viewModel.hapticEvent.collectAsStateWithLifecycle()
     val renderer = remember { ArenaRenderer() }
@@ -200,7 +205,7 @@ fun ArenaScreen(
             )
         }
 
-        ArenaTopHud(viewModel = viewModel)
+        ArenaTopHud(viewModel = viewModel, lanViewModel = lanViewModel)
 
         ArenaBottomControls(
             viewModel = viewModel,
@@ -223,7 +228,10 @@ fun ArenaScreen(
 }
 
 @Composable
-private fun ArenaTopHud(viewModel: GameViewModel) {
+private fun ArenaTopHud(
+    viewModel: GameViewModel,
+    lanViewModel: LanMultiplayerViewModel? = null,
+) {
     val hud by viewModel.hudState.collectAsStateWithLifecycle()
     val progress by viewModel.progress.collectAsStateWithLifecycle()
     val onToggleMute = remember(viewModel) { { viewModel.toggleMute() } }
@@ -297,6 +305,25 @@ private fun ArenaTopHud(viewModel: GameViewModel) {
             )
         }
 
+        if (lanViewModel != null && hud.isMultiplayer) {
+            LanPingPill(
+                lanViewModel = lanViewModel,
+                modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .padding(top = 2.dp),
+            )
+        }
+
+        if (hud.dragonActive && hud.boutOutcome == BoutOutcome.NONE) {
+            DragonBossBar(
+                hp = hud.dragonHp,
+                phase = hud.dragonPhase,
+                modifier = Modifier
+                    .align(Alignment.CenterHorizontally)
+                    .padding(top = 6.dp),
+            )
+        }
+
         if (hud.cheatsActive && hud.boutOutcome == BoutOutcome.NONE) {
             Box(
                 modifier = Modifier
@@ -330,6 +357,121 @@ private fun ArenaTopHud(viewModel: GameViewModel) {
                     .fillMaxWidth()
                     .padding(top = 12.dp),
             )
+        }
+    }
+}
+
+@Composable
+private fun LanPingPill(
+    lanViewModel: LanMultiplayerViewModel,
+    modifier: Modifier = Modifier,
+) {
+    val pingMs by lanViewModel.pingMs.collectAsStateWithLifecycle()
+    val usingUdp by lanViewModel.usingUdp.collectAsStateWithLifecycle()
+    val ms = pingMs ?: return
+    val pingColor = when {
+        ms < 45 -> VictoryEmerald
+        ms < 110 -> ForgedGold
+        else -> ArterialCrimson
+    }
+    Surface(
+        shape = RoundedCornerShape(4.dp),
+        color = IronObsidian.copy(alpha = 0.78f),
+        border = BorderStroke(1.dp, pingColor.copy(alpha = 0.7f)),
+        modifier = modifier.testTag("arena_lan_ping_badge"),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+        ) {
+            Icon(
+                imageVector = Icons.Default.Wifi,
+                contentDescription = "LAN ping",
+                tint = pingColor,
+                modifier = Modifier.size(12.dp),
+            )
+            Text(
+                text = "${ms} ms • ${if (usingUdp) "UDP" else "TCP"}",
+                style = MaterialTheme.typography.labelSmall,
+                color = pingColor,
+            )
+        }
+    }
+}
+
+@Composable
+private fun DragonBossBar(
+    hp: Float,
+    phase: DragonPhase,
+    modifier: Modifier = Modifier,
+) {
+    val label = when (phase) {
+        DragonPhase.DYING -> "CRIMSON WYRM — FALLING!"
+        DragonPhase.WINDUP_FIRE -> "CRIMSON WYRM — INFERNO INCOMING!"
+        DragonPhase.BREATHING_FIRE -> "CRIMSON WYRM — GUARD OR DODGE!"
+        else -> "CRIMSON WYRM • TRUCE: TEAM UP!"
+    }
+    Surface(
+        shape = RoundedCornerShape(6.dp),
+        color = IronObsidian.copy(alpha = 0.88f),
+        border = BorderStroke(1.25.dp, ForgedGold.copy(alpha = 0.85f)),
+        modifier = modifier
+            .widthIn(max = 420.dp)
+            .fillMaxWidth(0.76f)
+            .testTag("arena_dragon_boss_bar"),
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.LocalFireDepartment,
+                        contentDescription = "Red Dragon",
+                        tint = ArterialCrimson,
+                        modifier = Modifier.size(14.dp),
+                    )
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ForgedGold,
+                    )
+                }
+                Text(
+                    text = "${(hp * 100f).roundToInt()}%",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = ParchmentBright,
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(8.dp)
+                    .background(IronCharcoal, RoundedCornerShape(4.dp)),
+            ) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth(hp.coerceIn(0f, 1f))
+                        .height(8.dp)
+                        .background(
+                            color = if (phase == DragonPhase.WINDUP_FIRE || phase == DragonPhase.BREATHING_FIRE) {
+                                BalanceAmber
+                            } else {
+                                ArterialCrimson
+                            },
+                            shape = RoundedCornerShape(4.dp),
+                        ),
+                )
+            }
         }
     }
 }

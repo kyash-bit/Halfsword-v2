@@ -88,10 +88,11 @@ class AudioEngine(
             }
             soundPool = pool
 
-            val sfxDir = File(rootCacheDir, "ironbound_sfx_v2").apply { mkdirs() }
-            // Remove older cached bank so updated groan variants always take effect cleanly
+            val sfxDir = File(rootCacheDir, "ironbound_sfx_v3").apply { mkdirs() }
+            // Remove older cached banks so updated groan variants always take effect cleanly
             runCatching {
                 File(rootCacheDir, "ironbound_sfx_v1").takeIf { it.exists() }?.deleteRecursively()
+                File(rootCacheDir, "ironbound_sfx_v2").takeIf { it.exists() }?.deleteRecursively()
             }
 
             fun loadVariants(sound: CombatSound, builders: List<() -> ByteArray>) {
@@ -158,9 +159,21 @@ class AudioEngine(
                 { synthCoinPurse(seed = 902) },
             ))
 
-            // Load user-supplied groan base sample and craft distinct vocal variations per hit
-            val baseGroanSamples = loadBaseGroanSamples()
-            if (baseGroanSamples != null && baseGroanSamples.isNotEmpty()) {
+            loadVariants(CombatSound.DragonRoar, listOf(
+                { synthDragonRoar(duration = 1.45, seed = 1101, baseShift = 1.0) },
+                { synthDragonRoar(duration = 1.32, seed = 1102, baseShift = 1.12) },
+            ))
+            loadVariants(CombatSound.DragonFire, listOf(
+                { synthDragonFire(duration = 0.85, seed = 1201) },
+                { synthDragonFire(duration = 0.78, seed = 1202) },
+            ))
+
+            // Load both user-supplied groan samples and interleave distinct vocal variations per hit
+            val baseGroanList = loadAllBaseGroanSamples()
+            if (baseGroanList.isNotEmpty()) {
+                fun pickBase(idx: Int): DoubleArray = baseGroanList[idx % baseGroanList.size]
+                val baseGroanSamples = pickBase(0)
+                val altGroanSamples = pickBase(1)
                 loadVariants(CombatSound.PainGroanLight, listOf(
                     {
                         transformGroanSample(
@@ -226,6 +239,39 @@ class AudioEngine(
                             subGrowl = 0.0, rasp = 0.30, breath = 0.24, gurgle = 0.06,
                             tremoloHz = 0.0, tremoloDepth = 0.0, helmFreq = 0.0,
                             reverbTail = 0.03, seed = 216,
+                        )
+                    },
+                    {
+                        transformGroanSample(
+                            base = altGroanSamples,
+                            speedStart = 1.02, speedEnd = 0.90,
+                            trimStartFrac = 0.00, trimEndFrac = 0.88,
+                            f1 = 590.0, f2 = 1160.0, f3 = 2360.0, formantMix = 0.28,
+                            subGrowl = 0.12, rasp = 0.26, breath = 0.18, gurgle = 0.04,
+                            tremoloHz = 0.0, tremoloDepth = 0.0, helmFreq = 0.0,
+                            reverbTail = 0.04, seed = 221,
+                        )
+                    },
+                    {
+                        transformGroanSample(
+                            base = altGroanSamples,
+                            speedStart = 1.22, speedEnd = 1.02,
+                            trimStartFrac = 0.02, trimEndFrac = 0.78,
+                            f1 = 720.0, f2 = 1380.0, f3 = 2640.0, formantMix = 0.38,
+                            subGrowl = 0.0, rasp = 0.32, breath = 0.22, gurgle = 0.0,
+                            tremoloHz = 8.4, tremoloDepth = 0.10, helmFreq = 0.0,
+                            reverbTail = 0.03, seed = 222,
+                        )
+                    },
+                    {
+                        transformGroanSample(
+                            base = altGroanSamples,
+                            speedStart = 0.88, speedEnd = 0.76,
+                            trimStartFrac = 0.00, trimEndFrac = 0.96,
+                            f1 = 460.0, f2 = 900.0, f3 = 1980.0, formantMix = 0.42,
+                            subGrowl = 0.24, rasp = 0.30, breath = 0.14, gurgle = 0.06,
+                            tremoloHz = 6.8, tremoloDepth = 0.12, helmFreq = 0.0,
+                            reverbTail = 0.05, seed = 223,
                         )
                     },
                 ))
@@ -296,6 +342,39 @@ class AudioEngine(
                             reverbTail = 0.17, seed = 316,
                         )
                     },
+                    {
+                        transformGroanSample(
+                            base = altGroanSamples,
+                            speedStart = 0.96, speedEnd = 0.78,
+                            trimStartFrac = 0.00, trimEndFrac = 1.00,
+                            f1 = 560.0, f2 = 1100.0, f3 = 2280.0, formantMix = 0.34,
+                            subGrowl = 0.28, rasp = 0.48, breath = 0.26, gurgle = 0.14,
+                            tremoloHz = 8.4, tremoloDepth = 0.18, helmFreq = 0.0,
+                            reverbTail = 0.15, seed = 321,
+                        )
+                    },
+                    {
+                        transformGroanSample(
+                            base = altGroanSamples,
+                            speedStart = 0.76, speedEnd = 0.62,
+                            trimStartFrac = 0.00, trimEndFrac = 1.00,
+                            f1 = 430.0, f2 = 840.0, f3 = 1860.0, formantMix = 0.46,
+                            subGrowl = 0.42, rasp = 0.56, breath = 0.24, gurgle = 0.20,
+                            tremoloHz = 6.4, tremoloDepth = 0.22, helmFreq = 0.0,
+                            reverbTail = 0.19, seed = 322,
+                        )
+                    },
+                    {
+                        transformGroanSample(
+                            base = altGroanSamples,
+                            speedStart = 1.10, speedEnd = 0.84,
+                            trimStartFrac = 0.00, trimEndFrac = 1.00,
+                            f1 = 700.0, f2 = 1360.0, f3 = 2600.0, formantMix = 0.40,
+                            subGrowl = 0.14, rasp = 0.52, breath = 0.30, gurgle = 0.10,
+                            tremoloHz = 9.8, tremoloDepth = 0.16, helmFreq = 0.0,
+                            reverbTail = 0.14, seed = 323,
+                        )
+                    },
                 ))
                 loadVariants(CombatSound.PainGroanHelm, listOf(
                     {
@@ -351,6 +430,28 @@ class AudioEngine(
                             subGrowl = 0.24, rasp = 0.38, breath = 0.20, gurgle = 0.10,
                             tremoloHz = 7.0, tremoloDepth = 0.14, helmFreq = 420.0,
                             reverbTail = 0.15, seed = 415,
+                        )
+                    },
+                    {
+                        transformGroanSample(
+                            base = altGroanSamples,
+                            speedStart = 0.94, speedEnd = 0.78,
+                            trimStartFrac = 0.00, trimEndFrac = 1.00,
+                            f1 = 470.0, f2 = 880.0, f3 = 1860.0, formantMix = 0.46,
+                            subGrowl = 0.22, rasp = 0.42, breath = 0.20, gurgle = 0.10,
+                            tremoloHz = 7.6, tremoloDepth = 0.14, helmFreq = 375.0,
+                            reverbTail = 0.16, seed = 421,
+                        )
+                    },
+                    {
+                        transformGroanSample(
+                            base = altGroanSamples,
+                            speedStart = 1.08, speedEnd = 0.88,
+                            trimStartFrac = 0.02, trimEndFrac = 0.96,
+                            f1 = 580.0, f2 = 1080.0, f3 = 2080.0, formantMix = 0.44,
+                            subGrowl = 0.12, rasp = 0.40, breath = 0.24, gurgle = 0.06,
+                            tremoloHz = 8.8, tremoloDepth = 0.12, helmFreq = 485.0,
+                            reverbTail = 0.14, seed = 422,
                         )
                     },
                 ))
@@ -410,6 +511,28 @@ class AudioEngine(
                             reverbTail = 0.26, seed = 515,
                         )
                     },
+                    {
+                        transformGroanSample(
+                            base = altGroanSamples,
+                            speedStart = 0.88, speedEnd = 0.50,
+                            trimStartFrac = 0.00, trimEndFrac = 1.00,
+                            f1 = 520.0, f2 = 980.0, f3 = 2040.0, formantMix = 0.44,
+                            subGrowl = 0.38, rasp = 0.64, breath = 0.42, gurgle = 0.56,
+                            tremoloHz = 6.8, tremoloDepth = 0.28, helmFreq = 0.0,
+                            reverbTail = 0.28, seed = 521,
+                        )
+                    },
+                    {
+                        transformGroanSample(
+                            base = altGroanSamples,
+                            speedStart = 1.04, speedEnd = 0.58,
+                            trimStartFrac = 0.00, trimEndFrac = 1.00,
+                            f1 = 680.0, f2 = 1280.0, f3 = 2420.0, formantMix = 0.40,
+                            subGrowl = 0.24, rasp = 0.60, breath = 0.40, gurgle = 0.48,
+                            tremoloHz = 8.6, tremoloDepth = 0.26, helmFreq = 390.0,
+                            reverbTail = 0.26, seed = 522,
+                        )
+                    },
                 ))
                 loadVariants(CombatSound.EffortGrunt, listOf(
                     {
@@ -454,6 +577,28 @@ class AudioEngine(
                             subGrowl = 0.16, rasp = 0.26, breath = 0.26, gurgle = 0.0,
                             tremoloHz = 0.0, tremoloDepth = 0.0, helmFreq = 0.0,
                             reverbTail = 0.02, seed = 614,
+                        )
+                    },
+                    {
+                        transformGroanSample(
+                            base = altGroanSamples,
+                            speedStart = 1.18, speedEnd = 1.02,
+                            trimStartFrac = 0.00, trimEndFrac = 0.55,
+                            f1 = 540.0, f2 = 1060.0, f3 = 2240.0, formantMix = 0.34,
+                            subGrowl = 0.16, rasp = 0.34, breath = 0.26, gurgle = 0.0,
+                            tremoloHz = 0.0, tremoloDepth = 0.0, helmFreq = 0.0,
+                            reverbTail = 0.02, seed = 621,
+                        )
+                    },
+                    {
+                        transformGroanSample(
+                            base = altGroanSamples,
+                            speedStart = 1.32, speedEnd = 1.14,
+                            trimStartFrac = 0.02, trimEndFrac = 0.52,
+                            f1 = 680.0, f2 = 1320.0, f3 = 2560.0, formantMix = 0.42,
+                            subGrowl = 0.06, rasp = 0.36, breath = 0.28, gurgle = 0.0,
+                            tremoloHz = 0.0, tremoloDepth = 0.0, helmFreq = 0.0,
+                            reverbTail = 0.02, seed = 622,
                         )
                     },
                 ))
@@ -735,6 +880,8 @@ class AudioEngine(
             CombatSound.PainGroanHeavy,
             CombatSound.PainGroanHelm,
             CombatSound.DeathRattle -> 0.95f
+            CombatSound.DragonRoar -> 1.0f
+            CombatSound.DragonFire -> 0.90f
             CombatSound.BoneBreak,
             CombatSound.FleshGurgle -> 0.88f
             else -> 0.78f
@@ -864,13 +1011,21 @@ class AudioEngine(
         return out
     }
 
-    private fun loadBaseGroanSamples(): DoubleArray? {
-        val ctx = appContext ?: return null
-        return runCatching {
-            ctx.resources.openRawResource(R.raw.groan_base).use { input ->
-                decodeWavToMono22k(input.readBytes())
+    private fun loadAllBaseGroanSamples(): List<DoubleArray> {
+        val ctx = appContext ?: return emptyList()
+        val resIds = listOf(R.raw.groan_base, R.raw.groan_base_2)
+        val result = ArrayList<DoubleArray>(resIds.size)
+        for (resId in resIds) {
+            val decoded = runCatching {
+                ctx.resources.openRawResource(resId).use { input ->
+                    decodeWavToMono22k(input.readBytes())
+                }
+            }.getOrNull()
+            if (decoded != null && decoded.isNotEmpty()) {
+                result.add(decoded)
             }
-        }.getOrNull()
+        }
+        return result
     }
 
     /**
@@ -1346,6 +1501,62 @@ class AudioEngine(
             lp2 = lp2 * 0.94 + lp1 * 0.06
             val rumble = sin(2.0 * PI * 185.0 * (i.toDouble() / sampleRate)) * 0.08
             samples[i] = ((lp2 * 2.1 + rumble) * env * 0.78).coerceIn(-0.96, 0.96)
+        }
+        return toPcm16(samples)
+    }
+
+    private fun synthDragonRoar(duration: Double, seed: Int, baseShift: Double): ByteArray {
+        val count = (sampleRate * duration).toInt()
+        val samples = DoubleArray(count)
+        val rng = Random(seed)
+        val bp1 = BiquadBandpass().apply { configure(sampleRate.toDouble(), 240.0 * baseShift, q = 2.6) }
+        val bp2 = BiquadBandpass().apply { configure(sampleRate.toDouble(), 620.0 * baseShift, q = 3.2) }
+        val bp3 = BiquadBandpass().apply { configure(sampleRate.toDouble(), 1180.0 * baseShift, q = 3.8) }
+        var phase = 0.0
+        var subPhase = 0.0
+        var lpNoise = 0.0
+        for (i in 0 until count) {
+            val t = i.toDouble() / sampleRate
+            val frac = i.toDouble() / count
+            val env = when {
+                frac < 0.12 -> frac / 0.12
+                frac < 0.58 -> 1.0 - (frac - 0.12) * 0.25
+                else -> exp(-(frac - 0.58) * 3.8)
+            }
+            val pitchHz = (118.0 - 54.0 * frac + sin(t * 28.0) * 6.5) * baseShift
+            phase += 2.0 * PI * pitchHz / sampleRate
+            subPhase += PI * pitchHz / sampleRate
+            val glottal = sin(phase) * 0.5 + sin(phase * 2.0) * 0.35 + sin(phase * 3.0) * 0.22 + sin(subPhase) * 0.42
+            val noise = rng.nextDouble() * 2.0 - 1.0
+            lpNoise = lpNoise * 0.80 + noise * 0.20
+            val raw = glottal * 0.65 + lpNoise * 0.95
+            val shaped = bp1.process(raw) * 0.95 + bp2.process(raw) * 0.55 + bp3.process(raw) * 0.28 + raw * 0.25
+            val saturated = kotlin.math.tanh(shaped * 1.65)
+            samples[i] = (saturated * env * 0.92).coerceIn(-0.98, 0.98)
+        }
+        return toPcm16(samples)
+    }
+
+    private fun synthDragonFire(duration: Double, seed: Int): ByteArray {
+        val count = (sampleRate * duration).toInt()
+        val samples = DoubleArray(count)
+        val rng = Random(seed)
+        val midBp = BiquadBandpass().apply { configure(sampleRate.toDouble(), 520.0, q = 0.9) }
+        val highBp = BiquadBandpass().apply { configure(sampleRate.toDouble(), 1650.0, q = 1.4) }
+        var lp = 0.0
+        for (i in 0 until count) {
+            val t = i.toDouble() / sampleRate
+            val frac = i.toDouble() / count
+            val env = when {
+                frac < 0.08 -> frac / 0.08
+                frac < 0.72 -> 0.86 + sin(t * 36.0) * 0.14
+                else -> (1.0 - frac) / 0.28
+            }
+            val n = rng.nextDouble() * 2.0 - 1.0
+            lp = lp * 0.84 + n * 0.16
+            val crackle = if (rng.nextDouble() < 0.008) (rng.nextDouble() * 2.0 - 1.0) * 0.95 else 0.0
+            val roar = lp * 1.35 + midBp.process(n) * 0.75 + highBp.process(n) * 0.36 + crackle
+            samples[i] = (kotlin.math.tanh(roar * 1.2) * env * 0.84).coerceIn(-0.96, 0.96)
         }
         return toPcm16(samples)
     }

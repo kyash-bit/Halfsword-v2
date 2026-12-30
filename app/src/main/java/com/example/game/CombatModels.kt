@@ -355,6 +355,8 @@ enum class ParticleKind {
     WOOD,
     SHOCK_RING,
     TOMATO_SPLAT,
+    FLAME,
+    EMBER,
 }
 
 enum class ThrownItemKind {
@@ -605,6 +607,97 @@ sealed interface CombatSound {
     data object FleshGurgle : CombatSound
     data object BoneBreak : CombatSound
     data object CoinPurse : CombatSound
+    data object DragonRoar : CombatSound
+    data object DragonFire : CombatSound
+}
+
+enum class DragonPhase {
+    INACTIVE,
+    DESCENDING,
+    HOVERING,
+    WINDUP_FIRE,
+    BREATHING_FIRE,
+    RECOVERING,
+    DYING,
+    SLAIN,
+}
+
+class DragonState {
+    var phase: DragonPhase = DragonPhase.INACTIVE
+    var x: Float = 0f
+    var y: Float = 6.4f
+    var vx: Float = 0f
+    var vy: Float = 0f
+    var facing: Float = -1f
+    var hp: Float = 1f
+    var maxHp: Float = 1f
+    var phaseTimer: Float = 0f
+    var wingPhase: Float = 0f
+    var tailPhase: Float = 0f
+    var jawOpen: Float = 0f
+    var fireAngle: Float = -1.15f
+    var fireSweepDir: Float = 1f
+    var fireLength: Float = 3.9f
+    var hitFlashTimer: Float = 0f
+    var playerHitCooldown: Float = 0f
+    var enemyHitCooldown: Float = 0f
+    var fireDamageCooldownP: Float = 0f
+    var fireDamageCooldownE: Float = 0f
+    var deathTimer: Float = 0f
+    var fireSoundCooldown: Float = 0f
+    var pendingBonusGold: Int = 0
+    var hasSpawnedThisBout: Boolean = false
+    var slainDuringBout: Boolean = false
+    var pendingSpawnTimer: Float = -1f
+    var truceEndTimer: Float = -1f
+
+    val isActive: Boolean
+        get() = phase != DragonPhase.INACTIVE && phase != DragonPhase.SLAIN
+
+    val isTruceActive: Boolean
+        get() = isActive && phase != DragonPhase.DYING
+
+    val hpFraction: Float
+        get() = if (maxHp <= 0.001f) 0f else (hp / maxHp).coerceIn(0f, 1f)
+
+    fun reset() {
+        phase = DragonPhase.INACTIVE
+        x = 0f
+        y = 6.4f
+        vx = 0f
+        vy = 0f
+        facing = -1f
+        hp = 1f
+        maxHp = 1f
+        phaseTimer = 0f
+        wingPhase = 0f
+        tailPhase = 0f
+        jawOpen = 0f
+        fireAngle = -1.15f
+        fireSweepDir = 1f
+        fireLength = 3.9f
+        hitFlashTimer = 0f
+        playerHitCooldown = 0f
+        enemyHitCooldown = 0f
+        fireDamageCooldownP = 0f
+        fireDamageCooldownE = 0f
+        deathTimer = 0f
+        fireSoundCooldown = 0f
+        pendingBonusGold = 0
+        hasSpawnedThisBout = false
+        slainDuringBout = false
+        pendingSpawnTimer = -1f
+        truceEndTimer = -1f
+    }
+
+    /** World position of dragon's jaw/snout origin for fire breath and head hitbox. */
+    fun headPos(): Pair<Float, Float> {
+        val bob = kotlin.math.sin(wingPhase * 0.9f) * 0.06f
+        return (x + facing * 1.18f) to (y + 0.36f + bob)
+    }
+
+    /** World center of the dragon's muscular chest/torso. */
+    fun bodyCenter(): Pair<Float, Float> = x to y
 }
 
 @Immutable
@@ -694,6 +787,10 @@ data class CombatHudState(
     val lastHitTime: Float = 0f,
     val goldReward: Int = 0,
     val cheatsActive: Boolean = false,
+    val dragonActive: Boolean = false,
+    val dragonHp: Float = 0f,
+    val dragonPhase: DragonPhase = DragonPhase.INACTIVE,
+    val dragonSlainBonus: Boolean = false,
 ) {
     val localFallen: Boolean get() = if (isLocalHost) playerFallen else enemyFallen
     val localDead: Boolean get() = if (isLocalHost) playerDead else enemyDead

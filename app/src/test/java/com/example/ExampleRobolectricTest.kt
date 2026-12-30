@@ -153,4 +153,171 @@ class ExampleRobolectricTest {
     assertTrue("Expected distinct PCM output across variants", !lightSharp.contentEquals(helmMuffled))
     audio.release()
   }
+
+  @Test
+  fun `lan compact wire codec round trips input and state accurately`() {
+    val input = com.example.game.FighterControlInput(
+      moveX = -0.82f,
+      handTargetX = 0.44f,
+      handTargetY = 1.38f,
+      bladeLocalAngle = -0.27f,
+      thrustBoost = 0.65f,
+      wantsGuard = true,
+      wantsHalfSword = false,
+      isDraggingBlade = true,
+    )
+    val encodedInput = LanMultiplayerManager.encodeCompactInput(
+      input = input,
+      triggerKick = true,
+      standUpTaps = 7L,
+      yielded = true,
+      seq = 42L,
+    )
+    val decodedInput = LanMultiplayerManager.decodeCompactInput(encodedInput, peerId = "guest_1")
+    assertTrue("Expected decoded input", decodedInput != null)
+    decodedInput!!
+    assertEquals(42L, decodedInput.seq)
+    assertEquals(-0.82, decodedInput.moveX, 0.002)
+    assertEquals(0.44, decodedInput.handTargetX, 0.002)
+    assertEquals(1.38, decodedInput.handTargetY, 0.002)
+    assertEquals(-0.27, decodedInput.bladeLocalAngle, 0.002)
+    assertEquals(0.65, decodedInput.thrustBoost, 0.02)
+    assertEquals(7L, decodedInput.standUpTaps)
+    assertTrue(decodedInput.wantsGuard)
+    assertTrue(!decodedInput.wantsHalfSword)
+    assertTrue(decodedInput.triggerKick)
+    assertTrue(decodedInput.draggingBlade)
+    assertTrue(decodedInput.yielded)
+
+    val state = com.example.game.DuelLiveStateDoc(
+      id = "live",
+      hostId = "host_1",
+      seq = 123L,
+      roundNumber = 3L,
+      boutTime = 14.52,
+      outcome = "NONE",
+      statusBanner = "CLASH|HEAVY",
+      landedHits = 4L,
+      parries = 6L,
+      gapCrits = 1L,
+      p1X = -0.915,
+      p1Vx = 1.24,
+      p1Hp = 0.785,
+      p1Stamina = 0.62,
+      p1Balance = 0.88,
+      p1Bleed = 0.12,
+      p1HandX = -0.412,
+      p1HandY = 1.315,
+      p1BladeAngle = 0.425,
+      p1Lean = -0.14,
+      p1StandUp = 0.0,
+      p1Grip = com.example.game.GripMode.HALF_SWORD.name,
+      p1Guard = true,
+      p1Fallen = false,
+      p1Dead = false,
+      p1Decap = false,
+      p1HelmOff = true,
+      p2X = 0.842,
+      p2Vx = -0.95,
+      p2Hp = 0.542,
+      p2Stamina = 0.48,
+      p2Balance = 0.67,
+      p2Bleed = 0.35,
+      p2HandX = 0.312,
+      p2HandY = 1.210,
+      p2BladeAngle = 2.615,
+      p2Lean = 0.21,
+      p2StandUp = 0.45,
+      p2Grip = com.example.game.GripMode.STANDARD.name,
+      p2Guard = false,
+      p2Fallen = true,
+      p2Dead = false,
+      p2Decap = false,
+      p2HelmOff = false,
+    )
+    val encodedState = LanMultiplayerManager.encodeCompactState(state)
+    assertTrue("Expected compact state packet < 280 bytes, was ${encodedState.length}", encodedState.length < 280)
+    val decodedState = LanMultiplayerManager.decodeCompactState(encodedState, hostId = "host_1")
+    assertTrue("Expected decoded state", decodedState != null)
+    decodedState!!
+    assertEquals(123L, decodedState.seq)
+    assertEquals(3L, decodedState.roundNumber)
+    assertEquals(14.52, decodedState.boutTime, 0.02)
+    assertEquals("CLASH HEAVY", decodedState.statusBanner)
+    assertEquals(4L, decodedState.landedHits)
+    assertEquals(6L, decodedState.parries)
+    assertEquals(1L, decodedState.gapCrits)
+    assertEquals(-0.915, decodedState.p1X, 0.002)
+    assertEquals(com.example.game.GripMode.HALF_SWORD.name, decodedState.p1Grip)
+    assertTrue(decodedState.p1Guard)
+    assertTrue(decodedState.p1HelmOff)
+    assertTrue(!decodedState.p1Fallen)
+    assertEquals(0.842, decodedState.p2X, 0.002)
+    assertEquals(com.example.game.GripMode.STANDARD.name, decodedState.p2Grip)
+    assertTrue(decodedState.p2Fallen)
+    assertTrue(!decodedState.p2Guard)
+    assertEquals(0.45, decodedState.p2StandUp, 0.02)
+  }
+
+  @Test
+  fun `second groan wav decodes and differs from first groan sample`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val audio = com.example.game.AudioEngine(cacheDir = null, appContext = context)
+    val bytes1 = context.resources.openRawResource(R.raw.groan_base).use { it.readBytes() }
+    val bytes2 = context.resources.openRawResource(R.raw.groan_base_2).use { it.readBytes() }
+    val g1 = audio.decodeWavToMono22k(bytes1)
+    val g2 = audio.decodeWavToMono22k(bytes2)
+    assertTrue("Expected groan_base_2 to decode cleanly", g2 != null && g2.size > 1000)
+    assertTrue("Expected groan_base and groan_base_2 to differ", !g1!!.contentEquals(g2!!))
+    audio.release()
+  }
+
+  @Test
+  fun `dragon event cheat toggles 50 pct mode and dragon truce lets fighters slay dragon`() {
+    val entry = com.example.game.CheatCatalog.byId["dragon_event_50"]
+    assertTrue("Expected dragon_event_50 cheat entry", entry != null)
+    val mods = com.example.game.CheatCatalog.resolve(setOf("dragon_event_50"))
+    assertTrue("Expected dragonEvent50 resolved true", mods.dragonEvent50)
+
+    val summon = com.example.game.CheatCatalog.byId["summon_dragon"]
+    assertTrue("Expected summon_dragon cheat entry", summon != null)
+
+    val engine = com.example.game.PhysicsEngine()
+    engine.startBout(
+      playerTier = com.example.game.ArmorTier.KNIGHT,
+      playerWeapon = com.example.game.WeaponType.LONGSWORD,
+      enemyTier = com.example.game.ArmorTier.SOLDIER,
+      enemyWeapon = com.example.game.WeaponType.HALBERD,
+    )
+    assertTrue("Expected dragon event to start cleanly", engine.triggerDragonEventNow())
+    assertTrue("Expected truce active when dragon appears", engine.dragon.isTruceActive)
+
+    // Step dragon descent + hover while positioning player & enemy beneath it
+    val pStartHp = engine.player.hp
+    engine.player.x = -0.35f
+    engine.enemy.x = 0.35f
+    val strikeDragon = com.example.game.FighterControlInput(
+      moveX = 0f,
+      handTargetX = 0.32f,
+      handTargetY = 1.85f,
+      bladeLocalAngle = 1.35f,
+      isDraggingBlade = true,
+      thrustBoost = 0.8f,
+    )
+    repeat(180) {
+      engine.stepFrame(1f / 60f, strikeDragon)
+    }
+    assertTrue("Expected fighters to hurt or slay dragon without hurting each other pre-fire", engine.dragon.hp < engine.dragon.maxHp)
+    // Verify forced lethal strike slays dragon and yields +150 bonus gold
+    engine.dragon.hp = 0.05f
+    engine.dragon.y = 1.72f
+    engine.dragon.playerHitCooldown = 0f
+    engine.dragon.phase = com.example.game.DragonPhase.RECOVERING
+    engine.player.x = -0.25f
+    repeat(40) {
+      engine.stepFrame(1f / 60f, strikeDragon)
+    }
+    assertTrue("Expected dragon slain bonus flag", engine.dragon.slainDuringBout)
+    assertEquals("Expected +150 bonus gold award after slaying dragon", 150, engine.drainDragonBonusGold())
+  }
 }

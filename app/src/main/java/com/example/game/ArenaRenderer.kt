@@ -312,10 +312,24 @@ class ArenaRenderer {
                 drawDroppedWeapon(dropped[i], ::wx, ::wy, ppu, goreQuality = effectiveGore)
             }
 
+            // 3b. Crimson Dragon ominous sky haze, wing shadow & scorch bounce light
+            if (engine.dragon.isActive) {
+                with(DragonRenderer) {
+                    drawDragonBackdropGlow(engine.dragon, ::wx, floorTopY, ppu)
+                }
+            }
+
             // 4. Cast shadows under both fighters
             if (renderDetQ != QualityLevel.NONE) {
                 drawShadow(engine.player, ::wx, floorTopY, ppu)
                 drawShadow(engine.enemy, ::wx, floorTopY, ppu)
+            }
+
+            // 4b. Detailed articulated Red Dragon descending into the pit
+            if (engine.dragon.isActive) {
+                with(DragonRenderer) {
+                    drawDragon(engine.dragon, ::wx, ::wy, ppu, frameTimeSec)
+                }
             }
 
             // 5. Render fighters + rolling severed heads / popped helmets
@@ -331,6 +345,11 @@ class ArenaRenderer {
             }
             if (engine.thrownProjectiles.isNotEmpty()) {
                 drawThrownProjectiles(engine.thrownProjectiles, ::wx, ::wy, ppu)
+            }
+            if (engine.dragon.isActive) {
+                with(DragonRenderer) {
+                    drawDragonFireBreath(engine.dragon, ::wx, ::wy, ppu, frameTimeSec)
+                }
             }
         } finally {
             ArmorRenderer.activeDetailLevel = QualityLevel.HIGH
@@ -492,6 +511,18 @@ class ArenaRenderer {
                         val rad = max(3f, p.size * ppu * (1f + (1f - alpha) * 0.45f))
                         softPaint.color = p.colorHex.toInt()
                         softPaint.alpha = (alpha * 235f).toInt().coerceIn(8, 240)
+                        nc.drawCircle(px, py, rad, softPaint)
+                    }
+                    ParticleKind.FLAME -> {
+                        val rad = max(4f, p.size * ppu * (1f + (1f - alpha) * 1.15f))
+                        softPaint.color = p.colorHex.toInt()
+                        softPaint.alpha = (alpha * 210f).toInt().coerceIn(10, 225)
+                        nc.drawCircle(px, py, rad, softPaint)
+                    }
+                    ParticleKind.EMBER -> {
+                        val rad = max(2.2f, p.size * ppu)
+                        softPaint.color = p.colorHex.toInt()
+                        softPaint.alpha = (alpha * 245f).toInt().coerceIn(12, 250)
                         nc.drawCircle(px, py, rad, softPaint)
                     }
                 }

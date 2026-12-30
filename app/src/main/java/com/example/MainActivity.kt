@@ -64,8 +64,6 @@ class MainActivity : ComponentActivity() {
                 val cheats by vm.cheats.collectAsStateWithLifecycle()
                 val mpSession by vm.multiplayerSession.collectAsStateWithLifecycle()
                 val lanRoom by lanVm.activeRoom.collectAsStateWithLifecycle()
-                val lanOpponentInput by lanVm.opponentInput.collectAsStateWithLifecycle()
-                val lanLiveState by lanVm.liveState.collectAsStateWithLifecycle()
                 val context = LocalContext.current
                 val firebaseAuth = remember(context) { safeAuthOrNull(context) }
                 val currentUser by remember(firebaseAuth) {
@@ -177,15 +175,21 @@ class MainActivity : ComponentActivity() {
                     }
                 }
 
-                LaunchedEffect(lanOpponentInput) {
-                    if (mpSession?.roomCode?.startsWith("LAN") == true) {
-                        vm.onRemoteEnemyInputReceived(lanOpponentInput)
-                    }
-                }
-
-                LaunchedEffect(lanLiveState) {
-                    if (mpSession?.roomCode?.startsWith("LAN") == true) {
-                        vm.onRemoteLiveStateReceived(lanLiveState)
+                DisposableEffect(lanVm, vm) {
+                    lanVm.setRealtimeListeners(
+                        onInput = { doc ->
+                            if (vm.multiplayerSession.value?.roomCode?.startsWith("LAN") == true) {
+                                vm.onRemoteEnemyInputDirect(doc)
+                            }
+                        },
+                        onState = { doc ->
+                            if (vm.multiplayerSession.value?.roomCode?.startsWith("LAN") == true) {
+                                vm.onRemoteLiveStateDirect(doc)
+                            }
+                        },
+                    )
+                    onDispose {
+                        lanVm.setRealtimeListeners(null, null)
                     }
                 }
 
@@ -299,6 +303,7 @@ class MainActivity : ComponentActivity() {
                                 onExitToTitle = { vm.navigateTo(ScreenRoute.TITLE) },
                                 onOpenArmory = { vm.navigateTo(ScreenRoute.ARMORY) },
                                 onLocalSetupExit = { vm.navigateTo(ScreenRoute.LOCAL) },
+                                lanViewModel = if (mpSession?.roomCode?.startsWith("LAN") == true) lanVm else null,
                                 onMultiplayerRematch = {
                                     val session = mpSession
                                     if (session != null && session.roomCode.startsWith("LAN")) {

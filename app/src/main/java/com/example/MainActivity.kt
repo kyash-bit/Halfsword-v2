@@ -41,7 +41,6 @@ import com.example.ui.ArmoryScreen
 import com.example.ui.IntroSplashOverlay
 import com.example.ui.LanMultiplayerScreen
 import com.example.ui.LocalArmoryScreen
-import com.example.ui.LocalModeScreen
 import com.example.ui.MultiplayerAuthScreen
 import com.example.ui.MultiplayerLobbyScreen
 import com.example.ui.TitleScreen
@@ -223,34 +222,21 @@ class MainActivity : ComponentActivity() {
                                     settingsActions = vm.settingsActions,
                                     onDispatchDemoSounds = vm::playDemoSoundQueue,
                                 )
-                                ScreenRoute.LOCAL -> LocalModeScreen(
-                                    savedSetup = savedLocalSetup,
-                                    onSetupChanged = vm::saveLocalSetup,
-                                    onStartLocalBout = { p1Name, p1Tier, p1Weapon, p2Name, p2Tier, p2Weapon, twoPlayer ->
-                                        vm.startLocalBout(
-                                            p1Name = p1Name,
-                                            p1Tier = p1Tier,
-                                            p1Weapon = p1Weapon,
-                                            p2Name = p2Name,
-                                            p2Tier = p2Tier,
-                                            p2Weapon = p2Weapon,
-                                            twoPlayer = twoPlayer,
-                                            p1Loadout = savedLocalSetup.p1Loadout,
-                                            p2Loadout = savedLocalSetup.p2Loadout,
-                                        )
-                                    },
-                                    onOpenArmory = { vm.navigateTo(ScreenRoute.LOCAL_ARMORY) },
-                                    onBack = { vm.navigateTo(ScreenRoute.TITLE) },
-                                )
+                                ScreenRoute.LOCAL,
                                 ScreenRoute.LOCAL_ARMORY -> LocalArmoryScreen(
                                     savedSetup = savedLocalSetup,
                                     onSetupChanged = vm::saveLocalSetup,
                                     onStartLocalBout = {
+                                        val cleanP2 = if (savedLocalSetup.p2Name.equals("AI KNIGHT", ignoreCase = true)) {
+                                            "PLAYER 2"
+                                        } else {
+                                            savedLocalSetup.p2Name
+                                        }
                                         vm.startLocalBout(
-                                            p1Name = savedLocalSetup.p1Name,
+                                            p1Name = savedLocalSetup.p1Name.ifBlank { "PLAYER 1" },
                                             p1Tier = savedLocalSetup.p1Tier,
                                             p1Weapon = savedLocalSetup.p1Weapon,
-                                            p2Name = savedLocalSetup.p2Name,
+                                            p2Name = cleanP2.ifBlank { "PLAYER 2" },
                                             p2Tier = savedLocalSetup.p2Tier,
                                             p2Weapon = savedLocalSetup.p2Weapon,
                                             twoPlayer = true,
@@ -258,7 +244,7 @@ class MainActivity : ComponentActivity() {
                                             p2Loadout = savedLocalSetup.p2Loadout,
                                         )
                                     },
-                                    onBack = { vm.navigateTo(ScreenRoute.LOCAL) },
+                                    onBack = { vm.navigateTo(ScreenRoute.MULTIPLAYER) },
                                 )
                             ScreenRoute.ARMORY -> ArmoryScreen(
                                 progress = progress,

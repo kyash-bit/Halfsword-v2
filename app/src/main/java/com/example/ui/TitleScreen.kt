@@ -35,11 +35,10 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.EmojiEvents
 import androidx.compose.material.icons.filled.Groups
 import androidx.compose.material.icons.filled.LocalFireDepartment
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.MilitaryTech
 import androidx.compose.material.icons.filled.Paid
 import androidx.compose.material.icons.filled.Settings
@@ -408,8 +407,9 @@ fun TitleScreen(
                             horizontalArrangement = Arrangement.spacedBy(2.dp),
                             modifier = Modifier.padding(horizontal = 4.dp),
                         ) {
-                            // Cheats button
-                            val cheatsBorder = if (cheats.anyCombatActive) ArterialCrimson else if (cheats.unlocked) ForgedGold else Color.Transparent
+                            // Admin Panel button
+                            val adminCyan = Color(0xFF47C5FB)
+                            val cheatsBorder = if (cheats.anyCombatActive) ForgedGold else if (cheats.unlocked) adminCyan else Color.Transparent
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -419,7 +419,7 @@ fun TitleScreen(
                                     .background(
                                         when {
                                             cheats.anyCombatActive -> Oxblood.copy(alpha = 0.85f)
-                                            cheats.unlocked -> ForgedGold.copy(alpha = 0.14f)
+                                            cheats.unlocked -> adminCyan.copy(alpha = 0.14f)
                                             else -> Color.Transparent
                                         },
                                     )
@@ -435,18 +435,26 @@ fun TitleScreen(
                                     .testTag("title_cheats_button"),
                             ) {
                                 Icon(
-                                    imageVector = if (cheats.unlocked) Icons.Default.LockOpen else Icons.Default.Lock,
-                                    contentDescription = "Cheats",
-                                    tint = if (cheats.unlocked || cheats.anyCombatActive) ForgedGold else ParchmentMuted,
-                                    modifier = Modifier.size(16.dp),
+                                    imageVector = Icons.Default.AdminPanelSettings,
+                                    contentDescription = "Admin Panel",
+                                    tint = when {
+                                        cheats.anyCombatActive -> ForgedGold
+                                        cheats.unlocked -> adminCyan
+                                        else -> ParchmentMuted
+                                    },
+                                    modifier = Modifier.size(17.dp),
                                 )
                                 Text(
-                                    text = "CHEATS",
+                                    text = "ADMIN",
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontWeight = FontWeight.Bold,
                                         letterSpacing = 1.2.sp,
                                     ),
-                                    color = if (cheats.unlocked || cheats.anyCombatActive) ForgedGold else ParchmentBright,
+                                    color = when {
+                                        cheats.anyCombatActive -> ForgedGold
+                                        cheats.unlocked -> adminCyan
+                                        else -> ParchmentBright
+                                    },
                                     maxLines = 1,
                                     softWrap = false,
                                 )

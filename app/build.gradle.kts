@@ -16,8 +16,11 @@ android {
     applicationId = "com.aistudio.ironbound.dvkqrm"
     minSdk = 24
     targetSdk = 37
-    versionCode = 21
-    versionName = "3.0"
+    val overrideVersionCode = (project.findProperty("appVersionCode") as? String)?.toIntOrNull()
+      ?: System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull()?.let { 1000 + it }
+    val overrideVersionName = (project.findProperty("appVersionName") as? String)?.takeIf { it.isNotBlank() }
+    versionCode = overrideVersionCode ?: 100
+    versionName = overrideVersionName ?: "3.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

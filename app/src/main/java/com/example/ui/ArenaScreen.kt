@@ -37,10 +37,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.AdminPanelSettings
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.LocalFireDepartment
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Paid
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
@@ -416,13 +415,13 @@ private fun ArenaTopHud(
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.Default.LockOpen,
+                            imageVector = Icons.Default.AdminPanelSettings,
                             contentDescription = null,
                             tint = ForgedGold,
-                            modifier = Modifier.size(11.dp),
+                            modifier = Modifier.size(12.dp),
                         )
                         Text(
-                            text = "CHEAT ACTIVE",
+                            text = "ADMIN ACTIVE",
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.Bold,
@@ -1187,7 +1186,7 @@ private fun ArenaOverlays(
                         if (!hud.isLocalPvp) {
                             OutlinedButton(
                                 onClick = { onShowCheatsDialog(true) },
-                                border = BorderStroke(1.dp, if (cheats.unlocked) ForgedGold else IronBorder),
+                                border = BorderStroke(1.dp, if (cheats.unlocked) Color(0xFF47C5FB) else IronBorder),
                                 shape = RoundedCornerShape(8.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -1195,16 +1194,16 @@ private fun ArenaOverlays(
                                     .testTag("pause_cheats_button"),
                             ) {
                                 Icon(
-                                    imageVector = if (cheats.unlocked) Icons.Default.LockOpen else Icons.Default.Lock,
+                                    imageVector = Icons.Default.AdminPanelSettings,
                                     contentDescription = null,
-                                    tint = if (cheats.unlocked) ForgedGold else ParchmentMuted,
-                                    modifier = Modifier.size(16.dp),
+                                    tint = if (cheats.unlocked) Color(0xFF47C5FB) else ParchmentMuted,
+                                    modifier = Modifier.size(17.dp),
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = "CHEATS",
+                                    text = "ADMIN PANEL",
                                     style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 1.2.sp),
-                                    color = if (cheats.unlocked) ForgedGold else ParchmentBright,
+                                    color = if (cheats.unlocked) Color(0xFF47C5FB) else ParchmentBright,
                                 )
                             }
                         }

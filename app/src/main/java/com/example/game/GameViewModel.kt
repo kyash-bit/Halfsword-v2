@@ -633,6 +633,14 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
                 viewModelScope.launch { progressStore.resetToLevelOne() }
                 "RESET TO LEVEL 1"
             }
+            is CheatEffect.AddStreak -> {
+                winStreak = (winStreak + e.delta).coerceAtLeast(0)
+                _progress.update { it.copy(bestStreak = max(it.bestStreak, winStreak)) }
+                if (inArena) {
+                    _hudState.value = physics.snapshotHud(isPaused, isTournamentMode, currentTierIndex, winStreak, lastBoutGoldReward)
+                }
+                "STREAK +${e.delta} (NOW $winStreak)"
+            }
             CheatEffect.HealPlayer -> if (inArena) {
                 physics.healPlayerFull(); "PLAYER HEALED"
             } else "ENTER ARENA TO HEAL"
@@ -644,6 +652,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             } else "ENTER ARENA FIRST"
             CheatEffect.SlayEnemy -> if (inArena) {
                 cheatSlayEnemyNow(); "FOE SLAIN"
+            } else "ENTER ARENA FIRST"
+            CheatEffect.InstantWinBout -> if (inArena) {
+                cheatSlayEnemyNow(); "INSTANT VICTORY EXECUTED"
             } else "ENTER ARENA FIRST"
             CheatEffect.StaggerEnemy -> if (inArena) {
                 physics.staggerEnemyNow(); "FOE STAGGERED"
@@ -663,9 +674,82 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             is CheatEffect.SetEnemyTier -> if (inArena) {
                 physics.setEnemyTierNow(e.tier); "FOE: ${e.tier.title.uppercase()}"
             } else "ENTER ARENA FIRST"
+            is CheatEffect.SetPlayerTier -> {
+                selectPlayerTier(e.tier)
+                if (inArena) physics.setPlayerTierNow(e.tier)
+                "P1 ARMOR: ${e.tier.title.uppercase()}"
+            }
             CheatEffect.SummonDragon -> if (inArena) {
                 if (physics.triggerDragonEventNow()) "RED DRAGON DESCENDS!" else "DRAGON UNAVAILABLE"
             } else "ENTER ARENA FIRST"
+            CheatEffect.HealBoth -> if (inArena) {
+                physics.adminHealBoth(); "BOTH FIGHTERS HEALED"
+            } else "ENTER ARENA FIRST"
+            CheatEffect.FullRecover -> if (inArena) {
+                physics.adminFullRecoverPlayer(); "P1 FULLY RESTORED"
+            } else "ENTER ARENA FIRST"
+            CheatEffect.RestorePlayerLimbs -> if (inArena) {
+                physics.adminRestorePlayerLimbs(); "P1 LIMBS RESTORED"
+            } else "ENTER ARENA FIRST"
+            CheatEffect.SlayDragonNow -> if (inArena) {
+                if (physics.adminSlayDragonNow()) "ACTIVE WYRM SLAIN! +500G" else "NO ACTIVE WYRM"
+            } else "ENTER ARENA FIRST"
+            CheatEffect.HealDragonNow -> if (inArena) {
+                if (physics.adminHealDragonNow()) "WYRM HEALED TO 100%" else "NO ACTIVE WYRM"
+            } else "ENTER ARENA FIRST"
+            CheatEffect.ForceMountDragon -> if (inArena) {
+                if (physics.adminForceMountDragon()) "LEAPING ON WYRM!" else "MOUNT UNAVAILABLE"
+            } else "ENTER ARENA FIRST"
+            CheatEffect.DragonForceRage -> if (inArena) {
+                if (physics.adminRageDragon()) "WYRM ENRAGED!" else "WYRM UNAVAILABLE"
+            } else "ENTER ARENA FIRST"
+            CheatEffect.SmiteEnemy -> if (inArena) {
+                physics.adminSmiteEnemy(); "FOE SMITED!"
+            } else "ENTER ARENA FIRST"
+            CheatEffect.LaunchEnemy -> if (inArena) {
+                physics.adminLaunchEnemy(); "FOE LAUNCHED!"
+            } else "ENTER ARENA FIRST"
+            CheatEffect.SwapPositions -> if (inArena) {
+                physics.adminSwapPositions(); "POSITIONS SWAPPED"
+            } else "ENTER ARENA FIRST"
+            CheatEffect.ClearGoreNow -> if (inArena) {
+                physics.adminClearGore(); "GORE & DEBRIS PURGED"
+            } else "ENTER ARENA FIRST"
+            CheatEffect.SeverEnemyArm -> if (inArena) {
+                physics.adminSeverEnemyArm(isWeaponArm = true); "FOE SWORD ARM SEVERED"
+            } else "ENTER ARENA FIRST"
+            CheatEffect.SeverEnemyOffArm -> if (inArena) {
+                physics.adminSeverEnemyArm(isWeaponArm = false); "FOE OFF-ARM SEVERED"
+            } else "ENTER ARENA FIRST"
+            CheatEffect.BreakEnemyPoise -> if (inArena) {
+                physics.adminBreakEnemyPoise(); "FOE POISE SHATTERED"
+            } else "ENTER ARENA FIRST"
+            CheatEffect.FirestormBurst -> if (inArena) {
+                physics.adminFirestormBurst(); "FIRESTORM TRIGGERED!"
+            } else "ENTER ARENA FIRST"
+            CheatEffect.ResetBoutNow -> if (inArena) {
+                physics.adminResetBoutState(); "BOUT RESET TO START"
+            } else "ENTER ARENA FIRST"
+            CheatEffect.MirrorEnemyToPlayer -> if (inArena) {
+                physics.adminCloneFoeGearToPlayer(); "CLONED FOE LOADOUT"
+            } else "ENTER ARENA FIRST"
+            CheatEffect.MirrorPlayerToEnemy -> if (inArena) {
+                physics.adminClonePlayerGearToFoe(); "MIRRORED GEAR TO FOE"
+            } else "ENTER ARENA FIRST"
+            CheatEffect.MaxAccount -> {
+                grantCheatGold(999_999)
+                cheatUnlockAllWeapons()
+                val lvl = max(_progress.value.highestLevelReached, 100)
+                _progress.update {
+                    it.copy(
+                        highestLevelReached = lvl,
+                        bestLevelCleared = max(it.bestLevelCleared, lvl - 1),
+                        highestUnlockedTier = ArmorTier.entries.lastIndex,
+                    )
+                }
+                viewModelScope.launch { progressStore.setLevel(lvl) }
+                "MAX ACCOUNT APPLIED"
+            }
             else -> entry.name.uppercase()
         }
     }

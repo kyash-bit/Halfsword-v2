@@ -406,7 +406,11 @@ class PhysicsEngine {
      */
     fun rollDragonEventForBout() {
         if (isDemoMode || isMultiplayerMode || isLocalPvpMode || dragon.hasSpawnedThisBout) return
-        val chance = if (allowCheats() && cheats.mods.dragonEvent50) 0.50f else 0.10f
+        val chance = when {
+            allowCheats() && cheats.mods.dragonAlways -> 1.0f
+            allowCheats() && cheats.mods.dragonEvent50 -> 0.50f
+            else -> 0.10f
+        }
         if (rng.nextFloat() < chance) {
             dragon.pendingSpawnTimer = 3.2f + rng.nextFloat() * 3.8f
         } else {
@@ -793,6 +797,12 @@ class PhysicsEngine {
                         val raw = aiDuelist.computeInput(enemy, player, remainingSteps * FIXED_DT, boutTime)
                         if (allowCheats() && cheats.mods.aiDefenseMult < 0.5f) raw.wantsGuard = false
                         if (allowCheats() && cheats.mods.aiAggressionMult < 0.35f) raw.triggerKick = false
+                        if (allowCheats() && cheats.mods.enemyBerserk) {
+                            raw.wantsGuard = false
+                            raw.moveX = if (player.x >= enemy.x) 1f else -1f
+                            raw.isDraggingBlade = true
+                            raw.thrustBoost = max(raw.thrustBoost, 0.75f)
+                        }
                         cachedAiInput = raw
                         raw
                     }
@@ -995,7 +1005,8 @@ class PhysicsEngine {
         // Combat interactions when bout is active
         if (outcome == BoutOutcome.NONE) {
             if (dragon.isActive) {
-                stepDragonEvent(dt)
+                val dragonDt = if (allowCheats()) dt * cheats.mods.dragonSpeedMult.coerceIn(0.25f, 3.0f) else dt
+                stepDragonEvent(dragonDt)
             }
             if (dragon.truceEndTimer > 0f) {
                 dragon.truceEndTimer -= dt
@@ -2060,18 +2071,21 @@ class PhysicsEngine {
             if (!isIronTarget) {
                 defender.balance = max(0f, defender.balance - ((0.10f + bluntShock * 0.36f) * zoneMult / defender.poiseScale))
             }
+            val isImmovableTarget = defender.isPlayer && allowCheats() && cheats.mods.immovablePlayer
             val kbCheat = if (attacker.isPlayer && allowCheats()) cheats.mods.knockbackMult else 1f
-            defender.vx += attacker.facing * (0.95f + velocityFactor * 1.15f) * kbCheat
-            defender.leanVel -= attacker.facing * (2.0f + velocityFactor * 1.6f) * kbCheat.coerceAtMost(3f)
+            if (!isImmovableTarget) {
+                defender.vx += attacker.facing * (0.95f + velocityFactor * 1.15f) * kbCheat
+                defender.leanVel -= attacker.facing * (2.0f + velocityFactor * 1.6f) * kbCheat.coerceAtMost(3f)
+            }
             defender.lastHitZone = zone
             defender.lastHitDirX = attacker.facing
 
             // Living micro-recoil snaps the struck body zone immediately on impact
-            val snap = (0.09f + velocityFactor * 0.08f).coerceAtMost(0.20f)
+            val snap = if (isImmovableTarget) 0f else (0.09f + velocityFactor * 0.08f).coerceAtMost(0.20f)
             when (zone) {
                 HitZone.HEAD -> {
                     defender.recoilHeadX += attacker.facing * snap * 1.35f
-                    defender.recoilHeadY += 0.045f
+                    defender.recoilHeadY += if (isImmovableTarget) 0f else 0.045f
                     defender.recoilTorsoX += attacker.facing * snap * 0.45f
                 }
                 HitZone.NECK -> {
@@ -2084,7 +2098,8 @@ class PhysicsEngine {
             }
 
             val isDeflectedOnPlate = !isOhkHit && armorBlock > 0.48f && attacker.weapon.bluntDamage < 0.25f && !isHalfSwordThrust
-            val isGapCrit = isOhkHit || (isHalfSwordThrust && (zone == HitZone.HEAD || zone == HitZone.NECK)) ||
+            val forceHyperCrit = attacker.isPlayer && allowCheats() && cheats.mods.hyperCrit
+            val isGapCrit = isOhkHit || forceHyperCrit || (isHalfSwordThrust && (zone == HitZone.HEAD || zone == HitZone.NECK)) ||
                 (zone == HitZone.NECK && finalDamage > 0.13f)
             val willBeLethal = !isGodTarget && defender.hp <= 0.035f
 
@@ -2093,6 +2108,17 @@ class PhysicsEngine {
                 lastHitZone = zone
                 lastHitTime = boutTime
                 if (isGapCrit) gapCrits++
+                if (allowCheats() && cheats.mods.shieldBreaker) {
+                    defender.guardHold = false
+                    defender.balance = max(0f, defender.balance - 0.55f)
+                    defender.stunTimer = max(defender.stunTimer, 0.55f)
+                    spawnShockRing(zx, zy, 0xFFE5A454)
+                }
+                if (allowCheats() && cheats.mods.bloodNova) {
+                    spawnShockRing(zx, zy, 0xFFB8120EL)
+                    spawnBloodSpray(zx, zy, attacker.facing, 28, severe = true)
+                    spawnScreenBlood(2)
+                }
             }
 
             if (isDeflectedOnPlate) {
@@ -2208,10 +2234,14 @@ class PhysicsEngine {
                     triggerHelmPopOff(defender, attacker.facing * (2.2f + velocityFactor * 1.5f))
                 }
 
-                val hsScale = if (allowCheats()) cheats.mods.hitstopMult else 1f
+                val hsScale = if (allowCheats()) {
+                    if (cheats.mods.zeroHitstop) 0f else cheats.mods.hitstopMult
+                } else 1f
                 defender.stunTimer = max(defender.stunTimer, (0.14f + finalDamage * 0.72f).coerceAtMost(0.58f))
                 val extraHitStop = if (didSeverWeaponArm || didSeverOffArm || canDecap) 0.048f else if (isRiposte) 0.022f else 0f
-                hitStopTimer = max(hitStopTimer, (0.026f + finalDamage * 0.08f + extraHitStop).coerceIn(0.026f, 0.105f) * hsScale)
+                if (hsScale > 0f) {
+                    hitStopTimer = max(hitStopTimer, (0.026f + finalDamage * 0.08f + extraHitStop).coerceIn(0.026f, 0.105f) * hsScale)
+                }
                 shakeIntensity = max(shakeIntensity, (0.08f + finalDamage * 0.38f + if (didSeverWeaponArm || didSeverOffArm) 0.14f else 0f).coerceIn(0.08f, 0.36f))
                 hapticPulseStrength = max(hapticPulseStrength, (0.50f + finalDamage * 0.9f).coerceAtMost(1.0f))
 
@@ -2342,6 +2372,7 @@ class PhysicsEngine {
 
     private fun triggerDecapitation(f: Fighter, launchVx: Float) {
         if (f.isDecapitated) return
+        if (f.isPlayer && allowCheats() && (cheats.godMode || cheats.mods.noPlayerDismember)) return
         f.isDecapitated = true
         f.isDead = true
         f.arterialSpurtTimer = 4.4f
@@ -2402,6 +2433,7 @@ class PhysicsEngine {
     }
 
     private fun triggerArmSever(f: Fighter, isWeaponArm: Boolean, launchVx: Float) {
+        if (f.isPlayer && allowCheats() && (cheats.godMode || cheats.mods.noPlayerDismember)) return
         if (isWeaponArm) {
             if (f.weaponArmSevered) return
             f.weaponArmSevered = true
@@ -3010,6 +3042,12 @@ class PhysicsEngine {
             } else if (player.hp <= 0.0f) {
                 triggerKnockdown(player, enemy.facing * 2.5f, isLethal = true)
             }
+            return
+        }
+
+        if (allowCheats() && cheats.mods.autoRevive && (player.isDead || player.hp <= 0.03f || (player.isFallen && player.isDecapitated))) {
+            respawnFighterForDragon(player)
+            addCallout("PHOENIX REVIVE!", player.x, 2.0f, 0xFFE5C57BL, isCritical = true)
             return
         }
 
@@ -3870,18 +3908,265 @@ class PhysicsEngine {
 
     fun setEnemyTierNow(tier: ArmorTier) {
         enemy.tier = tier
+        enemy.armorLoadout = ArmorLoadout.fromTier(tier)
         addCallout("FOE: ${tier.title.uppercase()}", enemy.x, enemy.headPos.y + 0.28f, 0xFFE5C57B, false)
     }
 
-    fun forceKillEnemy() {
-        if (outcome != BoutOutcome.NONE || enemy.isDead) return
-        enemy.hp = 0f
-        enemy.lastHitZone = HitZone.NECK
-        enemy.lastHitDirX = player.facing
-        if (cheats.instantBehead || !enemy.isDecapitated) {
-            triggerDecapitation(enemy, player.facing * 3.8f)
+    fun setPlayerTierNow(tier: ArmorTier) {
+        player.tier = tier
+        player.armorLoadout = ArmorLoadout.fromTier(tier)
+        addCallout("P1: ${tier.title.uppercase()}", player.x, player.headPos.y + 0.28f, 0xFF3AD17A, false)
+    }
+
+    fun adminHealBoth() {
+        if (player.isFallen && !player.isDead) recoverFromKnockdown(player)
+        if (enemy.isFallen && !enemy.isDead) recoverFromKnockdown(enemy)
+        player.hp = 1.0f
+        player.bleedRate = 0f
+        player.woundCount = 0
+        player.zoneHp.fill(1.0f)
+        enemy.hp = 1.0f
+        enemy.bleedRate = 0f
+        enemy.woundCount = 0
+        enemy.zoneHp.fill(1.0f)
+        addCallout("BOTH MENDED!", (player.x + enemy.x) * 0.5f, 1.95f, 0xFF4CAF50, true)
+    }
+
+    fun adminFullRecoverPlayer() {
+        if (player.isFallen || player.isDead || player.isDecapitated) {
+            respawnFighterForDragon(player)
+        } else {
+            healPlayerFull()
+            restorePlayerStamina()
+            adminRestorePlayerLimbs()
         }
-        triggerKnockdown(enemy, player.facing * 3.4f, isLethal = true)
+    }
+
+    fun adminRestorePlayerLimbs() {
+        player.weaponArmSevered = false
+        player.offHandArmSevered = false
+        player.helmPoppedOff = false
+        player.hasDroppedWeapon = false
+        player.hasDroppedShield = false
+        player.isDecapitated = false
+        player.armStumpSpurtTimer = 0f
+        player.offArmStumpSpurtTimer = 0f
+        player.zoneHp.fill(1.0f)
+        droppedWeapons.removeAll { it.isPlayer }
+        addCallout("LIMBS RESTORED!", player.x, player.headPos.y + 0.28f, 0xFF4CAF50, true)
+    }
+
+    fun adminSlayDragonNow(): Boolean {
+        val d = dragon
+        if (!d.isActive || d.phase == DragonPhase.SLAIN) return false
+        d.mountedByPlayer = null
+        d.mountStage = 0
+        player.dragonMountActive = false
+        enemy.dragonMountActive = false
+        d.hp = 0f
+        d.phase = DragonPhase.DYING
+        d.deathTimer = 0f
+        d.slainDuringBout = true
+        d.pendingBonusGold = 500
+        statusBanner = "MYTHIC WYRM SLAIN! +500G"
+        statusBannerTimer = 3.0f
+        shakeIntensity = max(shakeIntensity, 0.45f)
+        spawnBloodSpray(d.x, d.y, -d.facing, 34, severe = true)
+        spawnFleshChunks(d.x, d.y, -d.facing, 6)
+        soundQueue.add(CombatSound.DragonRoar)
+        soundQueue.add(CombatSound.CrowdCheer)
+        return true
+    }
+
+    fun adminHealDragonNow(): Boolean {
+        val d = dragon
+        if (!d.isActive || d.phase == DragonPhase.DYING || d.phase == DragonPhase.SLAIN) return false
+        d.hp = d.maxHp
+        d.wounds.clear()
+        d.wingTornCount = 0
+        addCallout("WYRM HEALED!", d.x, d.y + 1.2f, 0xFFFFD54F, true)
+        return true
+    }
+
+    fun adminForceMountDragon(): Boolean {
+        if (isDemoMode || isMultiplayerMode || outcome != BoutOutcome.NONE) return false
+        if (!dragon.isActive) {
+            if (!triggerDragonEventNow()) return false
+        }
+        if (dragon.phase == DragonPhase.DESCENDING || dragon.phase == DragonPhase.RECOVERING) {
+            dragon.phase = DragonPhase.HOVERING
+            dragon.y = 2.22f
+            dragon.phaseTimer = 0f
+        }
+        dragon.mountCooldown = 0f
+        dragon.mountedByPlayer = null
+        dragon.targetIsPlayer = false
+        if (player.isFallen || player.isDead) respawnFighterForDragon(player)
+        player.weaponArmSevered = false
+        player.hasDroppedWeapon = false
+        return triggerDragonMount(forPlayer = true)
+    }
+
+    fun adminRageDragon(): Boolean {
+        val d = dragon
+        if (!d.isActive || !d.isTruceActive || d.mountedByPlayer != null) return false
+        d.phase = DragonPhase.SWOOP_MAUL
+        d.phaseTimer = 0f
+        d.maulLungeStarted = false
+        d.maulHitCooldownP = 0f
+        d.maulHitCooldownE = 0f
+        soundQueue.add(CombatSound.DragonRoar)
+        addCallout("WYRM ENRAGED!", d.x, d.y + 1.3f, 0xFFFF3D00L, true)
+        return true
+    }
+
+    fun adminSmiteEnemy() {
+        if (enemy.isDead) return
+        enemy.hp = max(0f, enemy.hp - 0.60f)
+        enemy.balance = 0f
+        enemy.stunTimer = 1.2f
+        val dir = if (enemy.x >= player.x) 1f else -1f
+        enemy.vx += dir * 5.2f
+        spawnShockRing(enemy.x, enemy.chestPos.y, 0xFFFFD54F)
+        spawnSparkBurst(enemy.x, enemy.chestPos.y, 18)
+        soundQueue.add(CombatSound.ArmorClankHeavy)
+        shakeIntensity = max(shakeIntensity, 0.34f)
+        addCallout("SMITED!", enemy.x, enemy.headPos.y + 0.3f, 0xFFFFD54F, true)
+        if (enemy.hp <= 0f) {
+            triggerKnockdown(enemy, dir * 3.2f, isLethal = true)
+        }
+    }
+
+    fun adminLaunchEnemy() {
+        if (enemy.isDead) return
+        val dir = if (enemy.x >= player.x) 1f else -1f
+        triggerKnockdown(enemy, dir * 4.5f, isLethal = false)
+        for (i in enemy.ragdollNodes.indices) {
+            val n = enemy.ragdollNodes[i]
+            n.prevX -= dir * 3.8f * FIXED_DT
+            n.prevY -= 4.6f * FIXED_DT
+        }
+        spawnShockRing(enemy.x, 0.4f, 0xFF5CA8E6)
+        addCallout("SKY LAUNCH!", enemy.x, 1.8f, 0xFF5CA8E6, true)
+    }
+
+    fun adminSwapPositions() {
+        val px = player.x
+        player.x = enemy.x
+        enemy.x = px
+        player.vx = 0f
+        enemy.vx = 0f
+        updateDerivedPose(player, 0f)
+        updateDerivedPose(enemy, 0f)
+        spawnShockRing(player.x, 0.8f, 0xFF3AD17A)
+        spawnShockRing(enemy.x, 0.8f, 0xFFD93B32)
+        addCallout("SWAPPED!", (player.x + enemy.x) * 0.5f, 1.75f, 0xFFE5C57B, true)
+    }
+
+    fun adminClearGore() {
+        bloodDecals.clear()
+        markDecalsReset()
+        screenBloodDrops.clear()
+        severedParts.clear()
+        var i = 0
+        while (i < particles.size) {
+            if (isGoreParticle(particles[i].kind)) {
+                removeParticleAt(i)
+            } else {
+                i++
+            }
+        }
+        player.wounds.clear()
+        player.woundCount = 0
+        player.bloodCoat = 0f
+        player.arterialSpurtTimer = 0f
+        enemy.wounds.clear()
+        enemy.woundCount = 0
+        enemy.bloodCoat = 0f
+        enemy.arterialSpurtTimer = 0f
+        addCallout("ARENA PURGED", (player.x + enemy.x) * 0.5f, 1.7f, 0xFFE5C57B, false)
+    }
+
+    fun adminSeverEnemyArm(isWeaponArm: Boolean) {
+        if (enemy.isDead) return
+        triggerArmSever(enemy, isWeaponArm = isWeaponArm, launchVx = player.facing * 2.8f)
+    }
+
+    fun adminBreakEnemyPoise() {
+        if (enemy.isDead) return
+        enemy.guardHold = false
+        enemy.stamina = 0f
+        enemy.balance = 0f
+        enemy.stunTimer = 1.8f
+        spawnShockRing(enemy.x, enemy.chestPos.y, 0xFFE5A454)
+        soundQueue.add(CombatSound.ArmorClankHeavy)
+        addCallout("POISE BROKEN!", enemy.x, enemy.headPos.y + 0.25f, 0xFFE5A454, true)
+    }
+
+    fun adminFirestormBurst() {
+        for (i in 0 until 44) {
+            val fx = (rng.nextFloat() * 2f - 1f) * (ARENA_HALF_WIDTH - 0.6f)
+            spawnParticle(
+                x = fx,
+                y = 0.2f + rng.nextFloat() * 0.8f,
+                vx = (rng.nextFloat() - 0.5f) * 3.8f,
+                vy = 1.6f + rng.nextFloat() * 3.8f,
+                life = 0.55f + rng.nextFloat() * 0.4f,
+                size = 0.09f + rng.nextFloat() * 0.08f,
+                kind = if (i % 2 == 0) ParticleKind.FLAME else ParticleKind.EMBER,
+                colorHex = if (i % 3 == 0) 0xFFFFD54F else 0xFFFF4500,
+            )
+        }
+        spawnShockRing(0f, 0.25f, 0xFFFF5722)
+        soundQueue.add(CombatSound.DragonFire)
+        shakeIntensity = max(shakeIntensity, 0.35f)
+        addCallout("FIRESTORM!", 0f, 1.9f, 0xFFFF6D00, true)
+    }
+
+    fun adminResetBoutState() {
+        if (outcome != BoutOutcome.NONE) return
+        respawnFighterForDragon(player)
+        respawnFighterForDragon(enemy)
+        player.x = -1.35f
+        enemy.x = 1.35f
+        player.facing = 1f
+        enemy.facing = -1f
+        dragon.reset()
+        updateDerivedPose(player, 0f)
+        updateDerivedPose(enemy, 0f)
+        addCallout("BOUT RESET", 0f, 1.9f, 0xFFE5C57B, true)
+    }
+
+    fun adminCloneFoeGearToPlayer() {
+        player.weapon = enemy.weapon
+        player.tier = enemy.tier
+        player.armorLoadout = enemy.armorLoadout
+        addCallout("CLONED FOE GEAR!", player.x, player.headPos.y + 0.3f, 0xFF3AD17A, true)
+    }
+
+    fun adminClonePlayerGearToFoe() {
+        enemy.weapon = player.weapon
+        enemy.tier = player.tier
+        enemy.armorLoadout = player.armorLoadout
+        addCallout("MIRRORED TO FOE!", enemy.x, enemy.headPos.y + 0.3f, 0xFFFFB74D, true)
+    }
+
+    fun forceKillEnemy() {
+        if (outcome != BoutOutcome.NONE) return
+        if (!enemy.isDead) {
+            enemy.hp = 0f
+            enemy.lastHitZone = HitZone.NECK
+            enemy.lastHitDirX = player.facing
+            if (cheats.instantBehead || !enemy.isDecapitated) {
+                triggerDecapitation(enemy, player.facing * 3.8f)
+            }
+            triggerKnockdown(enemy, player.facing * 3.4f, isLethal = true)
+        }
+        dragon.reset()
+        outcome = BoutOutcome.VICTORY
+        statusBanner = "VICTORY"
+        statusBannerTimer = 99f
+        soundQueue.add(CombatSound.CrowdCheer)
     }
 
     fun toLiveStateDoc(
@@ -4633,8 +4918,8 @@ class PhysicsEngine {
                 d.jawOpen = 0.65f + d.mountBuckBurst * 0.35f
 
                 // Tense grip drain (stop tapping -> flung off; brisk spamming -> conquer the wyrm!)
-                val drain = 0.14f + d.mountBuckBurst * 0.15f + d.mountStabProgress * 0.05f
-                d.mountGrip = (d.mountGrip - drain * dt).coerceAtLeast(0f)
+                val drain = if (allowCheats() && cheats.mods.dragonEasyHold) 0f else (0.14f + d.mountBuckBurst * 0.15f + d.mountStabProgress * 0.05f)
+                d.mountGrip = if (allowCheats() && cheats.mods.dragonEasyHold) 1.0f else (d.mountGrip - drain * dt).coerceAtLeast(0f)
                 d.mountStabProgress = (d.mountStabProgress + 0.030f * dt).coerceAtMost(1f)
 
                 val (bx, by) = d.backMountPos()
@@ -4670,7 +4955,7 @@ class PhysicsEngine {
                 }
             }
             3 -> {
-                // Stage 3: Brutal overhead plunge straight into the dragon's spine (-50% MAX HP!)
+                // Stage 3: Brutal overhead plunge straight into the dragon's spine (-50% MAX HP, or 100% with admin mod!)
                 d.swayOffsetX *= max(0f, 1f - dt * 10f)
                 d.swayOffsetY *= max(0f, 1f - dt * 10f)
                 d.swayTiltDeg *= max(0f, 1f - dt * 10f)
@@ -4686,7 +4971,8 @@ class PhysicsEngine {
 
                 if (!d.mountHitApplied && t >= 0.08f) {
                     d.mountHitApplied = true
-                    val dmg = d.maxHp * 0.50f
+                    val dmgPct = if (allowCheats() && cheats.mods.dragonOneTapMount) 1.0f else 0.50f
+                    val dmg = d.maxHp * dmgPct
                     d.hp = max(0f, d.hp - dmg)
                     d.hitFlashTimer = 0.30f
                     d.jawOpen = 0.98f

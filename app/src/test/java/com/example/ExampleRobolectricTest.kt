@@ -508,4 +508,43 @@ class ExampleRobolectricTest {
       ),
     )
   }
+
+  @Test
+  fun `admin panel operations heal fighters control dragon swap armor and auto revive`() {
+    val engine = com.example.game.PhysicsEngine()
+    engine.cheats = com.example.game.CheatState(unlocked = true).withActiveIds(
+      setOf("admin_auto_revive", "admin_dragon_always", "admin_dragon_hold"),
+    )
+    engine.startBout(
+      playerTier = com.example.game.ArmorTier.PEASANT,
+      playerWeapon = com.example.game.WeaponType.LONGSWORD,
+      enemyTier = com.example.game.ArmorTier.KNIGHT,
+      enemyWeapon = com.example.game.WeaponType.HALBERD,
+    )
+    engine.rollDragonEventForBout()
+    assertTrue("Expected admin_dragon_always to always schedule dragon", engine.dragon.pendingSpawnTimer > 0f)
+
+    // Test live armor tier swap & admin heal both
+    engine.player.hp = 0.2f
+    engine.enemy.hp = 0.3f
+    engine.setPlayerTierNow(com.example.game.ArmorTier.CHAMPION)
+    assertEquals(com.example.game.ArmorTier.CHAMPION, engine.player.tier)
+    engine.adminHealBoth()
+    assertEquals(1.0f, engine.player.hp, 0.01f)
+    assertEquals(1.0f, engine.enemy.hp, 0.01f)
+
+    // Test Phoenix Auto-Revive keeps player alive even on fatal HP
+    engine.player.hp = 0f
+    engine.player.isDead = true
+    engine.player.isFallen = true
+    engine.stepFrame(1f / 60f, com.example.game.FighterControlInput())
+    assertTrue("Expected auto-revive to keep bout active", engine.outcome == com.example.game.BoutOutcome.NONE)
+    assertTrue("Expected auto-revive to restore player HP", engine.player.hp > 0.9f && !engine.player.isDead)
+
+    // Test Force Wyrm Leap & Slay Active Wyrm
+    assertTrue("Expected adminForceMountDragon to summon and mount wyrm", engine.adminForceMountDragon())
+    assertTrue(engine.dragon.isActive && engine.dragon.mountedByPlayer == true)
+    assertTrue("Expected adminSlayDragonNow to execute wyrm", engine.adminSlayDragonNow())
+    assertEquals(500, engine.drainDragonBonusGold())
+  }
 }

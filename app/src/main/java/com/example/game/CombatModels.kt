@@ -433,7 +433,7 @@ class Fighter(
     val customArmorLoadout: ArmorLoadout? = null,
     val customDisplayName: String? = null,
 ) {
-    val armorLoadout: ArmorLoadout = customArmorLoadout
+    var armorLoadout: ArmorLoadout = customArmorLoadout
         ?: enemyProfile?.armorLoadout
         ?: ArmorLoadout.fromTier(tier)
     val displayName: String get() = customDisplayName ?: enemyProfile?.name ?: tier.opponentName

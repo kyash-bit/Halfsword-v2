@@ -984,6 +984,13 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
         playerInput.triggerKick = true
     }
 
+    fun triggerDragonMount() {
+        if (physics.outcome != BoutOutcome.NONE || isPaused) return
+        val session = _multiplayerSession.value
+        if (session != null && !session.isHost) return
+        physics.triggerDragonMount(forPlayer = true)
+    }
+
     fun onStandUpTap() {
         if (physics.outcome != BoutOutcome.NONE) return
         val session = _multiplayerSession.value
@@ -1402,6 +1409,9 @@ class GameViewModel(application: Application) : AndroidViewModel(application) {
             prevHud.goldReward != lastBoutGoldReward ||
             prevHud.dragonActive != physics.dragon.isActive ||
             prevHud.dragonPhase != physics.dragon.phase ||
+            prevHud.dragonCanMount != physics.canFighterMountDragon(p) ||
+            prevHud.dragonMounted != (physics.dragon.mountedByPlayer != null) ||
+            (prevHud.localRespawnTimer > 0f) != (p.respawnTimer > 0f) ||
             kotlin.math.abs(prevHud.dragonHp - physics.dragon.hpFraction) >= 0.01f ||
             kotlin.math.abs(prevHud.playerHp - p.hp) >= 0.012f ||
             kotlin.math.abs(prevHud.enemyHp - e.hp) >= 0.012f ||

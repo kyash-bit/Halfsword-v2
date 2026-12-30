@@ -37,6 +37,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.LocalFireDepartment
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
@@ -231,6 +232,11 @@ fun ArenaScreen(
             modifier = Modifier.align(Alignment.BottomCenter),
         )
 
+        DragonActionOverlays(
+            viewModel = viewModel,
+            modifier = Modifier.align(Alignment.Center),
+        )
+
         ArenaOverlays(
             viewModel = viewModel,
             showCheatsDialog = showCheatsDialog,
@@ -384,6 +390,7 @@ private fun ArenaTopHud(
             DragonBossBar(
                 hp = hud.dragonHp,
                 phase = hud.dragonPhase,
+                turnedAway = hud.dragonTurnedAway && hud.dragonCanMount,
                 modifier = Modifier
                     .align(Alignment.CenterHorizontally)
                     .padding(top = 6.dp),
@@ -505,13 +512,15 @@ private fun LanPingPill(
 private fun DragonBossBar(
     hp: Float,
     phase: DragonPhase,
+    turnedAway: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val danger = phase == DragonPhase.WINDUP_FIRE || phase == DragonPhase.BREATHING_FIRE
-    val label = when (phase) {
-        DragonPhase.DYING -> "MYTHIC CRIMSON WYRM — FALLING!"
-        DragonPhase.WINDUP_FIRE -> "MYTHIC WYRM — CATACLYSM INCOMING!"
-        DragonPhase.BREATHING_FIRE -> "MYTHIC WYRM — BRACE OR FLEE!"
+    val label = when {
+        phase == DragonPhase.DYING -> "MYTHIC CRIMSON WYRM — FALLING!"
+        turnedAway -> "BACK EXPOSED — LEAP ON WYRM! (-50%)"
+        phase == DragonPhase.WINDUP_FIRE -> "MYTHIC WYRM — CATACLYSM INCOMING!"
+        phase == DragonPhase.BREATHING_FIRE -> "MYTHIC WYRM — BRACE OR FLEE!"
         else -> "MYTHIC CRIMSON WYRM • TRUCE: TEAM UP!"
     }
     Surface(
@@ -602,6 +611,107 @@ private fun DragonBossBar(
                             shape = RoundedCornerShape(5.dp),
                         ),
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun DragonActionOverlays(
+    viewModel: GameViewModel,
+    modifier: Modifier = Modifier,
+) {
+    val hud by viewModel.hudState.collectAsStateWithLifecycle()
+    if (!hud.dragonActive || hud.boutOutcome != BoutOutcome.NONE || hud.isPaused) return
+
+    if (hud.localRespawnTimer > 0f) {
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = IronObsidian.copy(alpha = 0.88f),
+            border = BorderStroke(1.5.dp, VictoryEmerald),
+            modifier = modifier
+                .shadow(12.dp, RoundedCornerShape(12.dp), ambientColor = VictoryEmerald)
+                .testTag("dragon_respawn_banner"),
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                modifier = Modifier.padding(horizontal = 24.dp, vertical = 14.dp),
+            ) {
+                Text(
+                    text = "RESPAWNING",
+                    style = MaterialTheme.typography.titleMedium.copy(
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 2.4.sp,
+                    ),
+                    color = VictoryEmerald,
+                )
+                Text(
+                    text = "Returning to battle in ${"%.1f".format(hud.localRespawnTimer)}s",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = ParchmentBright,
+                )
+            }
+        }
+        return
+    }
+
+    if (hud.dragonCanMount && !hud.dragonMounted) {
+        val pulseTransition = rememberInfiniteTransition(label = "dragon_mount_pulse")
+        val pulseAlpha by pulseTransition.animateFloat(
+            initialValue = 0.72f,
+            targetValue = 1.0f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(460),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "mount_alpha",
+        )
+        Box(
+            modifier = modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(bottom = 112.dp),
+            contentAlignment = Alignment.BottomCenter,
+        ) {
+            Button(
+                onClick = { viewModel.triggerDragonMount() },
+                shape = RoundedCornerShape(14.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = Color(0xFF8B1E0D).copy(alpha = 0.94f),
+                    contentColor = Color(0xFFFFF3C4),
+                ),
+                border = BorderStroke(2.dp, ForgedGold.copy(alpha = pulseAlpha)),
+                modifier = Modifier
+                    .height(54.dp)
+                    .shadow(14.dp, RoundedCornerShape(14.dp), ambientColor = ForgedGold)
+                    .testTag("dragon_mount_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Bolt,
+                    contentDescription = "Leap on Dragon",
+                    tint = ForgedGold,
+                    modifier = Modifier.size(22.dp),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Column(horizontalAlignment = Alignment.Start) {
+                    Text(
+                        text = "LEAP ON WYRM",
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontWeight = FontWeight.Black,
+                            letterSpacing = 1.4.sp,
+                        ),
+                        color = Color(0xFFFFF3C4),
+                    )
+                    Text(
+                        text = "BACKSTAB  •  -50% HP",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 9.sp,
+                            letterSpacing = 0.9.sp,
+                        ),
+                        color = ForgedGold,
+                    )
+                }
             }
         }
     }

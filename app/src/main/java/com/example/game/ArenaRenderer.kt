@@ -328,7 +328,14 @@ class ArenaRenderer {
             // 4b. Detailed articulated Red Dragon descending into the pit
             if (engine.dragon.isActive) {
                 with(DragonRenderer) {
-                    drawDragon(engine.dragon, ::wx, ::wy, ppu, frameTimeSec)
+                    drawDragon(
+                        dragon = engine.dragon,
+                        wx = ::wx,
+                        wy = ::wy,
+                        ppu = ppu,
+                        frameTimeSec = frameTimeSec,
+                        showMountTarget = engine.canFighterMountDragon(engine.player),
+                    )
                 }
             }
 
@@ -674,10 +681,11 @@ class ArenaRenderer {
 
     private fun DrawScope.drawShadow(f: Fighter, wx: (Float) -> Float, floorY: Float, ppu: Float) {
         val sx = wx(f.pelvisPos.x)
-        val radX = (if (f.isFallen) 0.72f else 0.38f) * ppu
-        val radY = 0.065f * ppu
+        val heightFactor = (1f - (f.airY / 4.2f)).coerceIn(0.28f, 1f)
+        val radX = (if (f.isFallen) 0.72f else 0.38f) * ppu * heightFactor
+        val radY = 0.065f * ppu * heightFactor
         drawOval(
-            color = Color(0x70070504),
+            color = Color(0x70070504).copy(alpha = 0.44f * heightFactor),
             topLeft = Offset(sx - radX, floorY - radY * 0.5f),
             size = Size(radX * 2f, radY * 1.9f),
         )

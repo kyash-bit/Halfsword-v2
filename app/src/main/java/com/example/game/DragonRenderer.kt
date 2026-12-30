@@ -111,6 +111,7 @@ object DragonRenderer {
         wy: (Float) -> Float,
         ppu: Float,
         frameTimeSec: Float,
+        showMountTarget: Boolean = false,
     ) {
         if (!dragon.isActive) return
         val deathFrac = if (dragon.phase == DragonPhase.DYING) {
@@ -199,6 +200,44 @@ object DragonRenderer {
                 alpha = alpha,
                 hitFlash = hitFlash,
             )
+
+            // 9. Pulsing weak-spot mount sigil on upper back when dragon turns away
+            if (showMountTarget && dragon.isTruceActive) {
+                val pulse = 0.7f + 0.3f * sin(frameTimeSec * 9f)
+                val targetX = -0.14f * u
+                val targetY = -0.34f * u
+                val r = (0.28f + 0.06f * pulse) * u * 0.55f
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color(0xFFFFE57F).copy(alpha = 0.55f * pulse),
+                            Color(0xFFFF8F00).copy(alpha = 0.25f * pulse),
+                            Color.Transparent,
+                        ),
+                        center = Offset(targetX, targetY),
+                        radius = r * 1.9f,
+                    ),
+                    radius = r * 1.9f,
+                    center = Offset(targetX, targetY),
+                )
+                val diamond = Path().apply {
+                    moveTo(targetX, targetY - r)
+                    lineTo(targetX + r, targetY)
+                    lineTo(targetX, targetY + r)
+                    lineTo(targetX - r, targetY)
+                    close()
+                }
+                drawPath(diamond, Color(0xFFFFD54F).copy(alpha = 0.92f), style = Stroke(width = 0.032f * u))
+                drawCircle(Color(0xFFFFF8E1).copy(alpha = 0.95f), r * 0.28f, Offset(targetX, targetY))
+                // Small downward plunge arrow hovering above back
+                val arrowY = targetY - r * (1.42f + 0.18f * pulse)
+                val chevron = Path().apply {
+                    moveTo(targetX - r * 0.52f, arrowY - r * 0.34f)
+                    lineTo(targetX, arrowY + r * 0.22f)
+                    lineTo(targetX + r * 0.52f, arrowY - r * 0.34f)
+                }
+                drawPath(chevron, Color(0xFFFFE57F).copy(alpha = 0.95f), style = Stroke(width = 0.036f * u, cap = StrokeCap.Round, join = StrokeJoin.Round))
+            }
         }
     }
 

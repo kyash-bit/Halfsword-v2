@@ -537,6 +537,10 @@ class Fighter(
     var bloodCoat: Float = 0f
     var hasDroppedWeapon: Boolean = false
     var hasDroppedShield: Boolean = false
+    var airY: Float = 0f
+    var respawnTimer: Float = 0f
+    var spawnInvulnTimer: Float = 0f
+    var dragonMountActive: Boolean = false
     val wounds: MutableList<BodyWound> = mutableListOf()
 
     // Living micro-recoil offsets per region so standing hits visibly snap the struck body part
@@ -676,6 +680,14 @@ class DragonState {
     var slainDuringBout: Boolean = false
     var pendingSpawnTimer: Float = -1f
     var truceEndTimer: Float = -1f
+    var targetIsPlayer: Boolean = true
+    var mountCooldown: Float = 0f
+    var mountedByPlayer: Boolean? = null
+    var mountTimer: Float = 0f
+    var mountStartX: Float = 0f
+    var mountReturnX: Float = 0f
+    var mountHitApplied: Boolean = false
+    var attackCycleCount: Int = 0
 
     val isActive: Boolean
         get() = phase != DragonPhase.INACTIVE && phase != DragonPhase.SLAIN
@@ -718,12 +730,26 @@ class DragonState {
         slainDuringBout = false
         pendingSpawnTimer = -1f
         truceEndTimer = -1f
+        targetIsPlayer = true
+        mountCooldown = 0f
+        mountedByPlayer = null
+        mountTimer = 0f
+        mountStartX = 0f
+        mountReturnX = 0f
+        mountHitApplied = false
+        attackCycleCount = 0
     }
 
     /** World position of dragon's jaw/snout origin for fire breath and head hitbox. */
     fun headPos(): Pair<Float, Float> {
         val bob = kotlin.math.sin(wingPhase * 0.9f) * 0.06f
         return (x + facing * (1.28f * VISUAL_SCALE)) to (y + bob + (0.28f * VISUAL_SCALE))
+    }
+
+    /** World position of dragon's exposed upper back/shoulders for the leap finisher. */
+    fun backMountPos(): Pair<Float, Float> {
+        val bob = kotlin.math.sin(wingPhase * 0.9f) * 0.06f
+        return (x - facing * (0.14f * VISUAL_SCALE)) to (y + bob + (0.34f * VISUAL_SCALE))
     }
 
     /** World center of the dragon's muscular chest/torso. */
@@ -821,6 +847,10 @@ data class CombatHudState(
     val dragonHp: Float = 0f,
     val dragonPhase: DragonPhase = DragonPhase.INACTIVE,
     val dragonSlainBonus: Boolean = false,
+    val dragonCanMount: Boolean = false,
+    val dragonTurnedAway: Boolean = false,
+    val dragonMounted: Boolean = false,
+    val localRespawnTimer: Float = 0f,
     val playerWeaponArmSevered: Boolean = false,
     val playerOffArmSevered: Boolean = false,
     val playerHasShield: Boolean = false,

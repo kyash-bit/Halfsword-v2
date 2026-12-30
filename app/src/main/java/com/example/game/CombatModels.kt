@@ -318,6 +318,14 @@ data class BodyWound(
     val sinAngle: Float = kotlin.math.sin(angle),
 )
 
+enum class SeveredPartKind {
+    HEAD_WITH_HELM,
+    HELMET_ONLY,
+    ARM_WEAPON,
+    ARM_OFFHAND,
+    SHIELD,
+}
+
 data class SeveredPart(
     var x: Float,
     var y: Float,
@@ -333,6 +341,10 @@ data class SeveredPart(
     val facing: Float,
     var bounceCount: Int = 0,
     var bloodTrailTimer: Float = 0f,
+    val kind: SeveredPartKind = if (isHeadWithHelm) SeveredPartKind.HEAD_WITH_HELM else SeveredPartKind.HELMET_ONLY,
+    val tunicColorHex: Long = 0xFF5D2A24,
+    val weaponType: WeaponType = WeaponType.LONGSWORD,
+    val isArmoredArm: Boolean = false,
 )
 
 data class ScreenBloodDrop(
@@ -505,11 +517,16 @@ class Fighter(
     var isDead: Boolean = false
     var isYielded: Boolean = false
     var isDecapitated: Boolean = false
+    var weaponArmSevered: Boolean = false
+    var offHandArmSevered: Boolean = false
     var helmPoppedOff: Boolean = false
     var fallTimer: Float = 0f
     var deathTwitchTimer: Float = 0f
     var arterialSpurtTimer: Float = 0f
     var arterialSpurtPhase: Float = 0f
+    var armStumpSpurtTimer: Float = 0f
+    var offArmStumpSpurtTimer: Float = 0f
+    var riposteTimer: Float = 0f
     var lastHitZone: HitZone = HitZone.TORSO
     var lastHitDirX: Float = 1f
     var standUpProgress: Float = 0f
@@ -519,6 +536,7 @@ class Fighter(
     var sufferGroanTimer: Float = 1.4f
     var bloodCoat: Float = 0f
     var hasDroppedWeapon: Boolean = false
+    var hasDroppedShield: Boolean = false
     val wounds: MutableList<BodyWound> = mutableListOf()
 
     // Living micro-recoil offsets per region so standing hits visibly snap the struck body part
@@ -639,9 +657,13 @@ class DragonState {
     var wingPhase: Float = 0f
     var tailPhase: Float = 0f
     var jawOpen: Float = 0f
-    var fireAngle: Float = -1.15f
+    var fireAngle: Float = -2.25f
     var fireSweepDir: Float = 1f
-    var fireLength: Float = 6.8f
+    var fireLength: Float = 9.2f
+    var perchSide: Float = 1f
+    var fireTargetX: Float = 0f
+    var fireStartX: Float = 1.5f
+    var fireEndX: Float = -2.5f
     var hitFlashTimer: Float = 0f
     var playerHitCooldown: Float = 0f
     var enemyHitCooldown: Float = 0f
@@ -677,9 +699,13 @@ class DragonState {
         wingPhase = 0f
         tailPhase = 0f
         jawOpen = 0f
-        fireAngle = -1.15f
+        fireAngle = -2.25f
         fireSweepDir = 1f
-        fireLength = 6.8f
+        fireLength = 9.2f
+        perchSide = 1f
+        fireTargetX = 0f
+        fireStartX = 1.5f
+        fireEndX = -2.5f
         hitFlashTimer = 0f
         playerHitCooldown = 0f
         enemyHitCooldown = 0f
@@ -795,14 +821,25 @@ data class CombatHudState(
     val dragonHp: Float = 0f,
     val dragonPhase: DragonPhase = DragonPhase.INACTIVE,
     val dragonSlainBonus: Boolean = false,
+    val playerWeaponArmSevered: Boolean = false,
+    val playerOffArmSevered: Boolean = false,
+    val playerHasShield: Boolean = false,
+    val enemyWeaponArmSevered: Boolean = false,
+    val enemyOffArmSevered: Boolean = false,
+    val enemyHasShield: Boolean = false,
 ) {
     val localFallen: Boolean get() = if (isLocalHost) playerFallen else enemyFallen
     val localDead: Boolean get() = if (isLocalHost) playerDead else enemyDead
     val localStandUpProgress: Float get() = if (isLocalHost) playerStandUpProgress else enemyStandUpProgress
     val localGrip: GripMode get() = if (isLocalHost) playerGrip else enemyGrip
-    val localCanHalfSword: Boolean get() = if (isLocalHost) playerCanHalfSword else enemyCanHalfSword
+    val localCanHalfSword: Boolean get() = if (isLocalHost) (playerCanHalfSword && !playerWeaponArmSevered && !playerOffArmSevered) else (enemyCanHalfSword && !enemyWeaponArmSevered && !enemyOffArmSevered)
     val localGuard: Boolean get() = if (isLocalHost) playerGuard else enemyGuard
     val localKickReady: Boolean get() = if (isLocalHost) kickReady else enemyKickReady
+    val localWeaponArmSevered: Boolean get() = if (isLocalHost) playerWeaponArmSevered else enemyWeaponArmSevered
+    val localOffArmSevered: Boolean get() = if (isLocalHost) playerOffArmSevered else enemyOffArmSevered
+    val playerCanGuard: Boolean get() = !playerWeaponArmSevered || playerHasShield
+    val enemyCanGuard: Boolean get() = !enemyWeaponArmSevered || enemyHasShield
+    val localCanGuard: Boolean get() = if (isLocalHost) playerCanGuard else enemyCanGuard
 }
 
 @Immutable

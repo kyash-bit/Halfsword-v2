@@ -198,6 +198,33 @@ object GoreRenderer {
         )
     }
 
+    fun DrawScope.drawSeveredArmStump(
+        shoulder: Offset,
+        facing: Float,
+        isFrontArm: Boolean,
+        ppu: Float,
+        inkW: Float,
+        frameTimeSec: Float,
+        isSpurting: Boolean,
+    ) {
+        val dir = if (isFrontArm) facing else -facing
+        val stumpEnd = Offset(shoulder.x + dir * 0.11f * ppu, shoulder.y + 0.055f * ppu)
+        val ang = kotlin.math.atan2(stumpEnd.y - shoulder.y, stumpEnd.x - shoulder.x)
+        val pulse = if (isSpurting) 0.78f + 0.22f * sin(frameTimeSec * 14f) else 0.72f
+        // Short ragged upper-arm stub
+        drawLine(inkColor, shoulder, stumpEnd, strokeWidth = 0.11f * ppu + inkW, cap = StrokeCap.Round)
+        drawLine(venousDark, shoulder, stumpEnd, strokeWidth = 0.105f * ppu, cap = StrokeCap.Round)
+        rotate(degrees = (ang * 180f / Math.PI.toFloat()) + 90f, pivot = stumpEnd) {
+            val rw = 0.068f * ppu
+            val rh = 0.048f * ppu
+            drawOval(inkColor, Offset(stumpEnd.x - rw - inkW * 0.5f, stumpEnd.y - rh - inkW * 0.5f), Size((rw + inkW * 0.5f) * 2f, (rh + inkW * 0.5f) * 2f))
+            drawOval(venousDark, Offset(stumpEnd.x - rw, stumpEnd.y - rh), Size(rw * 2f, rh * 2f))
+            drawOval(arterialBright.copy(alpha = pulse), Offset(stumpEnd.x - rw * 0.72f, stumpEnd.y - rh * 0.62f), Size(rw * 1.44f, rh * 1.24f))
+            drawCircle(inkColor, 0.022f * ppu, stumpEnd)
+            drawCircle(boneIvory, 0.016f * ppu, stumpEnd)
+        }
+    }
+
     fun DrawScope.drawSeveredParts(
         parts: List<SeveredPart>,
         ppu: Float,
@@ -216,35 +243,67 @@ object GoreRenderer {
                 size = Size(0.30f * ppu * heightFade, 0.07f * ppu),
             )
             rotate(degrees = -sp.angle * 180f / Math.PI.toFloat(), pivot = pos) {
-                if (sp.isHeadWithHelm) {
-                    val stumpY = pos.y + 0.12f * ppu
-                    drawOval(
-                        color = inkColor,
-                        topLeft = Offset(pos.x - 0.088f * ppu, stumpY - 0.042f * ppu),
-                        size = Size(0.176f * ppu, 0.088f * ppu),
-                    )
-                    drawOval(
-                        color = crimsonMid,
-                        topLeft = Offset(pos.x - 0.076f * ppu, stumpY - 0.032f * ppu),
-                        size = Size(0.152f * ppu, 0.068f * ppu),
-                    )
-                    drawCircle(boneIvory, 0.022f * ppu, Offset(pos.x, stumpY + 0.005f * ppu))
-                    drawLine(arterialBright, Offset(pos.x - 0.04f * ppu, stumpY), Offset(pos.x - 0.055f * ppu, stumpY + 0.09f * ppu), 3f, cap = StrokeCap.Butt)
-                    drawLine(venousDark, Offset(pos.x + 0.03f * ppu, stumpY), Offset(pos.x + 0.04f * ppu, stumpY + 0.11f * ppu), 3.4f, cap = StrokeCap.Butt)
-                }
-                with(ArmorRenderer) {
-                    drawDetailedHelmet(
-                        head = pos,
-                        facing = sp.facing,
-                        helmet = sp.helmet,
-                        overrideMetalHex = sp.metalTintHex,
-                        ppu = ppu,
-                        inkW = inkW,
-                        isFlashing = false,
-                        isWounded = sp.isHeadWithHelm,
-                        isPlayer = sp.isPlayer,
-                        isBoss = sp.isBoss,
-                    )
+                when (sp.kind) {
+                    SeveredPartKind.ARM_WEAPON, SeveredPartKind.ARM_OFFHAND -> {
+                        val halfLen = 0.16f * ppu
+                        val sleeveCol = if (sp.isArmoredArm) Color(sp.metalTintHex) else Color(sp.tunicColorHex)
+                        val startPt = Offset(pos.x - halfLen, pos.y)
+                        val endPt = Offset(pos.x + halfLen, pos.y)
+                        val w = 0.088f * ppu
+                        // Forearm + gauntlet flying through the air
+                        drawLine(inkColor, startPt, endPt, strokeWidth = w + inkW, cap = StrokeCap.Round)
+                        drawLine(sleeveCol, startPt, endPt, strokeWidth = w, cap = StrokeCap.Round)
+                        // Hand / gauntlet fist
+                        drawCircle(inkColor, 0.056f * ppu + inkW * 0.45f, endPt)
+                        drawCircle(if (sp.isArmoredArm) Color(sp.metalTintHex) else Color(0xFF422C1D), 0.052f * ppu, endPt)
+                        // Bleeding severed elbow stump + bone tip
+                        drawOval(inkColor, Offset(startPt.x - 0.048f * ppu, startPt.y - 0.052f * ppu), Size(0.096f * ppu, 0.104f * ppu))
+                        drawOval(crimsonMid, Offset(startPt.x - 0.038f * ppu, startPt.y - 0.042f * ppu), Size(0.076f * ppu, 0.084f * ppu))
+                        drawCircle(boneIvory, 0.017f * ppu, startPt)
+                    }
+                    SeveredPartKind.SHIELD -> {
+                        with(WeaponRenderer) {
+                            drawDetailedShield(
+                                pos = pos,
+                                weapon = sp.weaponType,
+                                tunicColorHex = sp.tunicColorHex,
+                                metal = Color(sp.metalTintHex),
+                                ppu = ppu,
+                            )
+                        }
+                    }
+                    SeveredPartKind.HEAD_WITH_HELM, SeveredPartKind.HELMET_ONLY -> {
+                        if (sp.isHeadWithHelm) {
+                            val stumpY = pos.y + 0.12f * ppu
+                            drawOval(
+                                color = inkColor,
+                                topLeft = Offset(pos.x - 0.088f * ppu, stumpY - 0.042f * ppu),
+                                size = Size(0.176f * ppu, 0.088f * ppu),
+                            )
+                            drawOval(
+                                color = crimsonMid,
+                                topLeft = Offset(pos.x - 0.076f * ppu, stumpY - 0.032f * ppu),
+                                size = Size(0.152f * ppu, 0.068f * ppu),
+                            )
+                            drawCircle(boneIvory, 0.022f * ppu, Offset(pos.x, stumpY + 0.005f * ppu))
+                            drawLine(arterialBright, Offset(pos.x - 0.04f * ppu, stumpY), Offset(pos.x - 0.055f * ppu, stumpY + 0.09f * ppu), 3f, cap = StrokeCap.Butt)
+                            drawLine(venousDark, Offset(pos.x + 0.03f * ppu, stumpY), Offset(pos.x + 0.04f * ppu, stumpY + 0.11f * ppu), 3.4f, cap = StrokeCap.Butt)
+                        }
+                        with(ArmorRenderer) {
+                            drawDetailedHelmet(
+                                head = pos,
+                                facing = sp.facing,
+                                helmet = sp.helmet,
+                                overrideMetalHex = sp.metalTintHex,
+                                ppu = ppu,
+                                inkW = inkW,
+                                isFlashing = false,
+                                isWounded = sp.isHeadWithHelm,
+                                isPlayer = sp.isPlayer,
+                                isBoss = sp.isBoss,
+                            )
+                        }
+                    }
                 }
             }
         }

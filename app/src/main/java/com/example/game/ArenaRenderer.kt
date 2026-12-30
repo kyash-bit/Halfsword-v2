@@ -356,8 +356,8 @@ class ArenaRenderer {
             WeaponRenderer.activeDetailLevel = QualityLevel.HIGH
         }
 
-        // 6. Subtle diegetic blade-guidance arc for the player (hidden on title demo duel)
-        if (!engine.player.isFallen && engine.outcome == BoutOutcome.NONE && !engine.isDemoMode) {
+        // 6. Subtle diegetic blade-guidance arc for the player (hidden on title demo duel or when disarmed)
+        if (!engine.player.isFallen && !engine.player.weaponArmSevered && !engine.player.hasDroppedWeapon && engine.outcome == BoutOutcome.NONE && !engine.isDemoMode) {
             drawPlayerBladeGuide(engine.player, ::wx, ::wy, ppu)
         }
 
@@ -728,8 +728,14 @@ class ArenaRenderer {
             // Back leg + footing
             drawDetailedLeg(pelvis, bKnee, bFoot, f.facing, loadout.leggings, loadout.footings, isBackLeg = true, ppu = ppu, inkW = inkW)
 
-            // Back arm
-            drawDetailedArm(oShoulder, oElbow, oHand, f.facing, loadout.chestplate, isBackArm = true, ppu = ppu, inkW = inkW)
+            // Back arm (or bleeding shoulder stump when off-hand arm is severed)
+            if (f.offHandArmSevered) {
+                with(GoreRenderer) {
+                    drawSeveredArmStump(oShoulder, f.facing, isFrontArm = false, ppu = ppu, inkW = inkW, frameTimeSec = frameTimeSec, isSpurting = f.offArmStumpSpurtTimer > 0f)
+                }
+            } else {
+                drawDetailedArm(oShoulder, oElbow, oHand, f.facing, loadout.chestplate, isBackArm = true, ppu = ppu, inkW = inkW)
+            }
 
             // Front leg + articulated poleyn + footing
             drawDetailedLeg(pelvis, fKnee, fFoot, f.facing, loadout.leggings, loadout.footings, isBackLeg = false, ppu = ppu, inkW = inkW)
@@ -823,55 +829,121 @@ class ArenaRenderer {
             drawPath(tmpPath, inkColor, style = markerStroke)
         }
 
-        // Crisp swing ribbon trail
-        if (effectsQuality != QualityLevel.NONE && !f.isFallen && f.trail.size >= 2) {
+        // Crisp dual-layer tapered slash ribbon trail (mid -> tip)
+        if (effectsQuality != QualityLevel.NONE && !f.isFallen && !f.weaponArmSevered && !f.hasDroppedWeapon && f.trail.size >= 2) {
             val trail = f.trail
-            val trailScale = if (!lightMode && effectsQuality == QualityLevel.ULTRA_HIGH) 1.65f else 1.35f
-            val tw = (f.weapon.bladeThickness * ppu * trailScale).coerceIn(4f, 15f)
+            val n = trail.size
+            val isRiposte = f.riposteTimer > 0f
+            val tipSpeed = kotlin.math.sqrt(f.tipVx * f.tipVx + f.tipVy * f.tipVy)
+            val isFast = tipSpeed > 4.2f
+            val outerColor = when {
+                isRiposte -> Color(0x88FFBE4A)
+                f.isPlayer && isFast -> Color(0x77FFE096)
+                f.isPlayer -> Color(0x52FFE2A8)
+                isFast -> Color(0x66FF9D8A)
+                else -> Color(0x44D5DCE4)
+            }
+            val innerColor = when {
+                isRiposte -> Color(0xCCFFF2C2)
+                isFast -> Color(0xBBFFFFFF)
+                else -> Color(0x88FFF6E2)
+            }
             if (lightMode || effectsQuality == QualityLevel.LOW) {
                 val first = trail[0]
-                val last = trail[trail.size - 1]
+                val last = trail[n - 1]
+                val tw = (f.weapon.bladeThickness * ppu * 1.25f).coerceIn(3.5f, 12f)
                 drawLine(
-                    color = if (f.isPlayer) Color(0x55FFE2A8) else Color(0x44D5DCE4),
+                    color = outerColor,
                     start = Offset(wx(first.tipX), wy(first.tipY)),
                     end = Offset(wx(last.tipX), wy(last.tipY)),
-                    strokeWidth = tw * 0.8f,
+                    strokeWidth = tw,
                     cap = StrokeCap.Butt,
                 )
             } else {
+                // Outer luminous tapered crescent polygon
                 tmpPath.reset()
-                for (i in 0 until trail.size) {
+                tmpPath.moveTo(wx(trail[0].tipX), wy(trail[0].tipY))
+                for (i in 1 until n) {
                     val s = trail[i]
-                    val px = wx(s.tipX)
-                    val py = wy(s.tipY)
-                    if (i == 0) tmpPath.moveTo(px, py) else tmpPath.lineTo(px, py)
+                    tmpPath.lineTo(wx(s.tipX), wy(s.tipY))
                 }
-                if (kotlin.math.abs(tw - cachedTrailWidth) > 0.4f) {
-                    cachedTrailWidth = tw
-                    cachedTrailStroke = Stroke(width = tw, cap = StrokeCap.Butt)
+                for (i in n - 1 downTo 0) {
+                    val s = trail[i]
+                    val t = i.toFloat() / (n - 1).coerceAtLeast(1)
+                    // Taper tail cleanly toward tip, wider sweep closer to newest edge
+                    val blend = 0.25f + (1f - t) * 0.68f
+                    val ix = s.midX + (s.tipX - s.midX) * blend
+                    val iy = s.midY + (s.tipY - s.midY) * blend
+                    tmpPath.lineTo(wx(ix), wy(iy))
                 }
-                drawPath(
-                    path = tmpPath,
-                    color = if (f.isPlayer) Color(0x66FFE2A8) else Color(0x55D5DCE4),
-                    style = cachedTrailStroke,
-                )
+                tmpPath.close()
+                drawPath(path = tmpPath, color = outerColor)
+
+                // Inner crisp steel core edge along the hottest leading arc
+                val coreStart = (n / 3).coerceAtLeast(0)
+                if (n - coreStart >= 2) {
+                    tmpPath.reset()
+                    tmpPath.moveTo(wx(trail[coreStart].tipX), wy(trail[coreStart].tipY))
+                    for (i in coreStart + 1 until n) {
+                        val s = trail[i]
+                        tmpPath.lineTo(wx(s.tipX), wy(s.tipY))
+                    }
+                    val coreW = (f.weapon.bladeThickness * ppu * if (isRiposte) 0.92f else 0.68f).coerceIn(2.2f, 7.5f)
+                    if (kotlin.math.abs(coreW - cachedTrailWidth) > 0.35f) {
+                        cachedTrailWidth = coreW
+                        cachedTrailStroke = Stroke(width = coreW, cap = StrokeCap.Round, join = StrokeJoin.Round)
+                    }
+                    drawPath(path = tmpPath, color = innerColor, style = cachedTrailStroke)
+                }
             }
         }
 
-        // Active weapon
-        if (!f.isFallen && !f.hasDroppedWeapon) {
+        // Active weapon (+ subtle 4-point steel glint on fast swings or riposte window)
+        if (!f.isFallen && !f.hasDroppedWeapon && !f.weaponArmSevered) {
             drawWeaponInHand(f, wx, wy, ppu, goreQuality)
+            if (effectsQuality != QualityLevel.NONE) {
+                val tipSpeed = kotlin.math.sqrt(f.tipVx * f.tipVx + f.tipVy * f.tipVy)
+                if (tipSpeed > 4.2f || f.riposteTimer > 0f) {
+                    val tx = wx(f.tipX)
+                    val ty = wy(f.tipY)
+                    val glintSize = (if (f.riposteTimer > 0f) 0.16f else 0.11f) * ppu
+                    val glintAlpha = if (f.riposteTimer > 0f) {
+                        0.72f + 0.25f * sin(frameTimeSec * 22f)
+                    } else {
+                        ((tipSpeed - 4.2f) / 6f).coerceIn(0.28f, 0.85f)
+                    }
+                    val glintTint = if (f.riposteTimer > 0f) Color(0xFFFFD86B) else Color(0xFFFFFBF0)
+                    tmpPath.reset()
+                    tmpPath.moveTo(tx, ty - glintSize)
+                    tmpPath.lineTo(tx + glintSize * 0.22f, ty - glintSize * 0.22f)
+                    tmpPath.lineTo(tx + glintSize, ty)
+                    tmpPath.lineTo(tx + glintSize * 0.22f, ty + glintSize * 0.22f)
+                    tmpPath.lineTo(tx, ty + glintSize)
+                    tmpPath.lineTo(tx - glintSize * 0.22f, ty + glintSize * 0.22f)
+                    tmpPath.lineTo(tx - glintSize, ty)
+                    tmpPath.lineTo(tx - glintSize * 0.22f, ty - glintSize * 0.22f)
+                    tmpPath.close()
+                    drawPath(tmpPath, glintTint.copy(alpha = glintAlpha))
+                    drawCircle(Color.White.copy(alpha = glintAlpha), glintSize * 0.20f, Offset(tx, ty))
+                }
+            }
         }
 
-        // Front sword arm + pauldron/besagew/couter/gauntlet drawn OVER weapon grip
-        with(ArmorRenderer) {
-            drawDetailedArm(fShoulder, fElbow, fHand, f.facing, loadout.chestplate, isBackArm = false, ppu = ppu, inkW = inkW)
+        // Front sword arm (or bleeding shoulder stump when weapon arm is severed)
+        if (f.weaponArmSevered) {
+            with(GoreRenderer) {
+                drawSeveredArmStump(fShoulder, f.facing, isFrontArm = true, ppu = ppu, inkW = inkW, frameTimeSec = frameTimeSec, isSpurting = f.armStumpSpurtTimer > 0f)
+            }
+        } else {
+            with(ArmorRenderer) {
+                drawDetailedArm(fShoulder, fElbow, fHand, f.facing, loadout.chestplate, isBackArm = false, ppu = ppu, inkW = inkW)
+            }
         }
 
-        // Shield or off-hand half-swording grip
-        if (f.weapon.hasShield && !f.isFallen) {
+        // Shield or off-hand half-swording grip (hidden if arm severed or shield dropped)
+        if (f.weapon.hasShield && !f.isFallen && !f.hasDroppedShield && !f.offHandArmSevered) {
             drawShield(Offset(wx(f.shieldX), wy(f.shieldY)), f.weapon, f.tunicColorHex, metal, ppu)
-        } else if (f.gripMode == GripMode.HALF_SWORD && !f.isFallen) {
+        } else if (!f.weapon.hasShield && f.gripMode == GripMode.HALF_SWORD && !f.isFallen && !f.weaponArmSevered && !f.offHandArmSevered) {
             drawCircle(inkColor, 0.062f * ppu + inkW * 0.5f, oHand)
             drawCircle(if (loadout.armsProtection > 0.4f) metal else Color(0xFF422C1D), 0.058f * ppu, oHand)
         }

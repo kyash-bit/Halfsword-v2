@@ -35,17 +35,30 @@ class AiDuelist(seedOffset: Long = 0x5A3C91L) {
         val input = FighterControlInput()
         if (ai.isFallen || opponent.isFallen) return input
 
+        // If weapon arm is severed, AI cannot swing or half-sword — rely on spacing, remaining shield & kicks!
+        val canHalfSword = ai.weapon.canHalfSword && !ai.weaponArmSevered && !ai.offHandArmSevered
+        val canShieldBlock = ai.weapon.hasShield && !ai.offHandArmSevered && !ai.hasDroppedShield
+        val dist = abs(ai.x - opponent.x)
+        if (ai.weaponArmSevered) {
+            val toOpp = ai.facing
+            input.moveX = if (dist > 1.05f) toOpp * 0.72f else if (dist < 0.72f) -toOpp * 0.65f else 0f
+            input.wantsGuard = canShieldBlock && sqrt(opponent.tipVx * opponent.tipVx + opponent.tipVy * opponent.tipVy) > 2.2f
+            if (dist < 1.0f && ai.kickCooldown <= 0f) {
+                input.triggerKick = true
+            }
+            return input
+        }
+
         // Floor defense slightly so even early enemies actively parry & challenge the player
         val aggression = ai.aiAggression.coerceIn(0.45f, 1.15f)
         val defense = ai.aiDefense.coerceIn(0.42f, 0.98f)
         val halfSwordSkill = ai.aiHalfSwordSkill
         val reaction = ai.aiReactionScale.coerceIn(0.95f, 1.65f)
-        val dist = abs(ai.x - opponent.x)
         val idealRange = ai.weapon.totalLength * (if (wantHalfSword) 0.56f else 0.88f) + 0.36f
         val opponentTipSpeed = sqrt(opponent.tipVx * opponent.tipVx + opponent.tipVy * opponent.tipVy)
         val opponentReach = opponent.weapon.totalLength + 1.15f
-        val opponentSwinging = opponentTipSpeed > 2.2f && dist < opponentReach
-        val opponentWindingUp = dist < opponentReach && (opponent.handY > 1.46f || opponent.handY < 0.96f)
+        val opponentSwinging = !opponent.weaponArmSevered && opponentTipSpeed > 2.2f && dist < opponentReach
+        val opponentWindingUp = !opponent.weaponArmSevered && dist < opponentReach && (opponent.handY > 1.46f || opponent.handY < 0.96f)
 
         phaseTimer -= dt
 
@@ -63,9 +76,11 @@ class AiDuelist(seedOffset: Long = 0x5A3C91L) {
         }
 
         // Half-sword switch when heavily armored or in clinch range
-        if (ai.weapon.canHalfSword && phaseTimer <= 0f) {
+        if (canHalfSword && phaseTimer <= 0f) {
             wantHalfSword = (dist < 1.38f || opponent.armorFor(HitZone.TORSO) > 0.52f) &&
                 rng.nextFloat() < (halfSwordSkill + 0.16f)
+        } else if (!canHalfSword) {
+            wantHalfSword = false
         }
 
         // Quick riposte counterattack right after deflecting an attack

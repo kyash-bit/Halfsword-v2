@@ -82,10 +82,10 @@ object DragonRenderer {
         if (dragon.phase == DragonPhase.BREATHING_FIRE || dragon.phase == DragonPhase.WINDUP_FIRE) {
             val (hx, hy) = dragon.headPos()
             val targetX = if (dragon.phase == DragonPhase.BREATHING_FIRE) {
-                val dist = if (sin(dragon.fireAngle) < -0.08f) (-hy / sin(dragon.fireAngle)).coerceIn(0.8f, dragon.fireLength) else dragon.fireLength
-                hx + cos(dragon.fireAngle) * dist
+                val dist = if (sin(dragon.fireAngle) < -0.06f) (-hy / sin(dragon.fireAngle)).coerceIn(0.8f, dragon.fireLength) else dragon.fireLength
+                (hx + cos(dragon.fireAngle) * dist).coerceIn(-PhysicsEngine.ARENA_HALF_WIDTH + 0.15f, PhysicsEngine.ARENA_HALF_WIDTH - 0.15f)
             } else {
-                hx + dragon.facing * 2.1f
+                dragon.fireTargetX.coerceIn(-PhysicsEngine.ARENA_HALF_WIDTH + 0.15f, PhysicsEngine.ARENA_HALF_WIDTH - 0.15f)
             }
             val gx = wx(targetX)
             val glowR = (if (dragon.phase == DragonPhase.BREATHING_FIRE) 3.4f else 1.85f) * ppu
@@ -239,7 +239,7 @@ object DragonRenderer {
         } else {
             dragon.fireLength
         }
-        val ex = wx(hx + dirX * maxLen)
+        val ex = wx((hx + dirX * maxLen).coerceIn(-PhysicsEngine.ARENA_HALF_WIDTH + 0.15f, PhysicsEngine.ARENA_HALF_WIDTH - 0.15f))
         val ey = wy((hy + dirY * maxLen).coerceAtLeast(0.04f))
 
         // Screen-space perpendicular vector for volumetric widening flame cone

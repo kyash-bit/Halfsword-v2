@@ -128,10 +128,14 @@ private data class BottomControlsUi(
     val showDragHint: Boolean,
     val playerGrip: GripMode,
     val playerCanHalfSword: Boolean,
+    val playerCanGuard: Boolean,
+    val playerWeaponArmSevered: Boolean,
     val kickReady: Boolean,
     val playerGuard: Boolean,
     val enemyGrip: GripMode,
     val enemyCanHalfSword: Boolean,
+    val enemyCanGuard: Boolean,
+    val enemyWeaponArmSevered: Boolean,
     val enemyKickReady: Boolean,
     val enemyGuard: Boolean,
     val p1FallenAlive: Boolean,
@@ -618,10 +622,14 @@ private fun ArenaBottomControls(
                 showDragHint = vis && hud.boutDurationSec < 6f,
                 playerGrip = hud.localGrip,
                 playerCanHalfSword = hud.localCanHalfSword,
+                playerCanGuard = hud.localCanGuard,
+                playerWeaponArmSevered = hud.localWeaponArmSevered,
                 kickReady = hud.localKickReady,
                 playerGuard = hud.localGuard,
                 enemyGrip = hud.enemyGrip,
                 enemyCanHalfSword = hud.enemyCanHalfSword,
+                enemyCanGuard = hud.enemyCanGuard,
+                enemyWeaponArmSevered = hud.enemyWeaponArmSevered,
                 enemyKickReady = hud.enemyKickReady,
                 enemyGuard = hud.enemyGuard,
                 p1FallenAlive = hud.isLocalPvp && hud.playerFallen && !hud.playerDead,
@@ -638,10 +646,14 @@ private fun ArenaBottomControls(
             showDragHint = true,
             playerGrip = GripMode.STANDARD,
             playerCanHalfSword = true,
+            playerCanGuard = true,
+            playerWeaponArmSevered = false,
             kickReady = true,
             playerGuard = false,
             enemyGrip = GripMode.STANDARD,
             enemyCanHalfSword = true,
+            enemyCanGuard = true,
+            enemyWeaponArmSevered = false,
             enemyKickReady = true,
             enemyGuard = false,
             p1FallenAlive = false,
@@ -681,12 +693,12 @@ private fun ArenaBottomControls(
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     CombatToggleChip(
-                        label = if (ui.playerGrip == GripMode.HALF_SWORD) {
-                            stringResource(R.string.action_half_sword)
-                        } else {
-                            "1H GRIP"
+                        label = when {
+                            ui.playerWeaponArmSevered -> "DISARMED"
+                            ui.playerGrip == GripMode.HALF_SWORD -> stringResource(R.string.action_half_sword)
+                            else -> "1H GRIP"
                         },
-                        active = ui.playerGrip == GripMode.HALF_SWORD,
+                        active = ui.playerGrip == GripMode.HALF_SWORD && !ui.playerWeaponArmSevered,
                         enabled = ui.playerCanHalfSword,
                         onClick = onToggleHalfSword,
                         tag = "grip_toggle_button",
@@ -711,6 +723,8 @@ private fun ArenaBottomControls(
 
                 GuardHoldButton(
                     active = ui.playerGuard,
+                    enabled = ui.playerCanGuard,
+                    disabledLabel = if (ui.playerWeaponArmSevered) "ARMLESS" else "DISARMED",
                     onGuardChange = onGuardChange,
                 )
             }
@@ -1453,36 +1467,52 @@ private fun CombatActionButton(
 @Composable
 private fun GuardHoldButton(
     active: Boolean,
+    enabled: Boolean = true,
+    disabledLabel: String = "ARMLESS",
     onGuardChange: (Boolean) -> Unit,
 ) {
     var pressed by remember { mutableStateOf(false) }
-    val engaged = active || pressed
+    val engaged = enabled && (active || pressed)
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .width(136.dp)
             .height(52.dp)
-            .shadow(if (engaged) 10.dp else 4.dp, RoundedCornerShape(9.dp), ambientColor = ForgedGold)
+            .shadow(if (engaged) 10.dp else if (enabled) 4.dp else 0.dp, RoundedCornerShape(9.dp), ambientColor = ForgedGold)
             .clip(RoundedCornerShape(9.dp))
             .background(
-                if (engaged) {
-                    Brush.verticalGradient(listOf(ForgedGold.copy(alpha = 0.42f), Color(0xFF3E2D0D)))
-                } else {
-                    Brush.verticalGradient(listOf(IronCharcoal.copy(alpha = 0.90f), IronObsidian.copy(alpha = 0.92f)))
+                when {
+                    !enabled -> Brush.verticalGradient(listOf(Color(0xFF281715).copy(alpha = 0.72f), IronObsidian.copy(alpha = 0.78f)))
+                    engaged -> Brush.verticalGradient(listOf(ForgedGold.copy(alpha = 0.42f), Color(0xFF3E2D0D)))
+                    else -> Brush.verticalGradient(listOf(IronCharcoal.copy(alpha = 0.90f), IronObsidian.copy(alpha = 0.92f)))
                 },
             )
-            .border(1.5.dp, if (engaged) ForgedGold else ForgedGold.copy(alpha = 0.45f), RoundedCornerShape(9.dp))
-            .pointerInput(Unit) {
-                detectTapGestures(
-                    onPress = {
-                        pressed = true
-                        onGuardChange(true)
-                        tryAwaitRelease()
-                        pressed = false
-                        onGuardChange(false)
-                    },
-                )
-            }
+            .border(
+                1.5.dp,
+                when {
+                    !enabled -> ArterialCrimson.copy(alpha = 0.38f)
+                    engaged -> ForgedGold
+                    else -> ForgedGold.copy(alpha = 0.45f)
+                },
+                RoundedCornerShape(9.dp),
+            )
+            .then(
+                if (enabled) {
+                    Modifier.pointerInput(enabled) {
+                        detectTapGestures(
+                            onPress = {
+                                pressed = true
+                                onGuardChange(true)
+                                tryAwaitRelease()
+                                pressed = false
+                                onGuardChange(false)
+                            },
+                        )
+                    }
+                } else {
+                    Modifier
+                },
+            )
             .testTag("guard_hold_button"),
     ) {
         Row(
@@ -1490,19 +1520,27 @@ private fun GuardHoldButton(
             horizontalArrangement = Arrangement.Center,
         ) {
             Icon(
-                imageVector = Icons.Default.Shield,
-                contentDescription = null,
-                tint = if (engaged) ForgedGold else ParchmentMuted,
+                imageVector = if (enabled) Icons.Default.Shield else Icons.Default.Close,
+                contentDescription = if (enabled) stringResource(R.string.action_guard) else disabledLabel,
+                tint = when {
+                    !enabled -> ArterialCrimson.copy(alpha = 0.78f)
+                    engaged -> ForgedGold
+                    else -> ParchmentMuted
+                },
                 modifier = Modifier.size(19.dp),
             )
             Spacer(modifier = Modifier.width(6.dp))
             Text(
-                text = stringResource(R.string.action_guard),
+                text = if (enabled) stringResource(R.string.action_guard) else disabledLabel,
                 style = MaterialTheme.typography.labelLarge.copy(
                     fontWeight = FontWeight.ExtraBold,
-                    letterSpacing = 1.6.sp,
+                    letterSpacing = if (enabled) 1.6.sp else 1.1.sp,
                 ),
-                color = if (engaged) ForgedGold else ParchmentBright,
+                color = when {
+                    !enabled -> ArterialCrimson.copy(alpha = 0.85f)
+                    engaged -> ForgedGold
+                    else -> ParchmentBright
+                },
             )
         }
     }
@@ -1967,6 +2005,8 @@ private fun LocalPvpBottomControls(
                     prefix = "local_p1",
                     grip = ui.playerGrip,
                     canHalfSword = ui.playerCanHalfSword,
+                    canGuard = ui.playerCanGuard,
+                    weaponArmSevered = ui.playerWeaponArmSevered,
                     kickReady = ui.kickReady,
                     guardActive = ui.playerGuard,
                     mirrorRight = false,
@@ -1992,6 +2032,8 @@ private fun LocalPvpBottomControls(
                     prefix = "local_p2",
                     grip = ui.enemyGrip,
                     canHalfSword = ui.enemyCanHalfSword,
+                    canGuard = ui.enemyCanGuard,
+                    weaponArmSevered = ui.enemyWeaponArmSevered,
                     kickReady = ui.enemyKickReady,
                     guardActive = ui.enemyGuard,
                     mirrorRight = true,
@@ -2011,6 +2053,8 @@ private fun LocalFighterDock(
     prefix: String,
     grip: GripMode,
     canHalfSword: Boolean,
+    canGuard: Boolean,
+    weaponArmSevered: Boolean,
     kickReady: Boolean,
     guardActive: Boolean,
     mirrorRight: Boolean,
@@ -2029,8 +2073,9 @@ private fun LocalFighterDock(
                 modifier = Modifier.horizontalScroll(rememberScrollState()),
             ) {
                 CompactHoldButton(
-                    label = "GRD",
+                    label = if (canGuard) "GRD" else "OUT",
                     active = guardActive,
+                    enabled = canGuard,
                     accent = accent,
                     onHoldChange = onGuardChange,
                     tag = "${prefix}_guard_button",
@@ -2043,8 +2088,12 @@ private fun LocalFighterDock(
                     tag = "${prefix}_kick_button",
                 )
                 CombatToggleChip(
-                    label = if (grip == GripMode.HALF_SWORD) "HALF" else "1H",
-                    active = grip == GripMode.HALF_SWORD,
+                    label = when {
+                        weaponArmSevered -> "NO ARM"
+                        grip == GripMode.HALF_SWORD -> "HALF"
+                        else -> "1H"
+                    },
+                    active = grip == GripMode.HALF_SWORD && !weaponArmSevered,
                     enabled = canHalfSword,
                     onClick = onToggleHalfSword,
                     tag = "${prefix}_grip_button",
@@ -2115,30 +2164,48 @@ private fun LocalStepButton(
 private fun CompactHoldButton(
     label: String,
     active: Boolean,
+    enabled: Boolean = true,
     accent: androidx.compose.ui.graphics.Color,
     onHoldChange: (Boolean) -> Unit,
     tag: String,
 ) {
     var pressed by remember { mutableStateOf(false) }
-    val engaged = active || pressed
+    val engaged = enabled && (active || pressed)
     Surface(
         shape = RoundedCornerShape(6.dp),
-        color = if (engaged) accent.copy(alpha = 0.32f) else IronCharcoal.copy(alpha = 0.82f),
-        border = BorderStroke(1.25.dp, if (engaged) accent else IronBorder),
+        color = when {
+            !enabled -> Color(0xFF281715).copy(alpha = 0.72f)
+            engaged -> accent.copy(alpha = 0.32f)
+            else -> IronCharcoal.copy(alpha = 0.82f)
+        },
+        border = BorderStroke(
+            1.25.dp,
+            when {
+                !enabled -> ArterialCrimson.copy(alpha = 0.38f)
+                engaged -> accent
+                else -> IronBorder
+            },
+        ),
         modifier = Modifier
             .height(48.dp)
             .width(74.dp)
-            .pointerInput(Unit) {
-                detectTapGestures(
-                    onPress = {
-                        pressed = true
-                        onHoldChange(true)
-                        tryAwaitRelease()
-                        pressed = false
-                        onHoldChange(false)
-                    },
-                )
-            }
+            .then(
+                if (enabled) {
+                    Modifier.pointerInput(enabled) {
+                        detectTapGestures(
+                            onPress = {
+                                pressed = true
+                                onHoldChange(true)
+                                tryAwaitRelease()
+                                pressed = false
+                                onHoldChange(false)
+                            },
+                        )
+                    }
+                } else {
+                    Modifier
+                },
+            )
             .testTag(tag),
     ) {
         Row(
@@ -2147,16 +2214,24 @@ private fun CompactHoldButton(
             modifier = Modifier.padding(horizontal = 6.dp),
         ) {
             Icon(
-                imageVector = Icons.Default.Shield,
-                contentDescription = null,
-                tint = if (engaged) accent else ParchmentMuted,
+                imageVector = if (enabled) Icons.Default.Shield else Icons.Default.Close,
+                contentDescription = if (enabled) label else "Guard unavailable",
+                tint = when {
+                    !enabled -> ArterialCrimson.copy(alpha = 0.78f)
+                    engaged -> accent
+                    else -> ParchmentMuted
+                },
                 modifier = Modifier.size(14.dp),
             )
             Spacer(modifier = Modifier.width(3.dp))
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelMedium,
-                color = if (engaged) accent else ParchmentBright,
+                color = when {
+                    !enabled -> ArterialCrimson.copy(alpha = 0.85f)
+                    engaged -> accent
+                    else -> ParchmentBright
+                },
             )
         }
     }

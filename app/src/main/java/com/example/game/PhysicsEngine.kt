@@ -418,9 +418,11 @@ class PhysicsEngine {
         dragon.reset()
         dragon.hasSpawnedThisBout = true
         dragon.phase = DragonPhase.DESCENDING
-        dragon.x = 0.0f
+        // Perch on the opposite side from the player facing INWARD so jaws & fire sweep across the entire arena!
+        dragon.perchSide = if (player.x >= 0f) -1f else 1f
+        dragon.x = dragon.perchSide * 4.20f
         dragon.y = 8.4f
-        dragon.facing = if (rng.nextBoolean()) -1f else 1f
+        dragon.facing = -dragon.perchSide
         val levelScale = (enemy.level - 1).coerceAtLeast(0).toFloat()
         dragon.maxHp = (24.0f + levelScale * 2.5f).coerceAtMost(42.0f)
         dragon.hp = dragon.maxHp
@@ -939,6 +941,7 @@ class PhysicsEngine {
         if (f.stunTimer > 0f) f.stunTimer -= dt
         if (f.hitFlashTimer > 0f) f.hitFlashTimer -= dt
         if (f.groanCooldown > 0f) f.groanCooldown -= dt
+        if (f.riposteTimer > 0f) f.riposteTimer -= dt
 
         // Spring-decay standing micro-recoil offsets
         val recDecay = min(1f, dt * 14f)
@@ -984,6 +987,27 @@ class PhysicsEngine {
                         colorHex = activeBloodColor(bright = rng.nextFloat() < 0.6f),
                     )
                 }
+            }
+        }
+        // Pulsing arterial sprays from severed arm stumps
+        if (f.armStumpSpurtTimer > 0f) {
+            f.armStumpSpurtTimer -= dt
+            if (goreScale > 0f && rng.nextFloat() < dt * 26f * goreScale) {
+                val sx = f.frontShoulderPos.x + f.facing * 0.09f
+                val sy = f.frontShoulderPos.y - 0.04f
+                val sp = 1.4f + rng.nextFloat() * 2.2f
+                val ang = (if (f.facing > 0f) -0.25f else PI.toFloat() + 0.25f) + (rng.nextFloat() - 0.5f) * 0.65f
+                spawnParticle(sx, sy, cos(ang) * sp, sin(ang) * sp + 0.4f, 0.42f, 0.026f, ParticleKind.ARTERIAL_DROP, activeBloodColor(bright = rng.nextFloat() < 0.55f))
+            }
+        }
+        if (f.offArmStumpSpurtTimer > 0f) {
+            f.offArmStumpSpurtTimer -= dt
+            if (goreScale > 0f && rng.nextFloat() < dt * 24f * goreScale) {
+                val sx = f.chestPos.x - f.facing * 0.11f
+                val sy = f.chestPos.y - 0.04f
+                val sp = 1.2f + rng.nextFloat() * 2.0f
+                val ang = (if (f.facing > 0f) PI.toFloat() + 0.25f else -0.25f) + (rng.nextFloat() - 0.5f) * 0.65f
+                spawnParticle(sx, sy, cos(ang) * sp, sin(ang) * sp + 0.35f, 0.40f, 0.024f, ParticleKind.ARTERIAL_DROP, activeBloodColor(bright = rng.nextFloat() < 0.55f))
             }
         }
 
@@ -1062,8 +1086,9 @@ class PhysicsEngine {
             }
         }
 
-        // Grip switching (only allowed for weapons supporting half-sword)
-        val desiredGrip = if (input.wantsHalfSword && f.weapon.canHalfSword) GripMode.HALF_SWORD else GripMode.STANDARD
+        // Grip switching (only allowed for weapons supporting half-sword AND both arms intact)
+        val canHalfSwordNow = f.weapon.canHalfSword && !f.weaponArmSevered && !f.offHandArmSevered
+        val desiredGrip = if (input.wantsHalfSword && canHalfSwordNow) GripMode.HALF_SWORD else GripMode.STANDARD
         if (desiredGrip != f.gripMode) {
             f.gripMode = desiredGrip
             soundQueue.add(CombatSound.GripShift)
@@ -1077,7 +1102,18 @@ class PhysicsEngine {
                 )
             }
         }
-        f.guardHold = input.wantsGuard
+        val canGuardNow = when {
+            !f.weaponArmSevered -> true
+            !f.offHandArmSevered && f.weapon.hasShield && !f.hasDroppedShield -> true
+            else -> false
+        }
+        f.guardHold = input.wantsGuard && canGuardNow
+        if (f.weaponArmSevered && !f.hasDroppedWeapon) {
+            dropWeapon(f)
+        }
+        if (f.offHandArmSevered && f.weapon.hasShield && !f.hasDroppedShield) {
+            dropShield(f, -f.facing * 1.4f)
+        }
 
         // Kick activation
         if (input.triggerKick && f.kickCooldown <= 0f && f.kickTimer <= 0f && f.stunTimer <= 0f && f.stamina > 0.14f) {
@@ -1168,15 +1204,28 @@ class PhysicsEngine {
         f.crouch += (targetCrouch + (1f - f.zoneHp[HitZone.LEGS.ordinal]) * 0.14f - f.crouch) * min(1f, dt * 8f)
 
         // Check weapon hand & blade spring-damper targets
+        // If weapon arm is severed (Bloody Bastards style!), player CANNOT move the hand at all!
+        if (f.weaponArmSevered) {
+            f.handX = f.frontShoulderPos.x + f.facing * 0.08f
+            f.handY = f.frontShoulderPos.y - 0.06f
+            f.handVx = 0f
+            f.handVy = 0f
+            f.bladeAngVel = 0f
+            f.tipVx = 0f
+            f.tipVy = 0f
+            f.trail.clear()
+            return
+        }
+
         val halfSwordBonus = if (f.gripMode == GripMode.HALF_SWORD) 1.50f else 1.0f
-        val armDamagePenalty = 1f - (1f - f.zoneHp[HitZone.ARMS.ordinal]) * 0.35f
+        val armDamagePenalty = 1f - (1f - f.zoneHp[HitZone.ARMS.ordinal]) * 0.30f
         val stunScale = if (f.stunTimer > 0f) 0.42f else 1f
-        val massInv = (1.45f / f.weapon.mass).coerceIn(0.62f, 1.85f)
+        val massInv = (1.50f / f.weapon.mass).coerceIn(0.65f, 1.92f)
 
         val desiredHandXLocal = if (f.guardHold) {
             if (f.gripMode == GripMode.HALF_SWORD) 0.44f else 0.36f
         } else {
-            input.handTargetX.coerceIn(-0.08f, 0.72f) + input.thrustBoost * 0.24f
+            input.handTargetX.coerceIn(-0.08f, 0.72f) + input.thrustBoost * 0.26f
         }
         val desiredHandYLocal = if (f.guardHold) {
             1.30f
@@ -1186,8 +1235,8 @@ class PhysicsEngine {
         val desiredWorldHandX = f.x + f.facing * desiredHandXLocal
         val desiredWorldHandY = desiredHandYLocal - f.crouch
 
-        val handStiffness = (240f * massInv * armDamagePenalty * stunScale).coerceIn(75f, 360f)
-        val handDamping = 21.0f * sqrt(massInv)
+        val handStiffness = (272f * massInv * armDamagePenalty * stunScale).coerceIn(88f, 405f)
+        val handDamping = 21.8f * sqrt(massInv)
 
         f.handVx += ((desiredWorldHandX - f.handX) * handStiffness - f.handVx * handDamping) * dt
         f.handVy += ((desiredWorldHandY - f.handY) * handStiffness - f.handVy * handDamping) * dt
@@ -1216,19 +1265,22 @@ class PhysicsEngine {
         val desiredWorldAngle = if (f.facing > 0f) desiredLocalAngle else (PI.toFloat() - desiredLocalAngle)
 
         val angDiff = normalizeAngle(desiredWorldAngle - f.bladeAngle)
-        val rotStiffness = (280f * massInv * halfSwordBonus * armDamagePenalty * stunScale).coerceIn(85f, 440f)
-        val rotDamping = 19.5f * sqrt(massInv * halfSwordBonus)
+        val rotStiffness = (318f * massInv * halfSwordBonus * armDamagePenalty * stunScale).coerceIn(96f, 480f)
+        val rotDamping = 20.4f * sqrt(massInv * halfSwordBonus)
 
         f.bladeAngVel += (angDiff * rotStiffness - f.bladeAngVel * rotDamping) * dt
-        f.bladeAngVel = f.bladeAngVel.coerceIn(-28f, 28f)
+        f.bladeAngVel = f.bladeAngVel.coerceIn(-30f, 30f)
         f.bladeAngle = normalizeAngle(f.bladeAngle + f.bladeAngVel * dt)
 
-        // Drain slight stamina on rapid weapon acceleration
+        // Drain slight stamina & add subtle forward footwork lunge on rapid weapon acceleration
         val speedTip = sqrt(f.tipVx * f.tipVx + f.tipVy * f.tipVy)
-        if (speedTip > 5.8f) {
-            f.stamina = max(0f, f.stamina - f.weapon.staminaCost * dt * 2.1f)
+        if (speedTip > 5.4f) {
+            if (input.thrustBoost > 0.2f || (f.tipVx * f.facing > 4.2f)) {
+                f.vx += f.facing * 0.85f * dt
+            }
+            f.stamina = max(0f, f.stamina - f.weapon.staminaCost * dt * 2.0f)
             if (f.whooshCooldown <= 0f) {
-                f.whooshCooldown = 0.26f
+                f.whooshCooldown = 0.24f
                 soundQueue.add(CombatSound.Whoosh)
             }
         }
@@ -1333,46 +1385,66 @@ class PhysicsEngine {
             f.tipVy = f.tipVy * 0.35f + rawVy * 0.65f
         }
 
-        // IK elbow for front sword arm
-        solveTwoBoneElbow(f.frontShoulderPos.x, f.frontShoulderPos.y, f.handX, f.handY, -f.facing, f.frontElbowPos)
+        // IK elbow for front sword arm (pin cleanly to bleeding stump if severed!)
+        if (f.weaponArmSevered) {
+            f.frontElbowPos.set(f.frontShoulderPos.x + f.facing * 0.11f, f.frontShoulderPos.y - 0.06f)
+            f.handX = f.frontElbowPos.x
+            f.handY = f.frontElbowPos.y
+            f.tipX = f.handX
+            f.tipY = f.handY
+            f.bladeStartX = f.handX
+            f.bladeStartY = f.handY
+            f.pommelX = f.handX
+            f.pommelY = f.handY
+            f.tipVx = 0f
+            f.tipVy = 0f
+        } else {
+            solveTwoBoneElbow(f.frontShoulderPos.x, f.frontShoulderPos.y, f.handX, f.handY, -f.facing, f.frontElbowPos)
+        }
 
         // Off-hand holds shield, grips pommel ONLY for Half-Sword or true two-handed polearms/greatsword,
         // otherwise swings back naturally as a fencer's counterbalance arm!
-        if (f.weapon.hasShield) {
-            val shieldTargetX = f.chestPos.x + f.facing * (if (f.guardHold) 0.42f else 0.34f)
-            val shieldTargetY = f.chestPos.y + (if (f.guardHold) 0.08f else -0.04f)
-            f.shieldX = shieldTargetX
-            f.shieldY = shieldTargetY
-            f.offHandPos.set(shieldTargetX, shieldTargetY)
-        } else if (f.gripMode == GripMode.HALF_SWORD) {
-            // Front hand grips mid-blade, rear hand locks pommel for precision thrust leverage
-            f.offHandPos.set(f.pommelX + cosA * 0.14f, f.pommelY + sinA * 0.14f)
-        } else if (f.weapon.isTwoHandedStandard) {
-            // True two-handed polearm / Zweihander spaced grip
-            f.offHandPos.set(f.pommelX + cosA * 0.10f, f.pommelY + sinA * 0.10f)
+        if (f.offHandArmSevered) {
+            f.offElbowPos.set(f.chestPos.x - f.facing * 0.14f, f.chestPos.y - 0.06f)
+            f.offHandPos.set(f.offElbowPos.x, f.offElbowPos.y)
         } else {
-            // Expressive free counterbalance arm behind torso during single-hand swordplay
-            val armSwingOffset = (f.bladeAngle - 0.5f) * 0.12f
-            f.offHandPos.set(
-                f.chestPos.x - f.facing * (0.28f + kotlin.math.abs(armSwingOffset) * 0.3f),
-                f.chestPos.y - 0.18f + sin(f.gaitPhase * 0.5f) * 0.05f - armSwingOffset,
-            )
+            if (f.weapon.hasShield && !f.hasDroppedShield) {
+                val shieldTargetX = f.chestPos.x + f.facing * (if (f.guardHold) 0.42f else 0.34f)
+                val shieldTargetY = f.chestPos.y + (if (f.guardHold) 0.08f else -0.04f)
+                f.shieldX = shieldTargetX
+                f.shieldY = shieldTargetY
+                f.offHandPos.set(shieldTargetX, shieldTargetY)
+            } else if (!f.weaponArmSevered && f.gripMode == GripMode.HALF_SWORD) {
+                // Front hand grips mid-blade, rear hand locks pommel for precision thrust leverage
+                f.offHandPos.set(f.pommelX + cosA * 0.14f, f.pommelY + sinA * 0.14f)
+            } else if (!f.weaponArmSevered && f.weapon.isTwoHandedStandard) {
+                // True two-handed polearm / Zweihander spaced grip
+                f.offHandPos.set(f.pommelX + cosA * 0.10f, f.pommelY + sinA * 0.10f)
+            } else {
+                // Expressive free counterbalance arm behind torso during single-hand swordplay
+                val armSwingOffset = (f.bladeAngle - 0.5f) * 0.12f
+                f.offHandPos.set(
+                    f.chestPos.x - f.facing * (0.28f + kotlin.math.abs(armSwingOffset) * 0.3f),
+                    f.chestPos.y - 0.18f + sin(f.gaitPhase * 0.5f) * 0.05f - armSwingOffset,
+                )
+            }
+            val isHoldingWeaponWithOffHand = !f.weaponArmSevered && !f.weapon.hasShield &&
+                (f.gripMode == GripMode.HALF_SWORD || f.weapon.isTwoHandedStandard)
+            val offElbowBend = if (isHoldingWeaponWithOffHand) -f.facing else f.facing
+            solveTwoBoneElbow(f.chestPos.x - f.facing * 0.08f, f.chestPos.y, f.offHandPos.x, f.offHandPos.y, offElbowBend, f.offElbowPos)
         }
-        val isHoldingWeaponWithOffHand = !f.weapon.hasShield && (f.gripMode == GripMode.HALF_SWORD || f.weapon.isTwoHandedStandard)
-        val offElbowBend = if (isHoldingWeaponWithOffHand) -f.facing else f.facing
-        solveTwoBoneElbow(f.chestPos.x - f.facing * 0.08f, f.chestPos.y, f.offHandPos.x, f.offHandPos.y, offElbowBend, f.offElbowPos)
 
-        // Add swing motion trail ribbon when moving swiftly
+        // Add swing motion trail ribbon when moving swiftly (only with intact weapon arm!)
         val maxTrail = maxTrailSamplesCap()
-        if (maxTrail > 0) {
+        if (maxTrail > 0 && !f.weaponArmSevered && !f.hasDroppedWeapon) {
             val tipSpeed = sqrt(f.tipVx * f.tipVx + f.tipVy * f.tipVy)
-            if (tipSpeed > 2.6f && dt > 0f) {
+            if (tipSpeed > 2.4f && dt > 0f) {
                 while (f.trail.size >= maxTrail) {
                     f.trail.removeAt(0)
                 }
                 val midX = (f.bladeStartX + f.tipX) * 0.5f
                 val midY = (f.bladeStartY + f.tipY) * 0.5f
-                f.trail.add(TrailSample(f.tipX, f.tipY, midX, midY, 0.11f))
+                f.trail.add(TrailSample(f.tipX, f.tipY, midX, midY, 0.14f))
             }
         }
     }
@@ -1437,6 +1509,7 @@ class PhysicsEngine {
     }
 
     private fun resolveWeaponVsWeapon(dt: Float) {
+        if (player.weaponArmSevered || player.hasDroppedWeapon || enemy.weaponArmSevered || enemy.hasDroppedWeapon) return
         // Guard/ricasso starts slightly ahead of the hand so crossguards also block incoming steel
         val pStartX = player.pommelX + (player.bladeStartX - player.pommelX) * 0.52f
         val pStartY = player.pommelY + (player.bladeStartY - player.pommelY) * 0.52f
@@ -1575,6 +1648,9 @@ class PhysicsEngine {
 
             if (relSpeed > 3.6f) {
                 addCallout("PARRY", contactX, contactY + 0.16f, 0xFFE5C57B, isCritical = false)
+                // Reward clean guarding/heavy blade parries with a crisp riposte counter window!
+                if (player.guardHold || pMass > eMass) player.riposteTimer = 0.65f
+                if (enemy.guardHold || eMass > pMass) enemy.riposteTimer = 0.65f
             }
             player.balance = max(0f, player.balance - 0.04f * (eMass / pMass))
             enemy.balance = max(0f, enemy.balance - 0.04f * (pMass / eMass))
@@ -1584,7 +1660,8 @@ class PhysicsEngine {
     }
 
     private fun resolveWeaponVsShield(attacker: Fighter, defender: Fighter) {
-        if (!defender.weapon.hasShield) return
+        if (attacker.weaponArmSevered || attacker.hasDroppedWeapon) return
+        if (!defender.weapon.hasShield || defender.offHandArmSevered || defender.hasDroppedShield) return
         val dist = pointToSegmentDist(
             defender.shieldX, defender.shieldY,
             attacker.bladeStartX, attacker.bladeStartY, attacker.tipX, attacker.tipY,
@@ -1668,8 +1745,9 @@ class PhysicsEngine {
     }
 
     private fun resolveWeaponVsBody(attacker: Fighter, defender: Fighter) {
+        if (attacker.weaponArmSevered || attacker.hasDroppedWeapon) return
         val tipSpeed = sqrt(attacker.tipVx * attacker.tipVx + attacker.tipVy * attacker.tipVy)
-        val canInflictHit = tipSpeed >= 2.15f
+        val canInflictHit = tipSpeed >= 2.05f
         val segAx = attacker.bladeStartX
         val segAy = attacker.bladeStartY
         val segBx = attacker.tipX
@@ -1678,7 +1756,7 @@ class PhysicsEngine {
         val aby = segBy - segAy
         val segLenSq = max(1e-5f, abx * abx + aby * aby)
 
-        // Evaluate hit zones in priority order: head, neck, torso, legs, arms (zero-alloc)
+        // Evaluate hit zones in priority order: head, neck, arms (so weapon arms can actually be severed!), torso, legs
         for (zoneIdx in 0..4) {
             val zone: HitZone
             val zx: Float
@@ -1694,20 +1772,28 @@ class PhysicsEngine {
                     zx = defender.neckPos.x; zy = defender.neckPos.y; zRadius = 0.11f
                 }
                 2 -> {
+                    if (defender.weaponArmSevered && defender.offHandArmSevered) continue
+                    zone = HitZone.ARMS
+                    if (!defender.weaponArmSevered) {
+                        zx = (defender.frontElbowPos.x + defender.handX) * 0.5f
+                        zy = (defender.frontElbowPos.y + defender.handY) * 0.5f
+                    } else {
+                        zx = (defender.offElbowPos.x + defender.offHandPos.x) * 0.5f
+                        zy = (defender.offElbowPos.y + defender.offHandPos.y) * 0.5f
+                    }
+                    zRadius = 0.145f
+                }
+                3 -> {
                     zone = HitZone.TORSO
                     zx = (defender.pelvisPos.x + defender.chestPos.x) * 0.5f
                     zy = (defender.pelvisPos.y + defender.chestPos.y) * 0.5f
                     zRadius = 0.22f
                 }
-                3 -> {
+                else -> {
                     zone = HitZone.LEGS
                     zx = (defender.pelvisPos.x + defender.frontKneePos.x) * 0.5f
                     zy = 0.44f
                     zRadius = 0.18f
-                }
-                else -> {
-                    zone = HitZone.ARMS
-                    zx = defender.frontElbowPos.x; zy = defender.frontElbowPos.y; zRadius = 0.13f
                 }
             }
             val tClosest = (((zx - segAx) * abx + (zy - segAy) * aby) / segLenSq).coerceIn(0f, 1f)
@@ -1772,20 +1858,26 @@ class PhysicsEngine {
             val effectivePen = (attacker.weapon.armorPen + penCheat + (if (isHalfSwordThrust) 0.36f else if (isThrust) 0.14f else 0f)).coerceIn(0f, 0.96f)
             val armorBlock = (baseArmor * (1f - effectivePen * 0.80f)).coerceIn(0f, 0.90f)
 
-            val velocityFactor = ((tipSpeed - 2.2f) / 6.8f).coerceIn(0.24f, 1.50f)
+            val velocityFactor = ((tipSpeed - 2.05f) / 6.6f).coerceIn(0.26f, 1.55f)
+            val isSweetSpot = tClosest > 0.68f && tipSpeed > 3.6f
+            val isRiposte = attacker.riposteTimer > 0f
+            if (isRiposte) attacker.riposteTimer = 0f
+            val sweetMult = if (isSweetSpot) 1.18f else 1.0f
+            val riposteMult = if (isRiposte) 1.28f else 1.0f
+
             val rawDamage = (if (isThrust) {
                 attacker.weapon.thrustDamage * velocityFactor * (if (isHalfSwordThrust) 1.38f else 1.0f)
             } else {
                 attacker.weapon.cutDamage * velocityFactor + attacker.weapon.bluntDamage * velocityFactor * 0.45f
-            }) * 0.56f
-            val bluntShock = attacker.weapon.bluntDamage * velocityFactor * (1f + baseArmor * 0.32f) * 0.72f
+            }) * 0.58f * sweetMult * riposteMult
+            val bluntShock = attacker.weapon.bluntDamage * velocityFactor * (1f + baseArmor * 0.32f) * 0.76f * riposteMult
 
             val zoneMult = when (zone) {
                 HitZone.HEAD -> 1.32f
                 HitZone.NECK -> 1.48f
                 HitZone.TORSO -> 0.95f
                 HitZone.LEGS -> 0.76f
-                HitZone.ARMS -> 0.62f
+                HitZone.ARMS -> 0.74f
             }
 
             val fleshDamage = rawDamage * (1f - armorBlock) * zoneMult
@@ -1802,11 +1894,11 @@ class PhysicsEngine {
                 isGodTarget -> 0f
                 isOhkHit -> 1.0f
                 attacker.isPlayer && allowCheats() && cheats.mods.playerDmgMult > 1.05f -> scaledRaw.coerceIn(0.02f, 1.0f)
-                else -> scaledRaw.coerceIn(0.010f, 0.28f)
+                else -> scaledRaw.coerceIn(0.012f, 0.32f)
             }
 
             // Cooldown & physical rebound
-            defender.zoneHitCooldown[zone.ordinal] = 0.42f
+            defender.zoneHitCooldown[zone.ordinal] = 0.38f
             defender.hitFlashTimer = 0.22f
             defender.hitFlashZone = zone
             defender.hp = if (isGodTarget) defender.hp else max(0f, defender.hp - finalDamage)
@@ -1923,15 +2015,46 @@ class PhysicsEngine {
                     soundQueue.add(CombatSound.BluntCrunch)
                 }
 
-                // Decapitation OR flying helmet on brutal lethal head/neck blows!
-                val isSharpWeapon = attacker.weapon.cutDamage >= 0.24f || isHalfSwordThrust
-                val forceDecap = attacker.isPlayer && (cheats.instantBehead || cheats.mods.alwaysDismember) && allowCheats() && willBeLethal && !defender.isDecapitated
-                val canDecap = forceDecap || (willBeLethal && (zone == HitZone.NECK || zone == HitZone.HEAD) &&
-                    isSharpWeapon && !defender.isDecapitated && (isGapCrit || finalDamage > 0.12f || rng.nextFloat() < 0.68f))
+                // Decapitation, ARM SEVERING (Bloody Bastards style!), OR flying helmet on brutal blows!
+                val isSharpWeapon = attacker.weapon.cutDamage >= 0.22f || isHalfSwordThrust
+                val forceDismember = attacker.isPlayer && (cheats.instantBehead || cheats.mods.alwaysDismember) && allowCheats()
+                val canDecap = (forceDismember && willBeLethal && !defender.isDecapitated) ||
+                    (willBeLethal && (zone == HitZone.NECK || zone == HitZone.HEAD) &&
+                        isSharpWeapon && !defender.isDecapitated && (isGapCrit || finalDamage > 0.12f || rng.nextFloat() < 0.68f))
                 val forceHelmPop = attacker.isPlayer && allowCheats() && cheats.mods.helmPopAlways && !defender.helmPoppedOff &&
                     defender.armorLoadout.helmet != HelmetPiece.BARE_COIF
                 val canPopHelm = forceHelmPop || (willBeLethal && !canDecap && zone == HitZone.HEAD &&
                     defender.armorLoadout.helmet != HelmetPiece.BARE_COIF && !defender.helmPoppedOff)
+
+                // Sever weapon arm first, then off-hand/shield arm on repeated/brutal arm cuts!
+                var didSeverWeaponArm = false
+                var didSeverOffArm = false
+                if (!canDecap && zone == HitZone.ARMS && !isGodTarget && (isSharpWeapon || attacker.weapon.bluntDamage >= 0.34f)) {
+                    val armHp = defender.zoneHp[HitZone.ARMS.ordinal]
+                    val severThresholdMet = (forceDismember && (finalDamage > 0.04f)) ||
+                        armHp <= 0.14f ||
+                        (armHp <= 0.34f && (finalDamage >= 0.10f || isSweetSpot || isRiposte))
+                    if (severThresholdMet) {
+                        if (!defender.weaponArmSevered) {
+                            triggerArmSever(defender, isWeaponArm = true, attacker.facing * (2.4f + velocityFactor * 1.6f))
+                            didSeverWeaponArm = true
+                            // Reset arm HP slightly so the SECOND arm takes a dedicated follow-up chop!
+                            defender.zoneHp[HitZone.ARMS.ordinal] = 0.42f
+                        } else if (!defender.offHandArmSevered) {
+                            triggerArmSever(defender, isWeaponArm = false, attacker.facing * (2.2f + velocityFactor * 1.4f))
+                            didSeverOffArm = true
+                        }
+                    }
+                }
+
+                // Heavy Guard Break if defender is guarding with depleted posture
+                val didGuardBreak = !canDecap && defender.guardHold && defender.balance <= 0.14f && !isIronTarget
+                if (didGuardBreak) {
+                    defender.guardHold = false
+                    defender.stunTimer = max(defender.stunTimer, 0.72f)
+                    spawnShockRing(zx, zy, 0xFFE5A454)
+                    soundQueue.add(CombatSound.ArmorClankHeavy)
+                }
 
                 if (canDecap) {
                     triggerDecapitation(defender, attacker.facing * (2.6f + velocityFactor * 1.8f))
@@ -1941,18 +2064,25 @@ class PhysicsEngine {
 
                 val hsScale = if (allowCheats()) cheats.mods.hitstopMult else 1f
                 defender.stunTimer = max(defender.stunTimer, (0.14f + finalDamage * 0.72f).coerceAtMost(0.58f))
-                hitStopTimer = max(hitStopTimer, (0.026f + finalDamage * 0.08f).coerceIn(0.026f, 0.082f) * hsScale)
-                shakeIntensity = max(shakeIntensity, (0.08f + finalDamage * 0.38f).coerceIn(0.08f, 0.32f))
+                val extraHitStop = if (didSeverWeaponArm || didSeverOffArm || canDecap) 0.048f else if (isRiposte) 0.022f else 0f
+                hitStopTimer = max(hitStopTimer, (0.026f + finalDamage * 0.08f + extraHitStop).coerceIn(0.026f, 0.105f) * hsScale)
+                shakeIntensity = max(shakeIntensity, (0.08f + finalDamage * 0.38f + if (didSeverWeaponArm || didSeverOffArm) 0.14f else 0f).coerceIn(0.08f, 0.36f))
                 hapticPulseStrength = max(hapticPulseStrength, (0.50f + finalDamage * 0.9f).coerceAtMost(1.0f))
 
                 val label = when {
                     canDecap -> "BEHEADED!"
+                    didSeverWeaponArm -> "ARM SEVERED!"
+                    didSeverOffArm -> if (defender.weapon.hasShield) "SHIELD ARM LOST!" else "ARM LOST!"
+                    didGuardBreak -> "GUARD BREAK!"
+                    isRiposte -> "RIPOSTE!"
                     canPopHelm -> "CRUSHED HELM!"
                     isGapCrit && zone == HitZone.HEAD -> "VISOR GAP!"
                     isGapCrit && zone == HitZone.NECK -> "THROAT!"
+                    isSweetSpot -> "SWEET SPOT!"
                     attacker.weapon.bluntDamage >= 0.34f && baseArmor > 0.4f -> "CRUSH!"
                     zone == HitZone.HEAD -> "HEAD!"
                     zone == HitZone.NECK -> "NECK!"
+                    zone == HitZone.ARMS -> "ARM CUT!"
                     zone == HitZone.LEGS -> "HAMSTRING!"
                     else -> if (isThrust) "THRUST" else "CUT"
                 }
@@ -1960,8 +2090,11 @@ class PhysicsEngine {
                     text = label,
                     x = zx,
                     y = zy + 0.22f,
-                    colorHex = if (canDecap || isGapCrit) 0xFFFF4035 else if (fleshDamage > 0.08f) 0xFFE86A54 else 0xFFE5C57B,
-                    isCritical = canDecap || isGapCrit,
+                    colorHex = if (canDecap || didSeverWeaponArm || didSeverOffArm || isGapCrit) 0xFFFF4035
+                        else if (isRiposte || isSweetSpot || didGuardBreak) 0xFFFFD54F
+                        else if (fleshDamage > 0.08f) 0xFFE86A54
+                        else 0xFFE5C57B,
+                    isCritical = canDecap || didSeverWeaponArm || didSeverOffArm || isGapCrit || isRiposte || didGuardBreak,
                 )
             }
 
@@ -2009,6 +2142,7 @@ class PhysicsEngine {
      * and muffled agony groans (classic Bloody Bastards brutality).
      */
     private fun resolveWeaponVsRagdoll(attacker: Fighter, fallen: Fighter) {
+        if (attacker.weaponArmSevered || attacker.hasDroppedWeapon) return
         val tipSpeed = sqrt(attacker.tipVx * attacker.tipVx + attacker.tipVy * attacker.tipVy)
         if (tipSpeed < 2.1f) return
         val targets = intArrayOf(NodeIdx.HEAD, NodeIdx.CHEST, NodeIdx.PELVIS, NodeIdx.L_KNEE, NodeIdx.R_KNEE, NodeIdx.R_HAND)
@@ -2099,7 +2233,7 @@ class PhysicsEngine {
         f.helmPoppedOff = true
         val headX = f.headPos.x
         val headY = max(0.28f, f.headPos.y + 0.06f)
-        if (severedParts.size >= 4) severedParts.removeAt(0)
+        if (severedParts.size >= 6) severedParts.removeAt(0)
         severedParts.add(
             SeveredPart(
                 x = headX,
@@ -2114,10 +2248,88 @@ class PhysicsEngine {
                 isPlayer = f.isPlayer,
                 isBoss = f.isBoss,
                 facing = f.facing,
+                kind = SeveredPartKind.HELMET_ONLY,
             ),
         )
         soundQueue.add(CombatSound.PlateRicochet)
         spawnSparkBurst(headX, headY, 10)
+    }
+
+    private fun triggerArmSever(f: Fighter, isWeaponArm: Boolean, launchVx: Float) {
+        if (isWeaponArm) {
+            if (f.weaponArmSevered) return
+            f.weaponArmSevered = true
+            f.armStumpSpurtTimer = 4.4f
+            f.gripMode = GripMode.STANDARD
+            dropWeapon(f)
+            f.trail.clear()
+        } else {
+            if (f.offHandArmSevered) return
+            f.offHandArmSevered = true
+            f.offArmStumpSpurtTimer = 4.2f
+            f.gripMode = GripMode.STANDARD
+            if (f.weapon.hasShield && !f.hasDroppedShield) {
+                dropShield(f, launchVx * 0.72f)
+            }
+        }
+        val armX = if (isWeaponArm) (f.frontElbowPos.x + f.handX) * 0.5f else (f.offElbowPos.x + f.offHandPos.x) * 0.5f
+        val armY = max(0.32f, if (isWeaponArm) (f.frontElbowPos.y + f.handY) * 0.5f else (f.offElbowPos.y + f.offHandPos.y) * 0.5f)
+        if (severedParts.size >= 6) severedParts.removeAt(0)
+        severedParts.add(
+            SeveredPart(
+                x = armX,
+                y = armY,
+                vx = launchVx * (0.85f + rng.nextFloat() * 0.35f),
+                vy = 3.6f + rng.nextFloat() * 1.5f,
+                angle = if (isWeaponArm) f.bladeAngle else -f.facing * 0.6f,
+                angVel = (if (launchVx >= 0f) -1f else 1f) * (11f + rng.nextFloat() * 7f),
+                helmet = f.armorLoadout.helmet,
+                metalTintHex = f.metalTintHex,
+                isHeadWithHelm = false,
+                isPlayer = f.isPlayer,
+                isBoss = f.isBoss,
+                facing = f.facing,
+                kind = if (isWeaponArm) SeveredPartKind.ARM_WEAPON else SeveredPartKind.ARM_OFFHAND,
+                tunicColorHex = f.tunicColorHex,
+                isArmoredArm = f.armorLoadout.chestplate.armsArmor >= 0.42f,
+            ),
+        )
+        f.bleedRate = (f.bleedRate + 0.018f).coerceAtMost(0.20f)
+        soundQueue.add(CombatSound.FleshGurgle)
+        soundQueue.add(CombatSound.BoneBreak)
+        emitPainGroan(f, heavy = true, lethal = false)
+        spawnBloodMist(armX, armY, if (launchVx >= 0f) 1f else -1f, 3)
+        spawnBoneShards(armX, armY, if (launchVx >= 0f) 1f else -1f, 4)
+        spawnFleshChunks(armX, armY, if (launchVx >= 0f) 1f else -1f, 4)
+        spawnBloodSpray(armX, armY, if (launchVx >= 0f) 1f else -1f, 20, severe = true)
+        addFenceSplatter(armX + (if (launchVx >= 0f) 0.35f else -0.35f), armY)
+        if (!isDemoMode) spawnScreenBlood(2)
+    }
+
+    private fun dropShield(f: Fighter, launchVx: Float) {
+        if (f.hasDroppedShield || !f.weapon.hasShield) return
+        f.hasDroppedShield = true
+        if (severedParts.size >= 6) severedParts.removeAt(0)
+        severedParts.add(
+            SeveredPart(
+                x = f.shieldX,
+                y = max(0.32f, f.shieldY),
+                vx = launchVx,
+                vy = 2.8f + rng.nextFloat() * 1.2f,
+                angle = 0f,
+                angVel = (if (launchVx >= 0f) -1f else 1f) * (7f + rng.nextFloat() * 5f),
+                helmet = f.armorLoadout.helmet,
+                metalTintHex = f.metalTintHex,
+                isHeadWithHelm = false,
+                isPlayer = f.isPlayer,
+                isBoss = f.isBoss,
+                facing = f.facing,
+                kind = SeveredPartKind.SHIELD,
+                tunicColorHex = f.tunicColorHex,
+                weaponType = f.weapon,
+            ),
+        )
+        soundQueue.add(CombatSound.SteelClashLow)
     }
 
     private fun emitPainGroan(f: Fighter, heavy: Boolean, lethal: Boolean) {
@@ -2547,9 +2759,14 @@ class PhysicsEngine {
                     sp.vy = -sp.vy * 0.38f
                     sp.bounceCount++
                     spawnDustBurst(sp.x, 0.03f, 4)
-                    if (sp.isHeadWithHelm) {
+                    val isFleshy = sp.kind == SeveredPartKind.HEAD_WITH_HELM ||
+                        sp.kind == SeveredPartKind.ARM_WEAPON ||
+                        sp.kind == SeveredPartKind.ARM_OFFHAND
+                    if (isFleshy) {
                         spawnBloodSpray(sp.x, 0.08f, if (sp.vx >= 0f) 1f else -1f, 8, severe = false)
                         addBloodDecal(sp.x, 0.18f + rng.nextFloat() * 0.12f, BloodDecalKind.SPLATTER, if (sp.vx >= 0f) 1f else -1f)
+                    } else if (sp.kind == SeveredPartKind.SHIELD) {
+                        soundQueue.add(CombatSound.SteelClashLow)
                     } else {
                         soundQueue.add(CombatSound.PlateRicochet)
                     }
@@ -2566,7 +2783,10 @@ class PhysicsEngine {
                 sp.x = ARENA_HALF_WIDTH - 0.18f
                 sp.vx = -abs(sp.vx) * 0.45f
             }
-            if (sp.isHeadWithHelm && goreQuality != QualityLevel.NONE && goreQuality != QualityLevel.LOW &&
+            val bleedsInAir = sp.kind == SeveredPartKind.HEAD_WITH_HELM ||
+                sp.kind == SeveredPartKind.ARM_WEAPON ||
+                sp.kind == SeveredPartKind.ARM_OFFHAND
+            if (bleedsInAir && goreQuality != QualityLevel.NONE && goreQuality != QualityLevel.LOW &&
                 (abs(sp.vx) > 0.3f || abs(sp.vy) > 0.5f)
             ) {
                 sp.bloodTrailTimer -= dt * goreCountMult()
@@ -2656,8 +2876,11 @@ class PhysicsEngine {
         f.isFallen = false
         f.standUpProgress = 0f
         f.lastStandUpTapAge = 99f
-        f.hasDroppedWeapon = false
-        droppedWeapons.removeAll { it.isPlayer == f.isPlayer }
+        // If weapon arm was severed, fighter stays disarmed on recovery (Bloody Bastards authenticity!)
+        if (!f.weaponArmSevered) {
+            f.hasDroppedWeapon = false
+            droppedWeapons.removeAll { it.isPlayer == f.isPlayer }
+        }
         f.balance = 0.72f
         f.stunTimer = 0.25f
         f.x = f.standUpAnchorX.coerceIn(-ARENA_HALF_WIDTH + 0.5f, ARENA_HALF_WIDTH - 0.5f)
@@ -3740,24 +3963,29 @@ class PhysicsEngine {
             dragonHp = dragon.hpFraction,
             dragonPhase = dragon.phase,
             dragonSlainBonus = dragon.slainDuringBout,
+            playerWeaponArmSevered = player.weaponArmSevered,
+            playerOffArmSevered = player.offHandArmSevered,
+            playerHasShield = player.weapon.hasShield && !player.hasDroppedShield && !player.offHandArmSevered,
+            enemyWeaponArmSevered = enemy.weaponArmSevered,
+            enemyOffArmSevered = enemy.offHandArmSevered,
+            enemyHasShield = enemy.weapon.hasShield && !enemy.hasDroppedShield && !enemy.offHandArmSevered,
         )
     }
 
     private fun computeCoopDragonAiInput(dt: Float): FighterControlInput {
         val d = dragon
         if (enemy.isFallen || enemy.isDead) return FighterControlInput()
-        val dx = d.x - enemy.x
+        val (hx, _) = d.headPos()
+        val dx = hx - enemy.x
         val dist = abs(dx)
         val facingDir = if (dx >= 0f) 1f else -1f
 
-        // During fire breath, either step safely back or raise shield guard!
+        // During fire breath, step away from the active flame sweep zone or raise guard!
         if (d.phase == DragonPhase.BREATHING_FIRE || d.phase == DragonPhase.WINDUP_FIRE) {
-            val (hx, hy) = d.headPos()
-            val fireX = hx + cos(d.fireAngle) * (hy / max(0.35f, -sin(d.fireAngle))).coerceIn(0.8f, d.fireLength)
-            val nearFlame = abs(enemy.x - fireX) < 1.65f
+            val nearFlame = abs(enemy.x - d.fireTargetX) < 1.55f
             if (nearFlame) {
                 return FighterControlInput(
-                    moveX = if (enemy.x < d.x) -0.95f else 0.95f,
+                    moveX = if (enemy.x < d.fireTargetX) -0.95f else 0.95f,
                     handTargetX = 0.30f,
                     handTargetY = 1.50f,
                     bladeLocalAngle = 1.25f,
@@ -3766,14 +3994,14 @@ class PhysicsEngine {
             }
         }
 
-        val desiredRange = 1.85f
+        val desiredRange = 1.35f
         val move = when {
             dist > desiredRange + 0.45f -> facingDir * 0.95f
-            dist < 0.85f -> -facingDir * 0.65f
+            dist < 0.70f -> -facingDir * 0.65f
             else -> 0f
         }
         val swingPhase = boutTime * 5.8f
-        val isStriking = d.y < 3.65f && dist < 3.15f && sin(swingPhase) > -0.15f
+        val isStriking = d.y < 3.65f && dist < 2.85f && sin(swingPhase) > -0.15f
         val handY = if (isStriking) 1.72f + sin(swingPhase) * 0.34f else 1.38f
         val handX = if (isStriking) 0.56f else 0.36f
         val angle = if (isStriking) 1.08f + cos(swingPhase) * 0.52f else 0.90f
@@ -3813,11 +4041,16 @@ class PhysicsEngine {
             )
         }
 
+        val edgeLimit = ARENA_HALF_WIDTH - 0.55f
+
         when (d.phase) {
             DragonPhase.DESCENDING -> {
                 d.wingPhase += dt * 7.6f
-                val targetY = 2.60f
+                val targetX = d.perchSide * 4.15f
+                val targetY = 2.45f
+                d.x += (targetX - d.x) * min(1f, dt * 2.5f)
                 d.y += (targetY - d.y) * min(1f, dt * 2.3f)
+                d.facing = -d.perchSide
                 d.jawOpen = 0.52f + 0.25f * sin(d.phaseTimer * 6f)
                 if (abs(d.y - targetY) < 0.16f || d.phaseTimer > 2.4f) {
                     d.y = targetY
@@ -3825,47 +4058,59 @@ class PhysicsEngine {
                     d.phaseTimer = 0f
                     d.jawOpen = 0.22f
                     shakeIntensity = max(shakeIntensity, 0.34f)
-                    spawnShockRing(d.x, 0.16f, 0xFFFF8C28)
+                    spawnShockRing(d.x - d.perchSide * 1.4f, 0.16f, 0xFFFF8C28)
                     // Wing-gust downdraft knocks both knights backward!
                     if (!player.isFallen && !player.isDead) {
                         val pushP = if (player.x >= d.x) 1f else -1f
-                        player.vx += pushP * 3.8f
-                        player.stamina = max(0f, player.stamina - 0.18f)
+                        player.vx += pushP * 3.2f
+                        player.stamina = max(0f, player.stamina - 0.16f)
                     }
                     if (!enemy.isFallen && !enemy.isDead) {
                         val pushE = if (enemy.x >= d.x) 1f else -1f
-                        enemy.vx += pushE * 3.8f
-                        enemy.stamina = max(0f, enemy.stamina - 0.18f)
+                        enemy.vx += pushE * 3.2f
+                        enemy.stamina = max(0f, enemy.stamina - 0.16f)
                     }
-                    addCallout("GUST!", d.x, 1.4f, 0xFFFFB74DL, isCritical = true)
+                    addCallout("GUST!", d.x - d.perchSide * 1.4f, 1.4f, 0xFFFFB74DL, isCritical = true)
                 }
             }
             DragonPhase.HOVERING -> {
                 d.wingPhase += dt * 6.8f
-                val patrolX = sin(boutTime * 1.0f) * 2.4f
-                val prevX = d.x
-                d.x += (patrolX - d.x) * min(1f, dt * 1.8f)
-                if (abs(d.x - prevX) > 0.002f) {
-                    d.facing = if (player.x >= d.x) 1f else -1f
-                }
-                d.y += (2.55f - d.y) * min(1f, dt * 2.5f)
+                // Hover on the flanking perch facing INWARD toward the fighters so jaw always aligns across the pit
+                val hoverX = d.perchSide * (3.75f + sin(boutTime * 1.3f) * 0.40f)
+                d.x += (hoverX - d.x) * min(1f, dt * 2.4f)
+                d.facing = -d.perchSide
+                d.y += (2.35f - d.y) * min(1f, dt * 2.5f)
                 d.jawOpen = 0.18f + 0.12f * sin(boutTime * 5f)
-                if (d.phaseTimer > 1.40f) {
+                if (d.phaseTimer > 1.35f) {
                     d.phase = DragonPhase.WINDUP_FIRE
                     d.phaseTimer = 0f
-                    val focusFighter = if (!player.isFallen && rng.nextFloat() < 0.70f) player else enemy
-                    d.facing = if (focusFighter.x >= d.x) 1f else -1f
-                    d.fireAngle = if (d.facing > 0f) -0.92f else -(PI.toFloat() - 0.92f)
-                    d.fireSweepDir = if (d.facing > 0f) 1f else -1f
+                    // Always choose the perch opposite the player so diagonal breath sweeps directly ONTO them!
+                    d.perchSide = if (player.x >= 0f) -1f else 1f
+                    d.facing = -d.perchSide
+                    val focus = if (!player.isFallen && rng.nextFloat() < 0.78f) player else enemy
+                    val nearStart = (focus.x - d.facing * 1.55f).coerceIn(-edgeLimit, edgeLimit)
+                    val farEnd = (focus.x + d.facing * 1.85f).coerceIn(-edgeLimit, edgeLimit)
+                    d.fireStartX = nearStart
+                    d.fireEndX = farEnd
+                    d.fireTargetX = nearStart
+                    val (hx, hy) = d.headPos()
+                    d.fireAngle = atan2(0.28f - hy, d.fireTargetX - hx)
                     soundQueue.add(CombatSound.DragonRoar)
-                    addCallout("CATACLYSM!", d.x, d.y + 1.55f, 0xFFFF6D00L, isCritical = true)
+                    addCallout("CATACLYSM!", d.x - d.perchSide * 1.4f, d.y + 1.45f, 0xFFFF6D00L, isCritical = true)
                 }
             }
             DragonPhase.WINDUP_FIRE -> {
                 d.wingPhase += dt * 8.6f
-                d.y += (2.80f - d.y) * min(1f, dt * 2.8f)
+                // Glide smoothly to the commanding flanking perch facing the fighters
+                val perchX = d.perchSide * 4.35f
+                d.x += (perchX - d.x) * min(1f, dt * 4.0f)
+                d.y += (2.55f - d.y) * min(1f, dt * 2.8f)
+                d.facing = -d.perchSide
                 d.jawOpen = min(1f, d.jawOpen + dt * 2.8f)
                 val (hx, hy) = d.headPos()
+                // Lock fire angle straight down toward the initial flame target inside the arena
+                d.fireTargetX = (if (!player.isFallen) player.x else enemy.x).coerceIn(-edgeLimit, edgeLimit)
+                d.fireAngle = atan2(0.22f - hy, d.fireTargetX - hx)
                 if (rng.nextFloat() < dt * 28f) {
                     spawnParticle(
                         x = hx + (rng.nextFloat() - 0.5f) * 0.55f,
@@ -3878,28 +4123,39 @@ class PhysicsEngine {
                         colorHex = if (rng.nextBoolean()) 0xFFFFE57F else 0xFFFF6D00,
                     )
                 }
-                if (d.phaseTimer > 0.78f) {
+                if (d.phaseTimer > 0.82f) {
                     d.phase = DragonPhase.BREATHING_FIRE
                     d.phaseTimer = 0f
                     d.fireSoundCooldown = 0f
+                    val focus = if (!player.isFallen) player else enemy
+                    d.fireStartX = (focus.x - d.facing * 1.35f).coerceIn(-edgeLimit, edgeLimit)
+                    d.fireEndX = (focus.x + d.facing * 1.95f).coerceIn(-edgeLimit, edgeLimit)
+                    d.fireTargetX = d.fireStartX
                     shakeIntensity = max(shakeIntensity, 0.24f)
                 }
             }
             DragonPhase.BREATHING_FIRE -> {
                 d.wingPhase += dt * 7.6f
                 d.jawOpen = 0.98f
+                d.facing = -d.perchSide
                 if (d.fireSoundCooldown <= 0f) {
                     soundQueue.add(CombatSound.DragonFire)
                     d.fireSoundCooldown = 0.56f
                 }
-                // Relentlessly sweep the massive blazing inferno across the arena floor
-                val sweepSpeed = 0.80f
-                d.fireAngle += d.fireSweepDir * sweepSpeed * dt
+                // Sweep directly across the arena floor onto the live fighters (NEVER shooting out of the arena!)
+                val sweepFrac = (d.phaseTimer / 2.30f).coerceIn(0f, 1f)
+                val baseSweepX = d.fireStartX + (d.fireEndX - d.fireStartX) * sweepFrac
+                val liveTargetX = (if (!player.isFallen) player.x else enemy.x).coerceIn(-edgeLimit, edgeLimit)
+                // Gently track the player while sweeping so flames are terrifyingly accurate
+                d.fireTargetX = (baseSweepX * 0.58f + liveTargetX * 0.42f).coerceIn(-edgeLimit, edgeLimit)
+
                 val (hx, hy) = d.headPos()
+                val desiredAimAngle = atan2(0.16f - hy, d.fireTargetX - hx)
+                d.fireAngle += normalizeAngle(desiredAimAngle - d.fireAngle) * min(1f, dt * 8.5f)
                 val dirX = cos(d.fireAngle)
                 val dirY = sin(d.fireAngle)
                 val maxLen = if (dirY < -0.06f) (-hy / dirY).coerceIn(1.0f, d.fireLength) else d.fireLength
-                val ex = hx + dirX * maxLen
+                val ex = (hx + dirX * maxLen).coerceIn(-ARENA_HALF_WIDTH + 0.15f, ARENA_HALF_WIDTH - 0.15f)
                 val ey = max(0.05f, hy + dirY * maxLen)
 
                 if (rng.nextFloat() < dt * 46f) {
@@ -3925,11 +4181,16 @@ class PhysicsEngine {
             }
             DragonPhase.RECOVERING -> {
                 d.wingPhase += dt * 6.4f
-                d.y += (2.15f - d.y) * min(1f, dt * 3.4f) // brief low window to strike the underbelly
+                // Swoop low and closer so melee knights get a real punish window on the dragon's skull & belly!
+                val recoverX = d.perchSide * 3.15f
+                d.x += (recoverX - d.x) * min(1f, dt * 2.8f)
+                d.y += (1.95f - d.y) * min(1f, dt * 3.4f)
                 d.jawOpen = max(0.14f, d.jawOpen - dt * 1.8f)
-                if (d.phaseTimer > 1.30f) {
+                if (d.phaseTimer > 1.55f) {
                     d.phase = DragonPhase.HOVERING
                     d.phaseTimer = 0f
+                    // Occasionally swap sides to keep the battle dynamic
+                    if (rng.nextFloat() < 0.45f) d.perchSide = -d.perchSide
                 }
             }
             DragonPhase.DYING -> {
@@ -4010,6 +4271,7 @@ class PhysicsEngine {
     }
 
     private fun checkFighterBladeVsDragon(f: Fighter, isPlayer: Boolean) {
+        if (f.weaponArmSevered || f.hasDroppedWeapon) return
         val d = dragon
         val (hx, hy) = d.headPos()
         val (cx, cy) = d.bodyCenter()

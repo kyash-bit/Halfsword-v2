@@ -66,6 +66,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.border
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalDensity
@@ -168,22 +173,33 @@ fun SettingsDialog(
                 contentAlignment = Alignment.Center,
             ) {
                 Surface(
-                    shape = RoundedCornerShape(12.dp),
+                    shape = RoundedCornerShape(16.dp),
                     color = IronCharcoal,
-                    border = BorderStroke(1.5.dp, ForgedGold.copy(alpha = 0.78f)),
+                    border = BorderStroke(
+                        width = 1.5.dp,
+                        brush = Brush.verticalGradient(
+                            colors = listOf(ForgedGold, IronBorder, ForgedGold.copy(alpha = 0.45f)),
+                        ),
+                    ),
                     modifier = Modifier
-                        .widthIn(max = 740.dp)
+                        .widthIn(max = 760.dp)
                         .fillMaxWidth()
+                        .shadow(22.dp, RoundedCornerShape(16.dp))
                         .testTag("settings_dialog"),
                 ) {
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .background(
+                                Brush.verticalGradient(
+                                    colors = listOf(Color(0xFF231C18), IronCharcoal, IronObsidian),
+                                ),
+                            )
                             .verticalScroll(rememberScrollState())
-                            .padding(horizontal = 18.dp, vertical = 12.dp),
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
+                            .padding(horizontal = 20.dp, vertical = 14.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
-                        // Header
+                        // Sculpted Medallion Header
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -191,104 +207,151 @@ fun SettingsDialog(
                         ) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.Settings,
-                                    contentDescription = null,
-                                    tint = ForgedGold,
-                                    modifier = Modifier.size(22.dp),
-                                )
-                                Text(
-                                    text = stringResource(R.string.action_settings),
-                                    style = MaterialTheme.typography.headlineSmall.copy(letterSpacing = 2.4.sp),
-                                    color = ForgedGold,
-                                )
-                                Surface(
-                                    shape = RoundedCornerShape(4.dp),
-                                    color = IronObsidian.copy(alpha = 0.85f),
-                                    border = BorderStroke(1.dp, ForgedGold.copy(alpha = 0.45f)),
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(CircleShape)
+                                        .background(Oxblood.copy(alpha = 0.85f))
+                                        .border(1.25.dp, ForgedGold, CircleShape),
                                 ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Settings,
+                                        contentDescription = null,
+                                        tint = ForgedGold,
+                                        modifier = Modifier.size(20.dp),
+                                    )
+                                }
+                                Column {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        Text(
+                                            text = stringResource(R.string.action_settings),
+                                            style = MaterialTheme.typography.headlineSmall.copy(
+                                                letterSpacing = 2.6.sp,
+                                                fontWeight = FontWeight.Black,
+                                            ),
+                                            color = ForgedGold,
+                                        )
+                                        Surface(
+                                            shape = RoundedCornerShape(5.dp),
+                                            color = IronObsidian.copy(alpha = 0.85f),
+                                            border = BorderStroke(1.dp, ForgedGold.copy(alpha = 0.55f)),
+                                        ) {
+                                            Text(
+                                                text = activePreset?.label?.uppercase() ?: "CUSTOM",
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    letterSpacing = 1.1.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                ),
+                                                color = if (activePreset != null) ForgedGold else ParchmentBright,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                            )
+                                        }
+                                    }
                                     Text(
-                                        text = activePreset?.label?.uppercase() ?: "CUSTOM",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            letterSpacing = 1.sp,
-                                            fontWeight = FontWeight.Bold,
-                                        ),
-                                        color = if (activePreset != null) ForgedGold else ParchmentBright,
-                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                        text = "Graphics, audio, touch response & display tuning",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = ParchmentDim,
                                     )
                                 }
                             }
 
-                            IconButton(
-                                onClick = onDismiss,
-                                modifier = Modifier.testTag("settings_close_button"),
+                            Surface(
+                                shape = CircleShape,
+                                color = IronObsidian.copy(alpha = 0.75f),
+                                border = BorderStroke(1.dp, IronBorder),
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.Close,
-                                    contentDescription = stringResource(R.string.cd_back),
-                                    tint = ParchmentMuted,
-                                )
+                                IconButton(
+                                    onClick = onDismiss,
+                                    modifier = Modifier
+                                        .size(48.dp)
+                                        .testTag("settings_close_button"),
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = stringResource(R.string.cd_back),
+                                        tint = ParchmentBright,
+                                    )
+                                }
                             }
                         }
 
-                        // 4-tab bar (scrolls horizontally if squeezed at high UI scale)
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        // Segmented 4-tab forged-iron dock
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = IronObsidian.copy(alpha = 0.78f),
+                            border = BorderStroke(1.dp, IronBorder),
+                            modifier = Modifier.fillMaxWidth(),
                         ) {
-                            for (tab in SettingsTab.entries) {
-                                val selected = tab == activeTab
-                                Surface(
-                                    onClick = { activeTab = tab },
-                                    shape = RoundedCornerShape(6.dp),
-                                    color = if (selected) Oxblood.copy(alpha = 0.86f) else IronObsidian.copy(alpha = 0.72f),
-                                    border = BorderStroke(
-                                        width = if (selected) 1.5.dp else 1.dp,
-                                        color = if (selected) ForgedGold else IronBorder,
-                                    ),
-                                    modifier = Modifier
-                                        .widthIn(min = 112.dp)
-                                        .height(48.dp)
-                                        .testTag(tab.tag),
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.Center,
-                                        modifier = Modifier.padding(horizontal = 12.dp),
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .horizontalScroll(rememberScrollState())
+                                    .padding(4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            ) {
+                                for (tab in SettingsTab.entries) {
+                                    val selected = tab == activeTab
+                                    Surface(
+                                        onClick = { activeTab = tab },
+                                        shape = RoundedCornerShape(7.dp),
+                                        color = if (selected) Oxblood else Color.Transparent,
+                                        border = if (selected) {
+                                            BorderStroke(1.25.dp, ForgedGold.copy(alpha = 0.9f))
+                                        } else {
+                                            null
+                                        },
+                                        modifier = Modifier
+                                            .widthIn(min = 122.dp)
+                                            .height(48.dp)
+                                            .testTag(tab.tag),
                                     ) {
-                                        Icon(
-                                            imageVector = tab.icon,
-                                            contentDescription = null,
-                                            tint = if (selected) ForgedGold else ParchmentDim,
-                                            modifier = Modifier.size(16.dp),
-                                        )
-                                        Spacer(modifier = Modifier.width(6.dp))
-                                        Text(
-                                            text = tab.label,
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                letterSpacing = 1.sp,
-                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                            ),
-                                            color = if (selected) ParchmentBright else ParchmentMuted,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                        )
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.Center,
+                                            modifier = Modifier.padding(horizontal = 14.dp),
+                                        ) {
+                                            Icon(
+                                                imageVector = tab.icon,
+                                                contentDescription = null,
+                                                tint = if (selected) ForgedGold else ParchmentDim,
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = tab.label,
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    letterSpacing = 1.2.sp,
+                                                    fontWeight = if (selected) FontWeight.ExtraBold else FontWeight.Medium,
+                                                ),
+                                                color = if (selected) ParchmentBright else ParchmentMuted,
+                                                maxLines = 1,
+                                                softWrap = false,
+                                            )
+                                        }
                                     }
                                 }
                             }
                         }
 
-                        HorizontalDivider(color = IronBorder.copy(alpha = 0.75f))
-
-                        // Active tab content
-                        Column(
+                        // Active tab framed content card
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = IronObsidian.copy(alpha = 0.44f),
+                            border = BorderStroke(1.dp, IronBorder.copy(alpha = 0.65f)),
                             modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(12.dp),
                         ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                            ) {
                             when (activeTab) {
                                 SettingsTab.GRAPHICS -> GraphicsTabContent(
                                     progress = progress,
@@ -308,9 +371,8 @@ fun SettingsDialog(
                                     actions = actions,
                                 )
                             }
+                            }
                         }
-
-                        HorizontalDivider(color = IronBorder.copy(alpha = 0.75f))
 
                         // Footer (scrolls horizontally if squeezed at high UI scale)
                         Row(
@@ -960,11 +1022,11 @@ private fun SettingToggleRow(
 ) {
     Surface(
         onClick = { onCheckedChange(!checked) },
-        shape = RoundedCornerShape(8.dp),
-        color = IronObsidian.copy(alpha = 0.65f),
+        shape = RoundedCornerShape(10.dp),
+        color = IronObsidian.copy(alpha = 0.72f),
         border = BorderStroke(
             width = 1.dp,
-            color = if (checked) accent.copy(alpha = 0.45f) else IronBorder,
+            color = if (checked) accent.copy(alpha = 0.55f) else IronBorder.copy(alpha = 0.8f),
         ),
         modifier = Modifier
             .fillMaxWidth()
@@ -973,7 +1035,7 @@ private fun SettingToggleRow(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+                .padding(horizontal = 12.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
@@ -984,12 +1046,21 @@ private fun SettingToggleRow(
                     .weight(1f)
                     .padding(end = 12.dp),
             ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = null,
-                    tint = if (checked) accent else ParchmentDim,
-                    modifier = Modifier.size(20.dp),
-                )
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (checked) accent.copy(alpha = 0.16f) else IronCharcoal)
+                        .border(1.dp, if (checked) accent.copy(alpha = 0.5f) else IronBorder, RoundedCornerShape(8.dp)),
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = null,
+                        tint = if (checked) accent else ParchmentDim,
+                        modifier = Modifier.size(18.dp),
+                    )
+                }
                 Column {
                     Text(
                         text = title,

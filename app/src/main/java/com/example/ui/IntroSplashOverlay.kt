@@ -187,7 +187,7 @@ fun IntroSplashOverlay(
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
-                    .offset { IntOffset((split * 116.dp.toPx()).roundToInt(), 0) }
+                    .offset { IntOffset((split * 124.dp.toPx()).roundToInt(), 0) }
                     .alpha(textAppear.value)
                     .testTag("intro_splash_credit"),
             ) {
@@ -257,29 +257,56 @@ fun IntroSplashOverlay(
                 }
             }
 
+            // Subtle forged ember & gold aura behind the emblem
+            Box(
+                modifier = Modifier
+                    .offset { IntOffset((-split * 138.dp.toPx()).roundToInt(), 0) }
+                    .scale(0.8f + 0.2f * logoAppear.value)
+                    .alpha(logoAppear.value * 0.85f)
+                    .size(168.dp)
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(
+                                ArterialCrimson.copy(alpha = 0.34f),
+                                ForgedGold.copy(alpha = 0.16f),
+                                Color.Transparent,
+                            ),
+                        ),
+                        shape = CircleShape,
+                    ),
+            )
+
             // Game Logo emblem sliding cleanly to the LEFT
+            val bezelBrush = Brush.linearGradient(
+                colors = listOf(
+                    Color(0xFFFFE7A3),
+                    ForgedGold,
+                    Color(0xFF9E6E21),
+                    Color(0xFFFFD87A),
+                ),
+            )
             Surface(
                 shape = CircleShape,
-                color = Oxblood,
-                border = BorderStroke(3.dp, ForgedGold),
-                shadowElevation = 16.dp,
+                color = Color(0xFF100B08),
+                border = BorderStroke(2.8.dp, bezelBrush),
+                shadowElevation = 20.dp,
                 modifier = Modifier
-                    .offset { IntOffset((-split * 130.dp.toPx()).roundToInt(), 0) }
+                    .offset { IntOffset((-split * 138.dp.toPx()).roundToInt(), 0) }
                     .scale(0.76f + 0.24f * logoAppear.value)
                     .alpha(logoAppear.value)
-                    .size(112.dp)
+                    .size(130.dp)
                     .testTag("intro_splash_logo"),
             ) {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(4.dp)
+                        .padding(3.dp)
                         .clip(CircleShape)
-                        .background(IronObsidian),
+                        .background(Color(0xFF100B08)),
                 ) {
                     Image(
-                        painter = painterResource(id = R.drawable.ic_launcher_art_1798002478800),
+                        painter = painterResource(id = R.drawable.ironbound_logo),
                         contentDescription = "Ironbound Logo",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier

@@ -75,7 +75,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -130,95 +135,235 @@ fun MultiplayerAuthScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(
-                Brush.verticalGradient(
-                    colors = listOf(IronObsidian, IronCharcoal, IronObsidian),
+                Brush.radialGradient(
+                    colors = listOf(Color(0xFF3A1415), IronCharcoal, IronObsidian),
+                    radius = 1200f,
                 ),
             )
             .windowInsetsPadding(WindowInsets.safeDrawing)
-            .padding(20.dp),
+            .padding(horizontal = 20.dp, vertical = 14.dp),
     ) {
-        IconButton(
-            onClick = onBack,
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .testTag("multiplayer_auth_back_button"),
+        // Sleek floating back button
+        Surface(
+            shape = CircleShape,
+            color = IronObsidian.copy(alpha = 0.78f),
+            border = BorderStroke(1.dp, ForgedGold.copy(alpha = 0.45f)),
+            modifier = Modifier.align(Alignment.TopStart),
         ) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                contentDescription = stringResource(R.string.cd_back),
-                tint = ForgedGold,
-            )
+            IconButton(
+                onClick = onBack,
+                modifier = Modifier
+                    .size(48.dp)
+                    .testTag("multiplayer_auth_back_button"),
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                    contentDescription = stringResource(R.string.cd_back),
+                    tint = ForgedGold,
+                )
+            }
         }
 
         Surface(
-            shape = RoundedCornerShape(10.dp),
+            shape = RoundedCornerShape(16.dp),
             color = IronCharcoal.copy(alpha = 0.94f),
-            border = BorderStroke(1.5.dp, ForgedGold.copy(alpha = 0.65f)),
+            border = BorderStroke(
+                width = 1.5.dp,
+                brush = Brush.verticalGradient(
+                    colors = listOf(ForgedGold, IronBorder, ForgedGold.copy(alpha = 0.45f)),
+                ),
+            ),
             modifier = Modifier
                 .align(Alignment.Center)
-                .widthIn(max = 480.dp)
-                .fillMaxWidth(),
+                .widthIn(max = 520.dp)
+                .fillMaxWidth()
+                .shadow(22.dp, RoundedCornerShape(16.dp), ambientColor = ArterialCrimson),
         ) {
             Column(
                 modifier = Modifier
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(Color(0xFF281A18), IronCharcoal, IronObsidian),
+                        ),
+                    )
                     .verticalScroll(rememberScrollState())
-                    .padding(24.dp),
+                    .padding(horizontal = 24.dp, vertical = 22.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                Surface(
-                    shape = CircleShape,
-                    color = Oxblood.copy(alpha = 0.85f),
-                    border = BorderStroke(1.5.dp, ForgedGold),
-                    modifier = Modifier.size(56.dp),
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Outlined.SportsMartialArts,
-                            contentDescription = null,
-                            tint = ForgedGold,
-                            modifier = Modifier.size(28.dp),
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(62.dp)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.radialGradient(
+                                colors = listOf(Color(0xFF8C1D22), Oxblood, Color(0xFF2E080A)),
+                            ),
                         )
+                        .border(1.75.dp, ForgedGold, CircleShape),
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Groups,
+                        contentDescription = null,
+                        tint = ForgedGold,
+                        modifier = Modifier.size(30.dp),
+                    )
+                }
+
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                ) {
+                    Text(
+                        text = "MULTIPLAYER ARENA",
+                        style = MaterialTheme.typography.headlineMedium.copy(
+                            fontWeight = FontWeight.Black,
+                            letterSpacing = 2.6.sp,
+                        ),
+                        color = ForgedGold,
+                    )
+                    Text(
+                        text = "Duel knights over Wi-Fi, share one phone, or join online lists.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = ParchmentMuted,
+                        textAlign = TextAlign.Center,
+                    )
+                }
+
+                // Primary Mode Card: Wi-Fi / Hotspot LAN Duel
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .shadow(10.dp, RoundedCornerShape(10.dp), ambientColor = ArterialCrimson)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(
+                            Brush.horizontalGradient(
+                                colors = listOf(Color(0xFF5A1014), Oxblood, Color(0xFF9A1D22)),
+                            ),
+                        )
+                        .border(1.5.dp, ForgedGold, RoundedCornerShape(10.dp))
+                        .clickable(onClick = onOpenLan)
+                        .padding(horizontal = 16.dp, vertical = 14.dp)
+                        .testTag("multiplayer_auth_lan_button"),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(IronObsidian.copy(alpha = 0.55f))
+                                .border(1.dp, ForgedGold.copy(alpha = 0.7f), RoundedCornerShape(8.dp)),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Wifi,
+                                contentDescription = stringResource(R.string.cd_lan_multiplayer),
+                                tint = ForgedGold,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.action_lan_multiplayer),
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontWeight = FontWeight.ExtraBold,
+                                    letterSpacing = 1.2.sp,
+                                ),
+                                color = ParchmentBright,
+                            )
+                            Text(
+                                text = "Low-latency UDP direct duel • 2 phones",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ForgedGold.copy(alpha = 0.9f),
+                            )
+                        }
+                        Surface(
+                            shape = RoundedCornerShape(4.dp),
+                            color = VictoryEmerald.copy(alpha = 0.22f),
+                            border = BorderStroke(1.dp, VictoryEmerald.copy(alpha = 0.7f)),
+                        ) {
+                            Text(
+                                text = "FAST",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 1.sp,
+                                ),
+                                color = VictoryEmerald,
+                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                            )
+                        }
                     }
                 }
 
-                Text(
-                    text = "ONLINE LISTS",
-                    style = MaterialTheme.typography.headlineMedium,
-                    color = ForgedGold,
-                )
-                Text(
-                    text = "Sign in with Google to open duel rooms, invite knights, or enter a random bout.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = ParchmentMuted,
-                    textAlign = TextAlign.Center,
-                )
-
-                Button(
-                    onClick = onOpenLan,
-                    shape = RoundedCornerShape(6.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = Oxblood,
-                        contentColor = ParchmentBright,
-                    ),
-                    border = BorderStroke(1.5.dp, ForgedGold),
+                // Secondary Mode Card: 1-Phone Split Duel
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(50.dp)
-                        .testTag("multiplayer_auth_lan_button"),
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(IronObsidian.copy(alpha = 0.76f))
+                        .border(1.25.dp, ForgedGold.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
+                        .clickable(onClick = onOpenLocal)
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
+                        .testTag("multiplayer_auth_local_button"),
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Wifi,
-                        contentDescription = stringResource(R.string.cd_lan_multiplayer),
-                        tint = ForgedGold,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(IronCharcoal)
+                                .border(1.dp, ForgedGold.copy(alpha = 0.45f), RoundedCornerShape(8.dp)),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.People,
+                                contentDescription = stringResource(R.string.cd_local),
+                                tint = ForgedGold,
+                                modifier = Modifier.size(22.dp),
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = stringResource(R.string.action_play_local),
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 1.2.sp,
+                                ),
+                                color = ForgedGold,
+                            )
+                            Text(
+                                text = "Same device • 2 players, split-screen",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = ParchmentMuted,
+                            )
+                        }
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    HorizontalDivider(modifier = Modifier.weight(1f), color = IronBorder.copy(alpha = 0.7f))
                     Text(
-                        text = stringResource(R.string.action_lan_multiplayer),
-                        style = MaterialTheme.typography.labelLarge,
-                        color = ParchmentBright,
+                        text = "ONLINE LISTS",
+                        style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.4.sp),
+                        color = ParchmentDim,
                     )
+                    HorizontalDivider(modifier = Modifier.weight(1f), color = IronBorder.copy(alpha = 0.7f))
                 }
 
                 if (attemptingSilentSignIn) {
@@ -239,32 +384,9 @@ fun MultiplayerAuthScreen(
                     )
                 }
 
-                OutlinedButton(
-                    onClick = onOpenLocal,
-                    shape = RoundedCornerShape(6.dp),
-                    border = BorderStroke(1.25.dp, ForgedGold.copy(alpha = 0.7f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("multiplayer_auth_local_button"),
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.People,
-                        contentDescription = stringResource(R.string.cd_local),
-                        tint = ForgedGold,
-                        modifier = Modifier.size(18.dp),
-                    )
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text(
-                        text = stringResource(R.string.action_play_local),
-                        style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 1.2.sp),
-                        color = ForgedGold,
-                    )
-                }
-
                 if (!authError.isNullOrBlank()) {
                     Surface(
-                        shape = RoundedCornerShape(6.dp),
+                        shape = RoundedCornerShape(8.dp),
                         color = ArterialCrimson.copy(alpha = 0.16f),
                         border = BorderStroke(1.dp, ArterialCrimson.copy(alpha = 0.65f)),
                         modifier = Modifier.fillMaxWidth(),
@@ -403,68 +525,95 @@ fun MultiplayerLobbyScreen(
             .padding(horizontal = 16.dp, vertical = 10.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp),
     ) {
-        // Header bar
-        Row(
+        // Forged Top Bar
+        Surface(
+            shape = RoundedCornerShape(12.dp),
+            color = IronObsidian.copy(alpha = 0.82f),
+            border = BorderStroke(1.dp, ForgedGold.copy(alpha = 0.42f)),
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
         ) {
             Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp, vertical = 4.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-                IconButton(
-                    onClick = onBackToTitle,
-                    modifier = Modifier.testTag("multiplayer_back_button"),
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = stringResource(R.string.cd_back),
-                        tint = ForgedGold,
-                    )
+                    IconButton(
+                        onClick = onBackToTitle,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("multiplayer_back_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = stringResource(R.string.cd_back),
+                            tint = ForgedGold,
+                        )
+                    }
+                    Column {
+                        Text(
+                            text = stringResource(R.string.action_multiplayer),
+                            style = MaterialTheme.typography.titleLarge.copy(
+                                fontWeight = FontWeight.Black,
+                                letterSpacing = 1.8.sp,
+                            ),
+                            color = ForgedGold,
+                        )
+                        Text(
+                            text = "$knightName  •  ${progress.selectedPlayerTier.title}  •  ${progress.selectedWeapon.displayName}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ParchmentMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
-                Column {
-                    Text(
-                        text = stringResource(R.string.action_multiplayer),
-                        style = MaterialTheme.typography.titleLarge,
-                        color = ForgedGold,
-                    )
-                    Text(
-                        text = "$knightName  •  ${progress.selectedPlayerTier.title}  •  ${progress.selectedWeapon.displayName}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = ParchmentMuted,
-                    )
-                }
-            }
 
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                MultiplayerTabButton(
-                    label = stringResource(R.string.action_rooms),
-                    icon = Icons.Default.Groups,
-                    selected = selectedTab == MultiplayerTab.ROOMS,
-                    badgeCount = 0,
-                    onClick = { mpViewModel.selectTab(MultiplayerTab.ROOMS) },
-                    tag = "multiplayer_tab_rooms",
-                )
-                MultiplayerTabButton(
-                    label = stringResource(R.string.action_invite),
-                    icon = Icons.Default.Mail,
-                    selected = selectedTab == MultiplayerTab.INVITE,
-                    badgeCount = pendingInviteCount,
-                    onClick = { mpViewModel.selectTab(MultiplayerTab.INVITE) },
-                    tag = "multiplayer_tab_invite",
-                )
-                MultiplayerTabButton(
-                    label = stringResource(R.string.action_random),
-                    icon = Icons.Default.Shuffle,
-                    selected = selectedTab == MultiplayerTab.RANDOM,
-                    badgeCount = 0,
-                    onClick = { mpViewModel.selectTab(MultiplayerTab.RANDOM) },
-                    tag = "multiplayer_tab_random",
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(9.dp),
+                        color = IronCharcoal.copy(alpha = 0.85f),
+                        border = BorderStroke(1.dp, IronBorder),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            modifier = Modifier.padding(3.dp),
+                        ) {
+                            MultiplayerTabButton(
+                                label = stringResource(R.string.action_rooms),
+                                icon = Icons.Default.Groups,
+                                selected = selectedTab == MultiplayerTab.ROOMS,
+                                badgeCount = 0,
+                                onClick = { mpViewModel.selectTab(MultiplayerTab.ROOMS) },
+                                tag = "multiplayer_tab_rooms",
+                            )
+                            MultiplayerTabButton(
+                                label = stringResource(R.string.action_invite),
+                                icon = Icons.Default.Mail,
+                                selected = selectedTab == MultiplayerTab.INVITE,
+                                badgeCount = pendingInviteCount,
+                                onClick = { mpViewModel.selectTab(MultiplayerTab.INVITE) },
+                                tag = "multiplayer_tab_invite",
+                            )
+                            MultiplayerTabButton(
+                                label = stringResource(R.string.action_random),
+                                icon = Icons.Default.Shuffle,
+                                selected = selectedTab == MultiplayerTab.RANDOM,
+                                badgeCount = 0,
+                                onClick = { mpViewModel.selectTab(MultiplayerTab.RANDOM) },
+                                tag = "multiplayer_tab_random",
+                            )
+                        }
+                    }
 
                 Surface(
                     shape = CircleShape,
@@ -503,6 +652,7 @@ fun MultiplayerLobbyScreen(
                             modifier = Modifier.size(18.dp),
                         )
                     }
+                }
                 }
             }
         }

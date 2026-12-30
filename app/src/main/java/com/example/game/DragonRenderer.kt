@@ -52,55 +52,55 @@ object DragonRenderer {
 
         // Ominous warm crimson sky wash when the beast claims the arena
         val skyAlpha = when (dragon.phase) {
-            DragonPhase.DESCENDING -> ((6.4f - dragon.y) / 3.8f).coerceIn(0f, 1f) * 0.24f
-            DragonPhase.WINDUP_FIRE -> 0.30f
-            DragonPhase.BREATHING_FIRE -> 0.34f
-            DragonPhase.DYING -> 0.22f * deathFade
-            else -> 0.22f
+            DragonPhase.DESCENDING -> ((8.4f - dragon.y) / 5.7f).coerceIn(0f, 1f) * 0.32f
+            DragonPhase.WINDUP_FIRE -> 0.38f
+            DragonPhase.BREATHING_FIRE -> 0.42f
+            DragonPhase.DYING -> 0.28f * deathFade
+            else -> 0.28f
         }
         drawRect(
             brush = Brush.verticalGradient(
                 colors = listOf(
                     Color(0xFF5C0A06).copy(alpha = skyAlpha),
-                    Color(0xFFB3280E).copy(alpha = skyAlpha * 0.55f),
+                    Color(0xFFB3280E).copy(alpha = skyAlpha * 0.58f),
                     Color.Transparent,
                 ),
             ),
         )
 
-        // Wide pulsing wing shadow on the mud yard
+        // Massive pulsing wing shadow on the mud yard
         val sx = wx(dragon.x)
-        val heightFactor = (1f - (dragon.y / 8f)).coerceIn(0.2f, 1f)
-        val wingSpread = (1.65f + cos(dragon.wingPhase) * 0.38f) * ppu * heightFactor
+        val heightFactor = (1f - (dragon.y / 10.5f)).coerceIn(0.24f, 1f)
+        val wingSpread = (2.85f + cos(dragon.wingPhase) * 0.68f) * ppu * heightFactor
         drawOval(
-            color = Color(0xFF0E0504).copy(alpha = 0.42f * heightFactor * deathFade),
-            topLeft = Offset(sx - wingSpread, floorTopY - 0.14f * ppu),
-            size = Size(wingSpread * 2f, 0.30f * ppu),
+            color = Color(0xFF0E0504).copy(alpha = 0.46f * heightFactor * deathFade),
+            topLeft = Offset(sx - wingSpread, floorTopY - 0.18f * ppu),
+            size = Size(wingSpread * 2f, 0.42f * ppu),
         )
 
         // Blazing bounce light on the mud when winding up or breathing fire
         if (dragon.phase == DragonPhase.BREATHING_FIRE || dragon.phase == DragonPhase.WINDUP_FIRE) {
             val (hx, hy) = dragon.headPos()
             val targetX = if (dragon.phase == DragonPhase.BREATHING_FIRE) {
-                val dist = if (sin(dragon.fireAngle) < -0.08f) (-hy / sin(dragon.fireAngle)).coerceIn(0.6f, dragon.fireLength) else dragon.fireLength
+                val dist = if (sin(dragon.fireAngle) < -0.08f) (-hy / sin(dragon.fireAngle)).coerceIn(0.8f, dragon.fireLength) else dragon.fireLength
                 hx + cos(dragon.fireAngle) * dist
             } else {
-                hx + dragon.facing * 1.4f
+                hx + dragon.facing * 2.1f
             }
             val gx = wx(targetX)
-            val glowR = (if (dragon.phase == DragonPhase.BREATHING_FIRE) 2.2f else 1.15f) * ppu
+            val glowR = (if (dragon.phase == DragonPhase.BREATHING_FIRE) 3.4f else 1.85f) * ppu
             drawOval(
                 brush = Brush.radialGradient(
                     colors = listOf(
-                        fireMid.copy(alpha = if (dragon.phase == DragonPhase.BREATHING_FIRE) 0.52f else 0.25f),
-                        fireOuter.copy(alpha = if (dragon.phase == DragonPhase.BREATHING_FIRE) 0.26f else 0.10f),
+                        fireMid.copy(alpha = if (dragon.phase == DragonPhase.BREATHING_FIRE) 0.58f else 0.30f),
+                        fireOuter.copy(alpha = if (dragon.phase == DragonPhase.BREATHING_FIRE) 0.30f else 0.12f),
                         Color.Transparent,
                     ),
                     center = Offset(gx, floorTopY + 0.04f * ppu),
                     radius = glowR,
                 ),
                 topLeft = Offset(gx - glowR, floorTopY - glowR * 0.28f),
-                size = Size(glowR * 2f, glowR * 0.58f),
+                size = Size(glowR * 2f, glowR * 0.60f),
             )
         }
     }
@@ -122,7 +122,7 @@ object DragonRenderer {
         val bob = if (dragon.phase == DragonPhase.DYING) 0f else sin(dragon.wingPhase * 0.9f) * 0.06f
         val cx = wx(dragon.x)
         val cy = wy(dragon.y + bob)
-        val u = ppu * 1.05f // base scale unit (1m in world space)
+        val u = ppu * DragonState.VISUAL_SCALE // colossal scale unit (~1.92x world scale)
         val flap = sin(dragon.wingPhase)
         val hitFlash = (dragon.hitFlashTimer / 0.14f).coerceIn(0f, 1f)
         val chargeGlow = when (dragon.phase) {
@@ -217,10 +217,10 @@ object DragonRenderer {
         // Glowing throat embers during fire windup telegraph
         if (dragon.phase == DragonPhase.WINDUP_FIRE) {
             val pulse = 0.65f + 0.35f * sin(frameTimeSec * 30f)
-            val r = (0.34f + pulse * 0.24f) * ppu
+            val r = (0.58f + pulse * 0.38f) * ppu
             drawCircle(
                 brush = Brush.radialGradient(
-                    colors = listOf(fireCore, fireMid.copy(alpha = 0.85f), fireOuter.copy(alpha = 0.4f), Color.Transparent),
+                    colors = listOf(fireCore, fireMid.copy(alpha = 0.88f), fireOuter.copy(alpha = 0.45f), Color.Transparent),
                     center = Offset(ox, oy),
                     radius = r,
                 ),
@@ -235,7 +235,7 @@ object DragonRenderer {
         val dirX = cos(dragon.fireAngle)
         val dirY = sin(dragon.fireAngle)
         val maxLen = if (dirY < -0.06f) {
-            (-hy / dirY).coerceIn(0.8f, dragon.fireLength)
+            (-hy / dirY).coerceIn(1.0f, dragon.fireLength)
         } else {
             dragon.fireLength
         }
@@ -249,9 +249,9 @@ object DragonRenderer {
         val px = -dy / lenPx
         val py = dx / lenPx
 
-        val wobble = sin(frameTimeSec * 38f) * 0.14f * ppu
-        val endW = 0.72f * ppu + wobble * 0.4f
-        val startW = 0.11f * ppu
+        val wobble = sin(frameTimeSec * 40f) * 0.24f * ppu
+        val endW = 1.22f * ppu + wobble * 0.55f
+        val startW = 0.20f * ppu
 
         // Outer crimson flame sheath
         val outerPath = Path().apply {
@@ -322,13 +322,13 @@ object DragonRenderer {
             ),
             start = Offset(ox, oy),
             end = Offset(ox + dx * 0.78f, oy + dy * 0.78f),
-            strokeWidth = 0.14f * ppu,
+            strokeWidth = 0.24f * ppu,
             cap = StrokeCap.Round,
         )
 
         // Impact splash billows where the stream strikes the arena ground
-        if (hy + dirY * maxLen <= 0.25f) {
-            val splashR = (0.55f + 0.16f * sin(frameTimeSec * 44f)) * ppu
+        if (hy + dirY * maxLen <= 0.30f) {
+            val splashR = (0.92f + 0.26f * sin(frameTimeSec * 44f)) * ppu
             drawCircle(
                 brush = Brush.radialGradient(
                     colors = listOf(fireCore.copy(alpha = 0.9f), fireMid.copy(alpha = 0.75f), fireOuter.copy(alpha = 0.35f), Color.Transparent),

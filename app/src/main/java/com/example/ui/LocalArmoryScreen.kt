@@ -153,7 +153,7 @@ fun LocalArmoryScreen(
         val defaultMode = if (screenWidth >= 900.dp) ArmoryViewMode.SPLIT else ArmoryViewMode.P1
         var viewModeName by rememberSaveable { mutableStateOf("") }
         val viewMode = ArmoryViewMode.entries.find { it.name == viewModeName } ?: defaultMode
-        val p2Label = if (savedSetup.twoPlayer) "P2" else "AI"
+        val p2Label = "P2"
 
         val randomizeP1 = {
             onSetupChanged(
@@ -219,7 +219,7 @@ fun LocalArmoryScreen(
                                 softWrap = false,
                             )
                             Text(
-                                text = if (savedSetup.twoPlayer) "All gear unlocked" else "Knight & AI • All unlocked",
+                                text = "1-Phone Duel • All gear unlocked",
                                 style = MaterialTheme.typography.labelSmall,
                                 color = ParchmentMuted,
                                 maxLines = 1,
@@ -282,7 +282,7 @@ fun LocalArmoryScreen(
                         )
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = if (savedSetup.twoPlayer) "START DUEL" else "START",
+                            text = "START DUEL",
                             style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 1.2.sp),
                             maxLines = 1,
                             softWrap = false,

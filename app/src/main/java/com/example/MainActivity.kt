@@ -253,7 +253,7 @@ class MainActivity : ComponentActivity() {
                                             p2Name = savedLocalSetup.p2Name,
                                             p2Tier = savedLocalSetup.p2Tier,
                                             p2Weapon = savedLocalSetup.p2Weapon,
-                                            twoPlayer = savedLocalSetup.twoPlayer,
+                                            twoPlayer = true,
                                             p1Loadout = savedLocalSetup.p1Loadout,
                                             p2Loadout = savedLocalSetup.p2Loadout,
                                         )

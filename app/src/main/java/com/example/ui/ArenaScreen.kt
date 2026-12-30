@@ -78,9 +78,24 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.material.icons.filled.EmojiEvents
+import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.automirrored.filled.ExitToApp
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.R
 import com.example.game.ArenaRenderer
@@ -245,11 +260,13 @@ private fun ArenaTopHud(
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = Alignment.Top,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
         ) {
             FighterVitalityPanel(
-                name = hud.playerName,
+                name = hud.playerName.uppercase(),
                 subtitle = "${hud.playerTierTitle} • ${hud.playerWeaponName}",
+                badgeLabel = if (hud.isLocalPvp) "P1" else null,
                 hp = hud.playerHp,
                 stamina = hud.playerStamina,
                 balance = hud.playerBalance,
@@ -259,42 +276,87 @@ private fun ArenaTopHud(
                 modifier = Modifier.weight(1f),
             )
 
-            // Center pause/audio controls
-            Row(
-                modifier = Modifier.padding(horizontal = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
+            // Center forged-iron utility medallion
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(3.dp),
             ) {
-                IconButton(
-                    onClick = onToggleMute,
-                    modifier = Modifier.testTag("arena_audio_toggle"),
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = IronObsidian.copy(alpha = 0.84f),
+                    border = BorderStroke(1.dp, ForgedGold.copy(alpha = 0.55f)),
+                    modifier = Modifier.shadow(6.dp, RoundedCornerShape(10.dp)),
                 ) {
-                    Icon(
-                        imageVector = if (progress.muted) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
-                        contentDescription = stringResource(R.string.cd_audio_toggle),
-                        tint = ParchmentMuted,
-                        modifier = Modifier.size(20.dp),
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 2.dp),
+                    ) {
+                        IconButton(
+                            onClick = onToggleMute,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("arena_audio_toggle"),
+                        ) {
+                            Icon(
+                                imageVector = if (progress.muted) Icons.Default.VolumeOff else Icons.Default.VolumeUp,
+                                contentDescription = stringResource(R.string.cd_audio_toggle),
+                                tint = if (progress.muted) ParchmentDim else ParchmentBright,
+                                modifier = Modifier.size(19.dp),
+                            )
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(1.dp, 22.dp)
+                                .background(ForgedGold.copy(alpha = 0.25f)),
+                        )
+                        IconButton(
+                            onClick = onTogglePause,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("arena_pause_button"),
+                        ) {
+                            Icon(
+                                imageVector = if (hud.isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
+                                contentDescription = stringResource(R.string.cd_pause),
+                                tint = ForgedGold,
+                                modifier = Modifier.size(21.dp),
+                            )
+                        }
+                    }
                 }
-                IconButton(
-                    onClick = onTogglePause,
-                    modifier = Modifier.testTag("arena_pause_button"),
+
+                // Compact center bout pill
+                Surface(
+                    shape = RoundedCornerShape(4.dp),
+                    color = IronObsidian.copy(alpha = 0.78f),
+                    border = BorderStroke(1.dp, IronBorder.copy(alpha = 0.85f)),
                 ) {
-                    Icon(
-                        imageVector = if (hud.isPaused) Icons.Default.PlayArrow else Icons.Default.Pause,
-                        contentDescription = stringResource(R.string.cd_pause),
-                        tint = ForgedGold,
-                        modifier = Modifier.size(22.dp),
+                    Text(
+                        text = when {
+                            hud.isMultiplayer -> "R${hud.multiplayerRound} • VS"
+                            hud.isLocalPvp -> "2P DUEL"
+                            hud.isBossLevel -> "BOSS • L${hud.enemyLevel}"
+                            else -> "LVL ${hud.enemyLevel}"
+                        },
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 9.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.1.sp,
+                        ),
+                        color = if (hud.isBossLevel) ForgedGold else ParchmentMuted,
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                     )
                 }
             }
 
             FighterVitalityPanel(
-                name = if (hud.isBossLevel) "★ ${hud.enemyName.uppercase()}" else hud.enemyName.uppercase(),
+                name = if (hud.isBossLevel) "BOSS ${hud.enemyName.uppercase()}" else hud.enemyName.uppercase(),
                 subtitle = if (hud.isMultiplayer || hud.isLocalPvp) {
                     "${hud.enemyTierTitle} • ${hud.enemyWeaponName}"
                 } else {
-                    "LVL ${hud.enemyLevel} • ${hud.enemyTierTitle} • ${hud.enemyWeaponName}"
+                    "${hud.enemyTierTitle} • ${hud.enemyWeaponName}"
                 },
+                badgeLabel = if (hud.isLocalPvp) "P2" else null,
                 hp = hud.enemyHp,
                 stamina = hud.enemyStamina,
                 balance = hud.enemyBalance,
@@ -310,7 +372,7 @@ private fun ArenaTopHud(
                 lanViewModel = lanViewModel,
                 modifier = Modifier
                     .align(Alignment.CenterHorizontally)
-                    .padding(top = 2.dp),
+                    .padding(top = 4.dp),
             )
         }
 
@@ -332,31 +394,66 @@ private fun ArenaTopHud(
                 contentAlignment = Alignment.Center,
             ) {
                 Surface(
-                    shape = RoundedCornerShape(3.dp),
-                    color = Oxblood.copy(alpha = 0.85f),
-                    border = BorderStroke(1.dp, ForgedGold),
+                    shape = RoundedCornerShape(4.dp),
+                    color = Oxblood.copy(alpha = 0.88f),
+                    border = BorderStroke(1.dp, ForgedGold.copy(alpha = 0.9f)),
                     modifier = Modifier.testTag("arena_cheat_badge"),
                 ) {
-                    Text(
-                        text = "CHEAT",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = ForgedGold,
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
                         modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                    )
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.LockOpen,
+                            contentDescription = null,
+                            tint = ForgedGold,
+                            modifier = Modifier.size(11.dp),
+                        )
+                        Text(
+                            text = "CHEAT ACTIVE",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.sp,
+                            ),
+                            color = ForgedGold,
+                        )
+                    }
                 }
             }
         }
 
         if (hud.statusBanner.isNotEmpty()) {
-            Text(
-                text = hud.statusBanner,
-                style = MaterialTheme.typography.displayMedium,
-                color = ForgedGold,
-                textAlign = TextAlign.Center,
+            Box(
+                contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 12.dp),
-            )
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(6.dp),
+                    color = IronObsidian.copy(alpha = 0.82f),
+                    border = BorderStroke(
+                        width = 1.25.dp,
+                        brush = Brush.horizontalGradient(
+                            colors = listOf(Color.Transparent, ForgedGold.copy(alpha = 0.85f), Color.Transparent),
+                        ),
+                    ),
+                ) {
+                    Text(
+                        text = hud.statusBanner,
+                        style = MaterialTheme.typography.headlineSmall.copy(
+                            fontWeight = FontWeight.Black,
+                            letterSpacing = 2.2.sp,
+                            shadow = Shadow(Color.Black, Offset(0f, 3f), 10f),
+                        ),
+                        color = ForgedGold,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp),
+                    )
+                }
+            }
         }
     }
 }
@@ -406,24 +503,35 @@ private fun DragonBossBar(
     phase: DragonPhase,
     modifier: Modifier = Modifier,
 ) {
+    val danger = phase == DragonPhase.WINDUP_FIRE || phase == DragonPhase.BREATHING_FIRE
     val label = when (phase) {
-        DragonPhase.DYING -> "CRIMSON WYRM — FALLING!"
-        DragonPhase.WINDUP_FIRE -> "CRIMSON WYRM — INFERNO INCOMING!"
-        DragonPhase.BREATHING_FIRE -> "CRIMSON WYRM — GUARD OR DODGE!"
-        else -> "CRIMSON WYRM • TRUCE: TEAM UP!"
+        DragonPhase.DYING -> "MYTHIC CRIMSON WYRM — FALLING!"
+        DragonPhase.WINDUP_FIRE -> "MYTHIC WYRM — CATACLYSM INCOMING!"
+        DragonPhase.BREATHING_FIRE -> "MYTHIC WYRM — BRACE OR FLEE!"
+        else -> "MYTHIC CRIMSON WYRM • TRUCE: TEAM UP!"
     }
     Surface(
-        shape = RoundedCornerShape(6.dp),
-        color = IronObsidian.copy(alpha = 0.88f),
-        border = BorderStroke(1.25.dp, ForgedGold.copy(alpha = 0.85f)),
+        shape = RoundedCornerShape(8.dp),
+        color = IronObsidian.copy(alpha = 0.90f),
+        border = BorderStroke(
+            width = 1.5.dp,
+            brush = Brush.horizontalGradient(
+                colors = if (danger) {
+                    listOf(ArterialCrimson, BalanceAmber, ArterialCrimson)
+                } else {
+                    listOf(ArterialCrimson.copy(alpha = 0.8f), ForgedGold, ArterialCrimson.copy(alpha = 0.8f))
+                },
+            ),
+        ),
         modifier = modifier
-            .widthIn(max = 420.dp)
-            .fillMaxWidth(0.76f)
+            .widthIn(max = 460.dp)
+            .fillMaxWidth(0.78f)
+            .shadow(10.dp, RoundedCornerShape(8.dp), ambientColor = ArterialCrimson)
             .testTag("arena_dragon_boss_bar"),
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-            verticalArrangement = Arrangement.spacedBy(3.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -432,43 +540,62 @@ private fun DragonBossBar(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.LocalFireDepartment,
-                        contentDescription = "Red Dragon",
-                        tint = ArterialCrimson,
-                        modifier = Modifier.size(14.dp),
-                    )
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(20.dp)
+                            .background(ArterialCrimson.copy(alpha = 0.25f), CircleShape)
+                            .border(1.dp, if (danger) BalanceAmber else ArterialCrimson, CircleShape),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.LocalFireDepartment,
+                            contentDescription = "Red Dragon",
+                            tint = if (danger) BalanceAmber else ArterialCrimson,
+                            modifier = Modifier.size(13.dp),
+                        )
+                    }
                     Text(
                         text = label,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = ForgedGold,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.1.sp,
+                        ),
+                        color = if (danger) BalanceAmber else ForgedGold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
                 Text(
                     text = "${(hp * 100f).roundToInt()}%",
-                    style = MaterialTheme.typography.labelSmall,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.ExtraBold,
+                    ),
                     color = ParchmentBright,
                 )
             }
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(8.dp)
-                    .background(IronCharcoal, RoundedCornerShape(4.dp)),
+                    .height(10.dp)
+                    .clip(RoundedCornerShape(5.dp))
+                    .background(Color(0xFF1A0909))
+                    .border(0.75.dp, ForgedGold.copy(alpha = 0.35f), RoundedCornerShape(5.dp)),
             ) {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth(hp.coerceIn(0f, 1f))
-                        .height(8.dp)
+                        .height(10.dp)
                         .background(
-                            color = if (phase == DragonPhase.WINDUP_FIRE || phase == DragonPhase.BREATHING_FIRE) {
-                                BalanceAmber
-                            } else {
-                                ArterialCrimson
-                            },
-                            shape = RoundedCornerShape(4.dp),
+                            brush = Brush.horizontalGradient(
+                                colors = if (danger) {
+                                    listOf(Color(0xFFFF3D00), BalanceAmber, Color(0xFFFFE57F))
+                                } else {
+                                    listOf(Color(0xFF5A0A0E), ArterialCrimson, Color(0xFFFF6D3A))
+                                },
+                            ),
+                            shape = RoundedCornerShape(5.dp),
                         ),
                 )
             }
@@ -677,48 +804,96 @@ private fun ArenaOverlays(
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .background(IronObsidian.copy(alpha = 0.78f)),
+                .background(IronObsidian.copy(alpha = 0.80f)),
             contentAlignment = Alignment.Center,
         ) {
             Surface(
-                shape = RoundedCornerShape(8.dp),
+                shape = RoundedCornerShape(14.dp),
                 color = IronCharcoal,
-                border = BorderStroke(1.5.dp, ForgedGold.copy(alpha = 0.6f)),
+                border = BorderStroke(
+                    width = 1.5.dp,
+                    brush = Brush.verticalGradient(
+                        colors = listOf(ForgedGold, IronBorder, ForgedGold.copy(alpha = 0.45f)),
+                    ),
+                ),
                 modifier = Modifier
                     .padding(24.dp)
-                    .widthIn(max = 360.dp)
-                    .fillMaxWidth(),
+                    .widthIn(max = 380.dp)
+                    .fillMaxWidth()
+                    .shadow(18.dp, RoundedCornerShape(14.dp)),
             ) {
                 Column(
                     modifier = Modifier
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(Color(0xFF231B18), IronCharcoal, IronObsidian),
+                            ),
+                        )
                         .verticalScroll(rememberScrollState())
-                        .padding(22.dp),
+                        .padding(24.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
-                    Text("PAUSED", style = MaterialTheme.typography.headlineLarge, color = ForgedGold)
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(54.dp)
+                            .clip(CircleShape)
+                            .background(Oxblood.copy(alpha = 0.85f))
+                            .border(1.5.dp, ForgedGold, CircleShape),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Pause,
+                            contentDescription = null,
+                            tint = ForgedGold,
+                            modifier = Modifier.size(28.dp),
+                        )
+                    }
+                    Text(
+                        text = "PAUSED",
+                        style = MaterialTheme.typography.headlineLarge.copy(
+                            letterSpacing = 4.sp,
+                            fontWeight = FontWeight.Black,
+                        ),
+                        color = ForgedGold,
+                    )
                     Button(
                         onClick = { viewModel.togglePause() },
                         colors = ButtonDefaults.buttonColors(containerColor = Oxblood, contentColor = ParchmentBright),
-                        shape = RoundedCornerShape(4.dp),
-                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        border = BorderStroke(1.5.dp, ForgedGold),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.fillMaxWidth().height(50.dp),
                     ) {
-                        Text("RESUME", style = MaterialTheme.typography.labelLarge)
+                        Icon(
+                            imageVector = Icons.Default.PlayArrow,
+                            contentDescription = null,
+                            tint = ForgedGold,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("RESUME DUEL", style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 1.6.sp))
                     }
                     if (!hud.isMultiplayer) {
                         OutlinedButton(
                             onClick = { viewModel.rematch() },
-                            border = BorderStroke(1.dp, ForgedGold.copy(alpha = 0.5f)),
-                            shape = RoundedCornerShape(4.dp),
+                            border = BorderStroke(1.dp, ForgedGold.copy(alpha = 0.55f)),
+                            shape = RoundedCornerShape(8.dp),
                             modifier = Modifier.fillMaxWidth().height(48.dp),
                         ) {
-                            Text("RESTART BOUT", style = MaterialTheme.typography.labelLarge, color = ParchmentBright)
+                            Icon(
+                                imageVector = Icons.Default.Refresh,
+                                contentDescription = null,
+                                tint = ForgedGold,
+                                modifier = Modifier.size(18.dp),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("RESTART BOUT", style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 1.2.sp), color = ParchmentBright)
                         }
                         if (!hud.isLocalPvp) {
                             OutlinedButton(
                                 onClick = { onShowCheatsDialog(true) },
                                 border = BorderStroke(1.dp, if (cheats.unlocked) ForgedGold else IronBorder),
-                                shape = RoundedCornerShape(4.dp),
+                                shape = RoundedCornerShape(8.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(48.dp)
@@ -733,7 +908,7 @@ private fun ArenaOverlays(
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
                                     text = "CHEATS",
-                                    style = MaterialTheme.typography.labelLarge,
+                                    style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 1.2.sp),
                                     color = if (cheats.unlocked) ForgedGold else ParchmentBright,
                                 )
                             }
@@ -742,7 +917,7 @@ private fun ArenaOverlays(
                     OutlinedButton(
                         onClick = { onShowSettingsDialog(true) },
                         border = BorderStroke(1.dp, IronBorder),
-                        shape = RoundedCornerShape(4.dp),
+                        shape = RoundedCornerShape(8.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(48.dp)
@@ -757,17 +932,24 @@ private fun ArenaOverlays(
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = stringResource(R.string.action_settings),
-                            style = MaterialTheme.typography.labelLarge,
+                            style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 1.2.sp),
                             color = ParchmentBright,
                         )
                     }
                     OutlinedButton(
                         onClick = { viewModel.yieldBout() },
-                        border = BorderStroke(1.dp, IronBorder),
-                        shape = RoundedCornerShape(4.dp),
+                        border = BorderStroke(1.dp, ArterialCrimson.copy(alpha = 0.55f)),
+                        shape = RoundedCornerShape(8.dp),
                         modifier = Modifier.fillMaxWidth().height(48.dp),
                     ) {
-                        Text("YIELD", style = MaterialTheme.typography.labelLarge, color = ParchmentMuted)
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ExitToApp,
+                            contentDescription = null,
+                            tint = ArterialCrimson,
+                            modifier = Modifier.size(17.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text("YIELD", style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 1.2.sp), color = ArterialCrimson)
                     }
                 }
             }
@@ -829,6 +1011,7 @@ private fun ArenaOverlays(
 private fun FighterVitalityPanel(
     name: String,
     subtitle: String,
+    badgeLabel: String? = null,
     hp: Float,
     stamina: Float,
     balance: Float,
@@ -837,65 +1020,184 @@ private fun FighterVitalityPanel(
     highlightLocal: Boolean = isPlayer,
     modifier: Modifier = Modifier,
 ) {
-    Column(
-        modifier = modifier,
-        horizontalAlignment = if (isPlayer) Alignment.Start else Alignment.End,
+    val accent = if (isPlayer) ForgedGold else ArterialCrimson
+    val lowHp = hp < 0.28f
+    Surface(
+        shape = RoundedCornerShape(10.dp),
+        color = IronObsidian.copy(alpha = 0.78f),
+        border = BorderStroke(
+            width = 1.dp,
+            brush = Brush.horizontalGradient(
+                colors = if (isPlayer) {
+                    listOf(accent.copy(alpha = if (lowHp) 0.95f else 0.72f), IronBorder.copy(alpha = 0.55f))
+                } else {
+                    listOf(IronBorder.copy(alpha = 0.55f), accent.copy(alpha = if (lowHp) 0.95f else 0.72f))
+                },
+            ),
+        ),
+        modifier = modifier.shadow(6.dp, RoundedCornerShape(10.dp)),
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = if (isPlayer) Arrangement.Start else Arrangement.End,
+        Column(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+            horizontalAlignment = if (isPlayer) Alignment.Start else Alignment.End,
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            if (!isPlayer && bleeding) {
-                Icon(
-                    imageVector = Icons.Default.WaterDrop,
-                    contentDescription = "Bleeding",
-                    tint = ArterialCrimson,
-                    modifier = Modifier.size(13.dp),
-                )
-                Spacer(modifier = Modifier.width(3.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                if (isPlayer) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        if (badgeLabel != null) {
+                            Surface(
+                                shape = RoundedCornerShape(4.dp),
+                                color = accent.copy(alpha = 0.22f),
+                                border = BorderStroke(1.dp, accent.copy(alpha = 0.8f)),
+                            ) {
+                                Text(
+                                    text = badgeLabel,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black, fontSize = 9.sp),
+                                    color = accent,
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                                )
+                            }
+                        }
+                        Text(
+                            text = name,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = 0.9.sp,
+                            ),
+                            color = if (highlightLocal) ForgedGold else ParchmentBright,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (bleeding) {
+                            Icon(
+                                imageVector = Icons.Default.WaterDrop,
+                                contentDescription = "Bleeding",
+                                tint = ArterialCrimson,
+                                modifier = Modifier.size(13.dp),
+                            )
+                        }
+                    }
+                    Text(
+                        text = "${(hp * 100f).roundToInt()}%",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = if (lowHp) ArterialCrimson else ParchmentBright,
+                    )
+                } else {
+                    Text(
+                        text = "${(hp * 100f).roundToInt()}%",
+                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                        color = if (lowHp) ArterialCrimson else ParchmentBright,
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.End,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        if (bleeding) {
+                            Icon(
+                                imageVector = Icons.Default.WaterDrop,
+                                contentDescription = "Bleeding",
+                                tint = ArterialCrimson,
+                                modifier = Modifier.size(13.dp),
+                            )
+                            Spacer(modifier = Modifier.width(4.dp))
+                        }
+                        Text(
+                            text = name,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = FontWeight.ExtraBold,
+                                letterSpacing = 0.9.sp,
+                            ),
+                            color = if (highlightLocal) ForgedGold else ParchmentBright,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        if (badgeLabel != null) {
+                            Spacer(modifier = Modifier.width(5.dp))
+                            Surface(
+                                shape = RoundedCornerShape(4.dp),
+                                color = accent.copy(alpha = 0.22f),
+                                border = BorderStroke(1.dp, accent.copy(alpha = 0.8f)),
+                            ) {
+                                Text(
+                                    text = badgeLabel,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black, fontSize = 9.sp),
+                                    color = accent,
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                                )
+                            }
+                        }
+                    }
+                }
             }
+
+            // Main sculpted HP meter
+            MeterBar(
+                value = hp,
+                color = ArterialCrimson,
+                endColor = Color(0xFFE84C3D),
+                heightDp = 9,
+                invert = !isPlayer,
+            )
+
+            // Dual micro-bars (Stamina + Balance) with subtle subtitle
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (isPlayer) {
+                    MeterBar(
+                        value = stamina,
+                        color = StaminaOlive,
+                        endColor = Color(0xFF9AC257),
+                        heightDp = 4,
+                        invert = false,
+                        modifier = Modifier.weight(1f),
+                    )
+                    MeterBar(
+                        value = balance,
+                        color = BalanceAmber,
+                        endColor = Color(0xFFFFD54F),
+                        heightDp = 4,
+                        invert = false,
+                        modifier = Modifier.weight(1f),
+                    )
+                } else {
+                    MeterBar(
+                        value = balance,
+                        color = BalanceAmber,
+                        endColor = Color(0xFFFFD54F),
+                        heightDp = 4,
+                        invert = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                    MeterBar(
+                        value = stamina,
+                        color = StaminaOlive,
+                        endColor = Color(0xFF9AC257),
+                        heightDp = 4,
+                        invert = true,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+            }
+
             Text(
-                text = name,
-                style = MaterialTheme.typography.labelMedium,
-                color = if (highlightLocal) ForgedGold else ParchmentBright,
+                text = subtitle,
+                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp, letterSpacing = 0.4.sp),
+                color = ParchmentDim,
                 maxLines = 1,
-            )
-            if (isPlayer && bleeding) {
-                Spacer(modifier = Modifier.width(3.dp))
-                Icon(
-                    imageVector = Icons.Default.WaterDrop,
-                    contentDescription = "Bleeding",
-                    tint = ArterialCrimson,
-                    modifier = Modifier.size(13.dp),
-                )
-            }
-        }
-        Text(
-            text = subtitle,
-            style = MaterialTheme.typography.labelSmall,
-            color = ParchmentDim,
-            maxLines = 1,
-        )
-        Spacer(modifier = Modifier.height(4.dp))
-        MeterBar(value = hp, color = ArterialCrimson, heightDp = 8, invert = !isPlayer)
-        Spacer(modifier = Modifier.height(3.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            MeterBar(
-                value = stamina,
-                color = StaminaOlive,
-                heightDp = 4,
-                invert = !isPlayer,
-                modifier = Modifier.weight(1f),
-            )
-            MeterBar(
-                value = balance,
-                color = BalanceAmber,
-                heightDp = 4,
-                invert = !isPlayer,
-                modifier = Modifier.weight(1f),
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
@@ -904,18 +1206,20 @@ private fun FighterVitalityPanel(
 @Composable
 private fun MeterBar(
     value: Float,
-    color: androidx.compose.ui.graphics.Color,
+    color: Color,
+    endColor: Color = color,
     heightDp: Int,
     invert: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val bgColor = IronCharcoal.copy(alpha = 0.85f)
+    val bgColor = Color(0xFF141110)
+    val borderCol = Color(0xFF3E342D)
     Canvas(
         modifier = modifier
             .fillMaxWidth()
             .height(heightDp.dp),
     ) {
-        val r = CornerRadius(2.dp.toPx(), 2.dp.toPx())
+        val r = CornerRadius(heightDp.dp.toPx() * 0.45f, heightDp.dp.toPx() * 0.45f)
         drawRoundRect(
             color = bgColor,
             topLeft = Offset.Zero,
@@ -924,36 +1228,61 @@ private fun MeterBar(
         )
         val frac = value.coerceIn(0f, 1f)
         val fillW = size.width * frac
-        if (fillW > 0.5f) {
+        if (fillW > 1f) {
+            val left = if (invert) size.width - fillW else 0f
             drawRoundRect(
-                color = color,
-                topLeft = Offset(if (invert) size.width - fillW else 0f, 0f),
+                brush = Brush.horizontalGradient(
+                    colors = if (invert) listOf(endColor, color) else listOf(color, endColor),
+                    startX = left,
+                    endX = left + fillW,
+                ),
+                topLeft = Offset(left, 0f),
                 size = Size(fillW, size.height),
                 cornerRadius = r,
             )
+            // Crisp specular top sheen
+            drawRoundRect(
+                color = Color.White.copy(alpha = 0.22f),
+                topLeft = Offset(left + 1f, 0.5f),
+                size = Size((fillW - 2f).coerceAtLeast(0f), size.height * 0.34f),
+                cornerRadius = r,
+            )
         }
+        drawRoundRect(
+            color = borderCol.copy(alpha = 0.7f),
+            topLeft = Offset.Zero,
+            size = size,
+            cornerRadius = r,
+            style = androidx.compose.ui.graphics.drawscope.Stroke(width = 1f),
+        )
     }
 }
 
 @Composable
 private fun FootworkSlider(onMoveChange: (Float) -> Unit) {
     var knobOffsetX by remember { mutableFloatStateOf(0f) }
-    val maxDragPx = with(LocalDensity.current) { 46.dp.toPx() }
+    val maxDragPx = with(LocalDensity.current) { 48.dp.toPx() }
+    val active = kotlin.math.abs(knobOffsetX) > 4f
 
     Column(horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
             text = "FOOTWORK",
-            style = MaterialTheme.typography.labelSmall,
-            color = ParchmentMuted.copy(alpha = 0.85f),
-            modifier = Modifier.padding(bottom = 6.dp),
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.6.sp,
+            ),
+            color = if (active) ForgedGold else ParchmentMuted.copy(alpha = 0.80f),
+            modifier = Modifier.padding(bottom = 5.dp),
         )
         Surface(
-            shape = RoundedCornerShape(30.dp),
-            color = IronCharcoal.copy(alpha = 0.72f),
-            border = BorderStroke(1.dp, ForgedGold.copy(alpha = 0.45f)),
+            shape = RoundedCornerShape(32.dp),
+            color = IronObsidian.copy(alpha = 0.80f),
+            border = BorderStroke(1.25.dp, if (active) ForgedGold else ForgedGold.copy(alpha = 0.45f)),
             modifier = Modifier
-                .width(136.dp)
-                .height(58.dp)
+                .width(146.dp)
+                .height(60.dp)
+                .shadow(8.dp, RoundedCornerShape(32.dp))
                 .pointerInput(Unit) {
                     detectDragGestures(
                         onDragEnd = {
@@ -974,6 +1303,13 @@ private fun FootworkSlider(onMoveChange: (Float) -> Unit) {
                 .testTag("footwork_slider"),
         ) {
             Box(contentAlignment = Alignment.Center) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 24.dp)
+                        .height(3.dp)
+                        .background(ForgedGold.copy(alpha = 0.22f), RoundedCornerShape(2.dp)),
+                )
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -984,24 +1320,37 @@ private fun FootworkSlider(onMoveChange: (Float) -> Unit) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
                         contentDescription = null,
-                        tint = ParchmentDim,
-                        modifier = Modifier.size(18.dp),
+                        tint = if (knobOffsetX < -6f) ForgedGold else ParchmentDim,
+                        modifier = Modifier.size(20.dp),
                     )
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                         contentDescription = null,
-                        tint = ParchmentDim,
-                        modifier = Modifier.size(18.dp),
+                        tint = if (knobOffsetX > 6f) ForgedGold else ParchmentDim,
+                        modifier = Modifier.size(20.dp),
                     )
                 }
-                Surface(
-                    shape = CircleShape,
-                    color = ForgedGold.copy(alpha = 0.88f),
-                    border = BorderStroke(1.5.dp, IronObsidian),
+                Box(
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .offset { IntOffset(knobOffsetX.roundToInt(), 0) }
-                        .size(44.dp),
-                ) {}
+                        .size(46.dp)
+                        .shadow(6.dp, CircleShape)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.radialGradient(
+                                colors = listOf(Color(0xFFFFE082), ForgedGold, Color(0xFF8B651D)),
+                            ),
+                        )
+                        .border(2.dp, IronObsidian, CircleShape),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(16.dp)
+                            .clip(CircleShape)
+                            .border(1.5.dp, IronObsidian.copy(alpha = 0.55f), CircleShape),
+                    )
+                }
             }
         }
     }
@@ -1018,11 +1367,11 @@ private fun CombatToggleChip(
     Surface(
         onClick = onClick,
         enabled = enabled,
-        shape = RoundedCornerShape(6.dp),
+        shape = RoundedCornerShape(8.dp),
         color = when {
             !enabled -> IronCharcoal.copy(alpha = 0.40f)
-            active -> ForgedGold.copy(alpha = 0.90f)
-            else -> IronCharcoal.copy(alpha = 0.78f)
+            active -> ForgedGold.copy(alpha = 0.94f)
+            else -> IronObsidian.copy(alpha = 0.84f)
         },
         border = BorderStroke(
             width = if (active) 1.5.dp else 1.dp,
@@ -1034,15 +1383,19 @@ private fun CombatToggleChip(
         ),
         modifier = Modifier
             .height(48.dp)
+            .shadow(if (active) 6.dp else 2.dp, RoundedCornerShape(8.dp))
             .testTag(tag),
     ) {
         Box(
-            modifier = Modifier.padding(horizontal = 12.dp),
+            modifier = Modifier.padding(horizontal = 13.dp),
             contentAlignment = Alignment.Center,
         ) {
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.sp,
+                ),
                 color = when {
                     !enabled -> ParchmentDim.copy(alpha = 0.5f)
                     active -> IronObsidian
@@ -1057,30 +1410,40 @@ private fun CombatToggleChip(
 private fun CombatActionButton(
     label: String,
     enabled: Boolean,
-    accent: androidx.compose.ui.graphics.Color,
+    accent: Color,
     icon: (@Composable () -> Unit)? = null,
     onClick: () -> Unit,
     tag: String,
 ) {
-    Surface(
-        onClick = onClick,
-        enabled = enabled,
-        shape = RoundedCornerShape(6.dp),
-        color = if (enabled) Oxblood.copy(alpha = 0.85f) else IronCharcoal.copy(alpha = 0.55f),
-        border = BorderStroke(1.dp, if (enabled) accent else IronBorder),
+    Box(
+        contentAlignment = Alignment.Center,
         modifier = Modifier
             .height(48.dp)
+            .shadow(if (enabled) 6.dp else 0.dp, RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(8.dp))
+            .background(
+                if (enabled) {
+                    Brush.verticalGradient(listOf(Oxblood, Color(0xFF470D10)))
+                } else {
+                    Brush.verticalGradient(listOf(IronCharcoal.copy(alpha = 0.55f), IronObsidian.copy(alpha = 0.55f)))
+                },
+            )
+            .border(1.25.dp, if (enabled) accent else IronBorder, RoundedCornerShape(8.dp))
+            .clickable(enabled = enabled, onClick = onClick)
+            .padding(horizontal = 14.dp)
             .testTag(tag),
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(if (icon != null) 5.dp else 0.dp),
         ) {
             icon?.invoke()
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelMedium.copy(
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.1.sp,
+                ),
                 color = if (enabled) ParchmentBright else ParchmentDim,
             )
         }
@@ -1094,13 +1457,21 @@ private fun GuardHoldButton(
 ) {
     var pressed by remember { mutableStateOf(false) }
     val engaged = active || pressed
-    Surface(
-        shape = RoundedCornerShape(6.dp),
-        color = if (engaged) ForgedGold.copy(alpha = 0.30f) else IronCharcoal.copy(alpha = 0.82f),
-        border = BorderStroke(1.5.dp, if (engaged) ForgedGold else IronBorder),
+    Box(
+        contentAlignment = Alignment.Center,
         modifier = Modifier
-            .width(128.dp)
-            .height(50.dp)
+            .width(136.dp)
+            .height(52.dp)
+            .shadow(if (engaged) 10.dp else 4.dp, RoundedCornerShape(9.dp), ambientColor = ForgedGold)
+            .clip(RoundedCornerShape(9.dp))
+            .background(
+                if (engaged) {
+                    Brush.verticalGradient(listOf(ForgedGold.copy(alpha = 0.42f), Color(0xFF3E2D0D)))
+                } else {
+                    Brush.verticalGradient(listOf(IronCharcoal.copy(alpha = 0.90f), IronObsidian.copy(alpha = 0.92f)))
+                },
+            )
+            .border(1.5.dp, if (engaged) ForgedGold else ForgedGold.copy(alpha = 0.45f), RoundedCornerShape(9.dp))
             .pointerInput(Unit) {
                 detectTapGestures(
                     onPress = {
@@ -1122,12 +1493,15 @@ private fun GuardHoldButton(
                 imageVector = Icons.Default.Shield,
                 contentDescription = null,
                 tint = if (engaged) ForgedGold else ParchmentMuted,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(19.dp),
             )
             Spacer(modifier = Modifier.width(6.dp))
             Text(
                 text = stringResource(R.string.action_guard),
-                style = MaterialTheme.typography.labelLarge,
+                style = MaterialTheme.typography.labelLarge.copy(
+                    fontWeight = FontWeight.ExtraBold,
+                    letterSpacing = 1.6.sp,
+                ),
                 color = if (engaged) ForgedGold else ParchmentBright,
             )
         }
@@ -1160,34 +1534,63 @@ private fun OutcomeOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(IronObsidian.copy(alpha = 0.78f)),
+            .background(IronObsidian.copy(alpha = 0.80f)),
         contentAlignment = Alignment.Center,
     ) {
         Surface(
-            shape = RoundedCornerShape(8.dp),
+            shape = RoundedCornerShape(14.dp),
             color = IronCharcoal,
-            border = BorderStroke(1.5.dp, if (isVictory || hud.isLocalPvp) ForgedGold else ArterialCrimson),
+            border = BorderStroke(1.75.dp, if (isVictory || hud.isLocalPvp) ForgedGold else ArterialCrimson),
             modifier = Modifier
                 .padding(24.dp)
-                .widthIn(max = 380.dp)
-                .fillMaxWidth(),
+                .widthIn(max = 410.dp)
+                .fillMaxWidth()
+                .shadow(20.dp, RoundedCornerShape(14.dp)),
         ) {
             Column(
                 modifier = Modifier
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(
+                                (if (isVictory || hud.isLocalPvp) ForgedGold else ArterialCrimson).copy(alpha = 0.14f),
+                                IronCharcoal,
+                                IronObsidian,
+                            ),
+                        ),
+                    )
                     .verticalScroll(rememberScrollState())
                     .padding(24.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
             ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(58.dp)
+                        .clip(CircleShape)
+                        .background(titleColor.copy(alpha = 0.18f))
+                        .border(1.5.dp, titleColor, CircleShape),
+                ) {
+                    Icon(
+                        imageVector = if (isVictory || hud.isLocalPvp) Icons.Default.EmojiEvents else Icons.Default.Close,
+                        contentDescription = null,
+                        tint = titleColor,
+                        modifier = Modifier.size(30.dp),
+                    )
+                }
+                Spacer(modifier = Modifier.height(10.dp))
                 Text(
                     text = titleText,
-                    style = MaterialTheme.typography.displayMedium,
+                    style = MaterialTheme.typography.displayMedium.copy(
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 3.sp,
+                    ),
                     color = titleColor,
                     textAlign = TextAlign.Center,
                 )
                 Text(
                     text = when {
                         hud.isMultiplayer -> "ROUND ${hud.multiplayerRound}  •  ${hud.playerName} vs ${hud.enemyName}"
-                        hud.isLocalPvp -> "LOCAL 2P  •  ${hud.playerName} vs ${hud.enemyName}"
+                        hud.isLocalPvp -> "1-PHONE DUEL  •  ${hud.playerName} vs ${hud.enemyName}"
                         hud.isBossLevel -> "BOSS LVL ${hud.enemyLevel}  •  vs ${hud.enemyName} (${hud.enemyTierTitle})"
                         else -> "LVL ${hud.enemyLevel}  •  vs ${hud.enemyName} (${hud.enemyTierTitle})"
                     },
@@ -1453,10 +1856,13 @@ private fun ArenaCombatCanvas(
             if (isLocalPvp) {
                 val midX = size.width * 0.5f
                 drawLine(
-                    color = ForgedGold.copy(alpha = 0.22f),
+                    brush = Brush.verticalGradient(
+                        colors = listOf(Color.Transparent, ForgedGold.copy(alpha = 0.35f), Color.Transparent),
+                    ),
                     start = Offset(midX, 0f),
                     end = Offset(midX, size.height),
-                    strokeWidth = 2f,
+                    strokeWidth = 2.5f,
+                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 12f), 0f),
                 )
             }
         }

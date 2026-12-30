@@ -3,6 +3,8 @@ package com.example.ui
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +24,7 @@ import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -29,12 +32,9 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Casino
 import androidx.compose.material.icons.filled.Checkroom
 import androidx.compose.material.icons.filled.People
-import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.filled.Shield
-import androidx.compose.material.icons.filled.WifiOff
+import androidx.compose.material.icons.filled.Smartphone
 import androidx.compose.material.icons.outlined.SportsMartialArts
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -46,9 +46,10 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -65,7 +66,6 @@ import com.example.ui.theme.ForgedGold
 import com.example.ui.theme.IronBorder
 import com.example.ui.theme.IronCharcoal
 import com.example.ui.theme.IronObsidian
-import com.example.ui.theme.IronSlate
 import com.example.ui.theme.Oxblood
 import com.example.ui.theme.ParchmentBright
 import com.example.ui.theme.ParchmentDim
@@ -88,9 +88,8 @@ fun LocalModeScreen(
     onOpenArmory: () -> Unit,
     onBack: () -> Unit,
 ) {
-    val twoPlayer = savedSetup.twoPlayer
     val p1Name = savedSetup.p1Name
-    val p2Name = savedSetup.p2Name
+    val p2Name = if (savedSetup.p2Name.equals("AI KNIGHT", ignoreCase = true)) "PLAYER 2" else savedSetup.p2Name
     val p1Tier = savedSetup.p1Tier
     val p1Weapon = savedSetup.p1Weapon
     val p2Tier = savedSetup.p2Tier
@@ -102,8 +101,14 @@ fun LocalModeScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(
-                Brush.verticalGradient(
-                    colors = listOf(IronObsidian, IronCharcoal, IronObsidian),
+                Brush.horizontalGradient(
+                    colors = listOf(
+                        Color(0xFF281E12),
+                        IronObsidian,
+                        IronCharcoal,
+                        IronObsidian,
+                        Color(0xFF2B1214),
+                    ),
                 ),
             )
             .windowInsetsPadding(WindowInsets.safeDrawing)
@@ -113,271 +118,351 @@ fun LocalModeScreen(
             modifier = Modifier.fillMaxSize(),
             verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
-            // Top Header
-            Row(
+            // Forged Top Bar — Pure 1-Phone 2P Split Duel (no VS AI)
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = IronObsidian.copy(alpha = 0.84f),
+                border = BorderStroke(
+                    width = 1.dp,
+                    brush = Brush.horizontalGradient(
+                        colors = listOf(
+                            ForgedGold.copy(alpha = 0.65f),
+                            IronBorder,
+                            ArterialCrimson.copy(alpha = 0.65f),
+                        ),
+                    ),
+                ),
                 modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
             ) {
                 Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
                 ) {
-                    IconButton(
-                        onClick = onBack,
-                        modifier = Modifier.testTag("local_back_button"),
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = stringResource(R.string.cd_back),
-                            tint = ForgedGold,
-                        )
-                    }
-                    Column {
-                        Text(
-                            text = "LOCAL LISTS",
-                            style = MaterialTheme.typography.headlineSmall.copy(letterSpacing = 2.sp),
-                            color = ForgedGold,
-                        )
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        IconButton(
+                            onClick = onBack,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .testTag("local_back_button"),
                         ) {
                             Icon(
-                                imageVector = Icons.Default.WifiOff,
+                                imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                contentDescription = stringResource(R.string.cd_back),
+                                tint = ForgedGold,
+                            )
+                        }
+                        Column {
+                            Text(
+                                text = "1-PHONE DUEL",
+                                style = MaterialTheme.typography.headlineSmall.copy(
+                                    fontWeight = FontWeight.Black,
+                                    letterSpacing = 2.4.sp,
+                                ),
+                                color = ForgedGold,
+                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Smartphone,
+                                    contentDescription = null,
+                                    tint = ParchmentDim,
+                                    modifier = Modifier.size(12.dp),
+                                )
+                                Text(
+                                    text = "2 players • 1 device • Split-screen sword combat",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = ParchmentMuted,
+                                )
+                            }
+                        }
+                    }
+
+                    Surface(
+                        shape = RoundedCornerShape(7.dp),
+                        color = Oxblood.copy(alpha = 0.72f),
+                        border = BorderStroke(1.dp, ForgedGold.copy(alpha = 0.75f)),
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.People,
                                 contentDescription = null,
-                                tint = ParchmentDim,
-                                modifier = Modifier.size(12.dp),
+                                tint = ForgedGold,
+                                modifier = Modifier.size(16.dp),
                             )
                             Text(
-                                text = "Offline play — no account or internet required",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = ParchmentMuted,
+                                text = "2P SPLIT",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.ExtraBold,
+                                    letterSpacing = 1.2.sp,
+                                ),
+                                color = ParchmentBright,
                             )
                         }
                     }
                 }
-
-                // Mode Switcher: 2P Same Device vs VS AI
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    LocalModeTab(
-                        label = "2P DUEL",
-                        icon = Icons.Default.People,
-                        selected = twoPlayer,
-                        accent = ForgedGold,
-                        onClick = {
-                            onSetupChanged(
-                                savedSetup.copy(
-                                    twoPlayer = true,
-                                    p2Name = if (p2Name == "AI KNIGHT") "PLAYER 2" else p2Name,
-                                ),
-                            )
-                        },
-                        tag = "local_mode_2p_tab",
-                    )
-                    LocalModeTab(
-                        label = "VS AI",
-                        icon = Icons.Default.Person,
-                        selected = !twoPlayer,
-                        accent = ArterialCrimson,
-                        onClick = {
-                            onSetupChanged(
-                                savedSetup.copy(
-                                    twoPlayer = false,
-                                    p2Name = if (p2Name == "PLAYER 2") "AI KNIGHT" else p2Name,
-                                ),
-                            )
-                        },
-                        tag = "local_mode_ai_tab",
-                    )
-                }
             }
 
-            // Side-by-side Fighter Cards
-            Row(
+            // Dramatic Side-by-Side Faceoff Cards with Centered VS Crest Medallion
+            Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
             ) {
-                FighterConfigCard(
-                    title = "LEFT CORNER  •  P1",
-                    accent = ForgedGold,
-                    name = p1Name,
-                    onNameChange = { onSetupChanged(savedSetup.copy(p1Name = it.take(18))) },
-                    selectedTier = p1Tier,
-                    onSelectTier = {
-                        onSetupChanged(
-                            savedSetup.copy(
-                                p1Tier = it,
-                                p1Loadout = ArmorLoadout.fromTier(it),
-                            ),
-                        )
-                    },
-                    selectedWeapon = p1Weapon,
-                    onSelectWeapon = { onSetupChanged(savedSetup.copy(p1Weapon = it)) },
-                    onRandomize = {
-                        val tier = ArmorTier.entries[Random.nextInt(ArmorTier.entries.size)]
-                        onSetupChanged(
-                            savedSetup.copy(
-                                p1Tier = tier,
-                                p1Loadout = ArmorLoadout.fromTier(tier),
-                                p1Weapon = WeaponType.entries[Random.nextInt(WeaponType.entries.size)],
-                            ),
-                        )
-                    },
-                    tagPrefix = "local_p1",
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight(),
-                )
-
-                FighterConfigCard(
-                    title = if (twoPlayer) "RIGHT CORNER  •  P2" else "RIGHT CORNER  •  AI",
-                    accent = ArterialCrimson,
-                    name = p2Name,
-                    onNameChange = { onSetupChanged(savedSetup.copy(p2Name = it.take(18))) },
-                    selectedTier = p2Tier,
-                    onSelectTier = {
-                        onSetupChanged(
-                            savedSetup.copy(
-                                p2Tier = it,
-                                p2Loadout = ArmorLoadout.fromTier(it),
-                            ),
-                        )
-                    },
-                    selectedWeapon = p2Weapon,
-                    onSelectWeapon = { onSetupChanged(savedSetup.copy(p2Weapon = it)) },
-                    onRandomize = {
-                        val tier = ArmorTier.entries[Random.nextInt(ArmorTier.entries.size)]
-                        onSetupChanged(
-                            savedSetup.copy(
-                                p2Tier = tier,
-                                p2Loadout = ArmorLoadout.fromTier(tier),
-                                p2Weapon = WeaponType.entries[Random.nextInt(WeaponType.entries.size)],
-                            ),
-                        )
-                    },
-                    tagPrefix = "local_p2",
-                    modifier = Modifier
-                        .weight(1f)
-                        .fillMaxHeight(),
-                )
-            }
-
-            // Bottom launch bar
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-            ) {
-                Text(
-                    text = if (twoPlayer) {
-                        "Split controls: P1 uses left side  •  P2 uses right side  •  Drag arena half to swing"
-                    } else {
-                        "Custom offline skirmish against AI with any weapon and armor tier"
-                    },
-                    style = MaterialTheme.typography.labelSmall,
-                    color = ParchmentMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(end = 12.dp),
-                )
-
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(
-                        onClick = onOpenArmory,
-                        shape = RoundedCornerShape(6.dp),
-                        border = BorderStroke(1.25.dp, ForgedGold.copy(alpha = 0.85f)),
-                        modifier = Modifier
-                            .height(48.dp)
-                            .testTag("local_open_armory_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Checkroom,
-                            contentDescription = null,
-                            tint = ForgedGold,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "ARMORY",
-                            style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.sp),
-                            color = ParchmentBright,
-                        )
-                    }
-
-                    OutlinedButton(
-                        onClick = {
-                            val p1RandTier = ArmorTier.entries[Random.nextInt(ArmorTier.entries.size)]
-                            val p2RandTier = ArmorTier.entries[Random.nextInt(ArmorTier.entries.size)]
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    horizontalArrangement = Arrangement.spacedBy(18.dp),
+                ) {
+                    FighterDuelCard(
+                        badge = "P1",
+                        cornerLabel = "LEFT SIDE",
+                        accent = ForgedGold,
+                        name = p1Name,
+                        onNameChange = { onSetupChanged(savedSetup.copy(p1Name = it.take(18), twoPlayer = true)) },
+                        selectedTier = p1Tier,
+                        onSelectTier = {
                             onSetupChanged(
                                 savedSetup.copy(
-                                    p1Tier = p1RandTier,
-                                    p1Loadout = ArmorLoadout.fromTier(p1RandTier),
-                                    p1Weapon = WeaponType.entries[Random.nextInt(WeaponType.entries.size)],
-                                    p2Tier = p2RandTier,
-                                    p2Loadout = ArmorLoadout.fromTier(p2RandTier),
-                                    p2Weapon = WeaponType.entries[Random.nextInt(WeaponType.entries.size)],
+                                    p1Tier = it,
+                                    p1Loadout = ArmorLoadout.fromTier(it),
+                                    twoPlayer = true,
                                 ),
                             )
                         },
-                        shape = RoundedCornerShape(6.dp),
-                        border = BorderStroke(1.dp, ForgedGold.copy(alpha = 0.6f)),
-                        modifier = Modifier
-                            .height(48.dp)
-                            .testTag("local_randomize_all_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Casino,
-                            contentDescription = null,
-                            tint = ForgedGold,
-                            modifier = Modifier.size(16.dp),
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = "RANDOM GEAR",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = ForgedGold,
-                        )
-                    }
-
-                    Button(
-                        onClick = {
-                            onStartLocalBout(
-                                p1Name,
-                                p1Tier,
-                                p1Weapon,
-                                p2Name,
-                                p2Tier,
-                                p2Weapon,
-                                twoPlayer,
+                        selectedWeapon = p1Weapon,
+                        onSelectWeapon = { onSetupChanged(savedSetup.copy(p1Weapon = it, twoPlayer = true)) },
+                        onRandomize = {
+                            val tier = ArmorTier.entries[Random.nextInt(ArmorTier.entries.size)]
+                            onSetupChanged(
+                                savedSetup.copy(
+                                    p1Tier = tier,
+                                    p1Loadout = ArmorLoadout.fromTier(tier),
+                                    p1Weapon = WeaponType.entries[Random.nextInt(WeaponType.entries.size)],
+                                    twoPlayer = true,
+                                ),
                             )
                         },
-                        shape = RoundedCornerShape(6.dp),
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = Oxblood,
-                            contentColor = ParchmentBright,
-                        ),
-                        border = BorderStroke(1.75.dp, ForgedGold),
+                        tagPrefix = "local_p1",
                         modifier = Modifier
-                            .height(48.dp)
-                            .testTag("local_start_duel_button"),
+                            .weight(1f)
+                            .fillMaxHeight(),
+                    )
+
+                    FighterDuelCard(
+                        badge = "P2",
+                        cornerLabel = "RIGHT SIDE",
+                        accent = ArterialCrimson,
+                        name = p2Name,
+                        onNameChange = { onSetupChanged(savedSetup.copy(p2Name = it.take(18), twoPlayer = true)) },
+                        selectedTier = p2Tier,
+                        onSelectTier = {
+                            onSetupChanged(
+                                savedSetup.copy(
+                                    p2Tier = it,
+                                    p2Loadout = ArmorLoadout.fromTier(it),
+                                    twoPlayer = true,
+                                ),
+                            )
+                        },
+                        selectedWeapon = p2Weapon,
+                        onSelectWeapon = { onSetupChanged(savedSetup.copy(p2Weapon = it, twoPlayer = true)) },
+                        onRandomize = {
+                            val tier = ArmorTier.entries[Random.nextInt(ArmorTier.entries.size)]
+                            onSetupChanged(
+                                savedSetup.copy(
+                                    p2Tier = tier,
+                                    p2Loadout = ArmorLoadout.fromTier(tier),
+                                    p2Weapon = WeaponType.entries[Random.nextInt(WeaponType.entries.size)],
+                                    twoPlayer = true,
+                                ),
+                            )
+                        },
+                        tagPrefix = "local_p2",
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight(),
+                    )
+                }
+
+                // Floating VS Heraldry Crest
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .size(54.dp)
+                        .shadow(14.dp, CircleShape, ambientColor = Color.Black)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.radialGradient(
+                                colors = listOf(Color(0xFF3E1818), IronObsidian),
+                            ),
+                        )
+                        .border(
+                            width = 2.dp,
+                            brush = Brush.horizontalGradient(listOf(ForgedGold, ArterialCrimson)),
+                            shape = CircleShape,
+                        ),
+                ) {
+                    Text(
+                        text = "VS",
+                        style = MaterialTheme.typography.titleMedium.copy(
+                            fontWeight = FontWeight.Black,
+                            letterSpacing = 1.5.sp,
+                        ),
+                        color = ParchmentBright,
+                    )
+                }
+            }
+
+            // Sleek Bottom Launch Command Dock
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = IronObsidian.copy(alpha = 0.86f),
+                border = BorderStroke(1.dp, ForgedGold.copy(alpha = 0.40f)),
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(
+                        text = "Left half swings P1  •  Right half swings P2  •  Double-tap your side to thrust",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = ParchmentMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 12.dp),
+                    )
+
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(
-                            imageVector = Icons.Outlined.SportsMartialArts,
-                            contentDescription = null,
-                            tint = ForgedGold,
-                            modifier = Modifier.size(18.dp),
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
-                        Text(
-                            text = if (twoPlayer) "START 2P DUEL" else "START SKIRMISH",
-                            style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 1.4.sp),
-                            modifier = Modifier.padding(horizontal = 4.dp),
-                        )
+                        OutlinedButton(
+                            onClick = onOpenArmory,
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.25.dp, ForgedGold.copy(alpha = 0.7f)),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("local_open_armory_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Checkroom,
+                                contentDescription = null,
+                                tint = ForgedGold,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "ARMORY",
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 1.sp,
+                                ),
+                                color = ParchmentBright,
+                            )
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                val p1RandTier = ArmorTier.entries[Random.nextInt(ArmorTier.entries.size)]
+                                val p2RandTier = ArmorTier.entries[Random.nextInt(ArmorTier.entries.size)]
+                                onSetupChanged(
+                                    savedSetup.copy(
+                                        p1Tier = p1RandTier,
+                                        p1Loadout = ArmorLoadout.fromTier(p1RandTier),
+                                        p1Weapon = WeaponType.entries[Random.nextInt(WeaponType.entries.size)],
+                                        p2Tier = p2RandTier,
+                                        p2Loadout = ArmorLoadout.fromTier(p2RandTier),
+                                        p2Weapon = WeaponType.entries[Random.nextInt(WeaponType.entries.size)],
+                                        twoPlayer = true,
+                                    ),
+                                )
+                            },
+                            shape = RoundedCornerShape(8.dp),
+                            border = BorderStroke(1.dp, ForgedGold.copy(alpha = 0.55f)),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("local_randomize_all_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Casino,
+                                contentDescription = null,
+                                tint = ForgedGold,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "RANDOM",
+                                style = MaterialTheme.typography.labelMedium.copy(letterSpacing = 1.sp),
+                                color = ForgedGold,
+                            )
+                        }
+
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .height(50.dp)
+                                .shadow(10.dp, RoundedCornerShape(8.dp), ambientColor = ArterialCrimson)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(
+                                    Brush.horizontalGradient(
+                                        colors = listOf(Color(0xFF5A1014), Oxblood, Color(0xFFA01E24)),
+                                    ),
+                                )
+                                .border(1.75.dp, ForgedGold, RoundedCornerShape(8.dp))
+                                .clickable {
+                                    onStartLocalBout(
+                                        p1Name,
+                                        p1Tier,
+                                        p1Weapon,
+                                        p2Name,
+                                        p2Tier,
+                                        p2Weapon,
+                                        true,
+                                    )
+                                }
+                                .padding(horizontal = 22.dp)
+                                .testTag("local_start_duel_button"),
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.SportsMartialArts,
+                                    contentDescription = null,
+                                    tint = ForgedGold,
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                Text(
+                                    text = "START DUEL",
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontWeight = FontWeight.ExtraBold,
+                                        letterSpacing = 1.6.sp,
+                                    ),
+                                    color = ParchmentBright,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -386,49 +471,9 @@ fun LocalModeScreen(
 }
 
 @Composable
-private fun LocalModeTab(
-    label: String,
-    icon: ImageVector,
-    selected: Boolean,
-    accent: Color,
-    onClick: () -> Unit,
-    tag: String,
-) {
-    Surface(
-        onClick = onClick,
-        shape = RoundedCornerShape(6.dp),
-        color = if (selected) accent.copy(alpha = 0.22f) else IronSlate.copy(alpha = 0.65f),
-        border = BorderStroke(
-            width = if (selected) 1.5.dp else 1.dp,
-            color = if (selected) accent else IronBorder,
-        ),
-        modifier = Modifier
-            .height(48.dp)
-            .testTag(tag),
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            modifier = Modifier.padding(horizontal = 14.dp),
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = if (selected) accent else ParchmentMuted,
-                modifier = Modifier.size(17.dp),
-            )
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 1.1.sp),
-                color = if (selected) ParchmentBright else ParchmentMuted,
-            )
-        }
-    }
-}
-
-@Composable
-private fun FighterConfigCard(
-    title: String,
+private fun FighterDuelCard(
+    badge: String,
+    cornerLabel: String,
     accent: Color,
     name: String,
     onNameChange: (String) -> Unit,
@@ -441,18 +486,29 @@ private fun FighterConfigCard(
     modifier: Modifier = Modifier,
 ) {
     Surface(
-        shape = RoundedCornerShape(8.dp),
-        color = IronCharcoal.copy(alpha = 0.90f),
-        border = BorderStroke(1.25.dp, accent.copy(alpha = 0.55f)),
-        modifier = modifier,
+        shape = RoundedCornerShape(14.dp),
+        color = IronCharcoal.copy(alpha = 0.88f),
+        border = BorderStroke(
+            width = 1.5.dp,
+            brush = Brush.verticalGradient(
+                colors = listOf(accent.copy(alpha = 0.90f), accent.copy(alpha = 0.28f)),
+            ),
+        ),
+        modifier = modifier.shadow(10.dp, RoundedCornerShape(14.dp)),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(accent.copy(alpha = 0.12f), IronCharcoal, IronObsidian.copy(alpha = 0.92f)),
+                    ),
+                )
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
         ) {
+            // Card Header
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -460,33 +516,58 @@ private fun FighterConfigCard(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Shield,
-                        contentDescription = null,
-                        tint = accent,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Text(
-                        text = title,
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            letterSpacing = 1.2.sp,
-                            fontWeight = FontWeight.Bold,
-                        ),
-                        color = accent,
-                    )
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(34.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(accent.copy(alpha = 0.22f))
+                            .border(1.25.dp, accent, RoundedCornerShape(8.dp)),
+                    ) {
+                        Text(
+                            text = badge,
+                            style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Black),
+                            color = accent,
+                        )
+                    }
+                    Column {
+                        Text(
+                            text = cornerLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.4.sp,
+                            ),
+                            color = accent,
+                        )
+                        Text(
+                            text = "${selectedTier.title} • ${selectedWeapon.displayName}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = ParchmentMuted,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
-                IconButton(
-                    onClick = onRandomize,
-                    modifier = Modifier.testTag("${tagPrefix}_random_button"),
+                Surface(
+                    shape = CircleShape,
+                    color = IronObsidian.copy(alpha = 0.7f),
+                    border = BorderStroke(1.dp, accent.copy(alpha = 0.45f)),
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Casino,
-                        contentDescription = "Randomize gear",
-                        tint = accent,
-                        modifier = Modifier.size(18.dp),
-                    )
+                    IconButton(
+                        onClick = onRandomize,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .testTag("${tagPrefix}_random_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Casino,
+                            contentDescription = "Randomize gear",
+                            tint = accent,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
                 }
             }
 
@@ -495,6 +576,14 @@ private fun FighterConfigCard(
                 onValueChange = onNameChange,
                 singleLine = true,
                 label = { Text("Knight Name", style = MaterialTheme.typography.labelSmall) },
+                leadingIcon = {
+                    Icon(
+                        imageVector = Icons.Default.Shield,
+                        contentDescription = null,
+                        tint = accent.copy(alpha = 0.85f),
+                        modifier = Modifier.size(17.dp),
+                    )
+                },
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = accent,
                     unfocusedBorderColor = IronBorder,
@@ -509,39 +598,56 @@ private fun FighterConfigCard(
                     .testTag("${tagPrefix}_name_input"),
             )
 
-            Text(
-                text = "ARMOR  •  ${selectedTier.title.uppercase()}",
-                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.sp),
-                color = ParchmentMuted,
-            )
+            // Armor Row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "ARMOR",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.2.sp,
+                    ),
+                    color = ParchmentMuted,
+                )
+                Text(
+                    text = "TIER ${selectedTier.tierNumber} • ${selectedTier.title.uppercase()}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = accent,
+                )
+            }
             LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
                 contentPadding = PaddingValues(end = 4.dp),
             ) {
                 items(ArmorTier.entries, key = { it.name }) { tier ->
                     val chosen = tier == selectedTier
                     Surface(
                         onClick = { onSelectTier(tier) },
-                        shape = RoundedCornerShape(5.dp),
-                        color = if (chosen) accent.copy(alpha = 0.24f) else IronObsidian.copy(alpha = 0.72f),
-                        border = BorderStroke(1.dp, if (chosen) accent else IronBorder),
+                        shape = RoundedCornerShape(7.dp),
+                        color = if (chosen) accent.copy(alpha = 0.24f) else IronObsidian.copy(alpha = 0.78f),
+                        border = BorderStroke(if (chosen) 1.5.dp else 1.dp, if (chosen) accent else IronBorder),
                         modifier = Modifier
                             .height(48.dp)
                             .testTag("${tagPrefix}_tier_${tier.name.lowercase()}"),
                     ) {
                         Column(
-                            modifier = Modifier.padding(horizontal = 10.dp),
+                            modifier = Modifier.padding(horizontal = 11.dp),
                             verticalArrangement = Arrangement.Center,
                         ) {
                             Text(
                                 text = tier.title,
-                                style = MaterialTheme.typography.labelMedium,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = if (chosen) FontWeight.Bold else FontWeight.Medium,
+                                ),
                                 color = if (chosen) ParchmentBright else ParchmentMuted,
                                 maxLines = 1,
                             )
                             Text(
                                 text = "T${tier.tierNumber}",
-                                style = MaterialTheme.typography.labelSmall,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
                                 color = if (chosen) accent else ParchmentDim,
                             )
                         }
@@ -549,40 +655,57 @@ private fun FighterConfigCard(
                 }
             }
 
-            Text(
-                text = "WEAPON  •  ${selectedWeapon.displayName.uppercase()}",
-                style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 1.sp),
-                color = ParchmentMuted,
-            )
+            // Weapon Row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "WEAPON",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.2.sp,
+                    ),
+                    color = ParchmentMuted,
+                )
+                Text(
+                    text = selectedWeapon.displayName.uppercase(),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = accent,
+                )
+            }
             LazyRow(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
                 contentPadding = PaddingValues(end = 4.dp),
             ) {
                 items(WeaponType.entries, key = { it.name }) { weapon ->
                     val chosen = weapon == selectedWeapon
                     Surface(
                         onClick = { onSelectWeapon(weapon) },
-                        shape = RoundedCornerShape(5.dp),
-                        color = if (chosen) accent.copy(alpha = 0.24f) else IronObsidian.copy(alpha = 0.72f),
-                        border = BorderStroke(1.dp, if (chosen) accent else IronBorder),
+                        shape = RoundedCornerShape(7.dp),
+                        color = if (chosen) accent.copy(alpha = 0.24f) else IronObsidian.copy(alpha = 0.78f),
+                        border = BorderStroke(if (chosen) 1.5.dp else 1.dp, if (chosen) accent else IronBorder),
                         modifier = Modifier
                             .height(48.dp)
                             .testTag("${tagPrefix}_weapon_${weapon.name.lowercase()}"),
                     ) {
                         Column(
-                            modifier = Modifier.padding(horizontal = 10.dp),
+                            modifier = Modifier.padding(horizontal = 11.dp),
                             verticalArrangement = Arrangement.Center,
                         ) {
                             Text(
                                 text = weapon.displayName,
-                                style = MaterialTheme.typography.labelMedium,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = if (chosen) FontWeight.Bold else FontWeight.Medium,
+                                ),
                                 color = if (chosen) ParchmentBright else ParchmentMuted,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
                                 text = if (weapon.canHalfSword) "Half-sword" else "Standard",
-                                style = MaterialTheme.typography.labelSmall,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
                                 color = if (chosen) accent else ParchmentDim,
                             )
                         }

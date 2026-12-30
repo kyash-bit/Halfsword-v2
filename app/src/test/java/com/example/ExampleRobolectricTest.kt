@@ -293,13 +293,14 @@ class ExampleRobolectricTest {
     assertTrue("Expected truce active when dragon appears", engine.dragon.isTruceActive)
 
     // Step dragon descent + hover while positioning player & enemy beneath it
-    val pStartHp = engine.player.hp
+    engine.dragon.y = 2.15f
+    engine.dragon.phase = com.example.game.DragonPhase.RECOVERING
     engine.player.x = -0.35f
     engine.enemy.x = 0.35f
     val strikeDragon = com.example.game.FighterControlInput(
       moveX = 0f,
       handTargetX = 0.32f,
-      handTargetY = 1.85f,
+      handTargetY = 1.95f,
       bladeLocalAngle = 1.35f,
       isDraggingBlade = true,
       thrustBoost = 0.8f,
@@ -307,10 +308,11 @@ class ExampleRobolectricTest {
     repeat(180) {
       engine.stepFrame(1f / 60f, strikeDragon)
     }
-    assertTrue("Expected fighters to hurt or slay dragon without hurting each other pre-fire", engine.dragon.hp < engine.dragon.maxHp)
-    // Verify forced lethal strike slays dragon and yields +150 bonus gold
+    assertTrue("Expected mythic dragon maxHp to be massive", engine.dragon.maxHp >= 24.0f)
+    assertTrue("Expected fighters to hurt dragon without hurting each other pre-fire", engine.dragon.hp < engine.dragon.maxHp)
+    // Verify forced lethal strike slays dragon and yields +500 bonus gold
     engine.dragon.hp = 0.05f
-    engine.dragon.y = 1.72f
+    engine.dragon.y = 2.15f
     engine.dragon.playerHitCooldown = 0f
     engine.dragon.phase = com.example.game.DragonPhase.RECOVERING
     engine.player.x = -0.25f
@@ -318,6 +320,6 @@ class ExampleRobolectricTest {
       engine.stepFrame(1f / 60f, strikeDragon)
     }
     assertTrue("Expected dragon slain bonus flag", engine.dragon.slainDuringBout)
-    assertEquals("Expected +150 bonus gold award after slaying dragon", 150, engine.drainDragonBonusGold())
+    assertEquals("Expected +500 bonus gold award after slaying mythic dragon", 500, engine.drainDragonBonusGold())
   }
 }

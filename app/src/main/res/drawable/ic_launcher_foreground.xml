@@ -3,6 +3,6 @@
     <item
         android:width="66dp"
         android:height="66dp"
-        android:drawable="@drawable/ic_launcher_art_1798002478800"
+        android:drawable="@drawable/ironbound_logo"
         android:gravity="center" />
 </layer-list>

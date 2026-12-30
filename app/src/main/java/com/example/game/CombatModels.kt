@@ -623,9 +623,13 @@ enum class DragonPhase {
 }
 
 class DragonState {
+    companion object {
+        const val VISUAL_SCALE: Float = 1.92f
+    }
+
     var phase: DragonPhase = DragonPhase.INACTIVE
     var x: Float = 0f
-    var y: Float = 6.4f
+    var y: Float = 8.4f
     var vx: Float = 0f
     var vy: Float = 0f
     var facing: Float = -1f
@@ -637,7 +641,7 @@ class DragonState {
     var jawOpen: Float = 0f
     var fireAngle: Float = -1.15f
     var fireSweepDir: Float = 1f
-    var fireLength: Float = 3.9f
+    var fireLength: Float = 6.8f
     var hitFlashTimer: Float = 0f
     var playerHitCooldown: Float = 0f
     var enemyHitCooldown: Float = 0f
@@ -663,7 +667,7 @@ class DragonState {
     fun reset() {
         phase = DragonPhase.INACTIVE
         x = 0f
-        y = 6.4f
+        y = 8.4f
         vx = 0f
         vy = 0f
         facing = -1f
@@ -675,7 +679,7 @@ class DragonState {
         jawOpen = 0f
         fireAngle = -1.15f
         fireSweepDir = 1f
-        fireLength = 3.9f
+        fireLength = 6.8f
         hitFlashTimer = 0f
         playerHitCooldown = 0f
         enemyHitCooldown = 0f
@@ -693,7 +697,7 @@ class DragonState {
     /** World position of dragon's jaw/snout origin for fire breath and head hitbox. */
     fun headPos(): Pair<Float, Float> {
         val bob = kotlin.math.sin(wingPhase * 0.9f) * 0.06f
-        return (x + facing * 1.18f) to (y + 0.36f + bob)
+        return (x + facing * (1.28f * VISUAL_SCALE)) to (y + bob + (0.28f * VISUAL_SCALE))
     }
 
     /** World center of the dragon's muscular chest/torso. */

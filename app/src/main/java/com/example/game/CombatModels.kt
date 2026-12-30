@@ -688,6 +688,17 @@ class DragonState {
     var mountReturnX: Float = 0f
     var mountHitApplied: Boolean = false
     var attackCycleCount: Int = 0
+    var mountStage: Int = 0 // 0=none, 1=leap, 2=struggle, 3=plunge, 4=vault, 5=flung
+    var mountGrip: Float = 0f
+    var mountStabProgress: Float = 0f
+    var mountSwayPhase: Float = 0f
+    var mountBuckTimer: Float = 0f
+    var mountBuckBurst: Float = 0f
+    var flingStartX: Float = 0f
+    var flingTargetX: Float = 0f
+    var swayOffsetX: Float = 0f
+    var swayOffsetY: Float = 0f
+    var swayTiltDeg: Float = 0f
 
     val isActive: Boolean
         get() = phase != DragonPhase.INACTIVE && phase != DragonPhase.SLAIN
@@ -738,22 +749,33 @@ class DragonState {
         mountReturnX = 0f
         mountHitApplied = false
         attackCycleCount = 0
+        mountStage = 0
+        mountGrip = 0f
+        mountStabProgress = 0f
+        mountSwayPhase = 0f
+        mountBuckTimer = 0f
+        mountBuckBurst = 0f
+        flingStartX = 0f
+        flingTargetX = 0f
+        swayOffsetX = 0f
+        swayOffsetY = 0f
+        swayTiltDeg = 0f
     }
 
     /** World position of dragon's jaw/snout origin for fire breath and head hitbox. */
     fun headPos(): Pair<Float, Float> {
         val bob = kotlin.math.sin(wingPhase * 0.9f) * 0.06f
-        return (x + facing * (1.28f * VISUAL_SCALE)) to (y + bob + (0.28f * VISUAL_SCALE))
+        return (x + swayOffsetX + facing * (1.28f * VISUAL_SCALE)) to (y + swayOffsetY + bob + (0.28f * VISUAL_SCALE))
     }
 
     /** World position of dragon's exposed upper back/shoulders for the leap finisher. */
     fun backMountPos(): Pair<Float, Float> {
         val bob = kotlin.math.sin(wingPhase * 0.9f) * 0.06f
-        return (x - facing * (0.14f * VISUAL_SCALE)) to (y + bob + (0.34f * VISUAL_SCALE))
+        return (x + swayOffsetX - facing * (0.14f * VISUAL_SCALE)) to (y + swayOffsetY + bob + (0.34f * VISUAL_SCALE))
     }
 
     /** World center of the dragon's muscular chest/torso. */
-    fun bodyCenter(): Pair<Float, Float> = x to y
+    fun bodyCenter(): Pair<Float, Float> = (x + swayOffsetX) to (y + swayOffsetY)
 }
 
 @Immutable
@@ -850,6 +872,9 @@ data class CombatHudState(
     val dragonCanMount: Boolean = false,
     val dragonTurnedAway: Boolean = false,
     val dragonMounted: Boolean = false,
+    val dragonMountStage: Int = 0,
+    val dragonMountGrip: Float = 0f,
+    val dragonMountStabProgress: Float = 0f,
     val localRespawnTimer: Float = 0f,
     val playerWeaponArmSevered: Boolean = false,
     val playerOffArmSevered: Boolean = false,

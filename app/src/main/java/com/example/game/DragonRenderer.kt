@@ -121,8 +121,8 @@ object DragonRenderer {
         if (alpha <= 0.02f) return
 
         val bob = if (dragon.phase == DragonPhase.DYING) 0f else sin(dragon.wingPhase * 0.9f) * 0.06f
-        val cx = wx(dragon.x)
-        val cy = wy(dragon.y + bob)
+        val cx = wx(dragon.x + dragon.swayOffsetX)
+        val cy = wy(dragon.y + dragon.swayOffsetY + bob)
         val u = ppu * DragonState.VISUAL_SCALE // colossal scale unit (~1.92x world scale)
         val flap = sin(dragon.wingPhase)
         val hitFlash = (dragon.hitFlashTimer / 0.14f).coerceIn(0f, 1f)
@@ -137,6 +137,8 @@ object DragonRenderer {
             scale(scaleX = dragon.facing, scaleY = 1f, pivot = Offset.Zero)
             if (dragon.phase == DragonPhase.DYING) {
                 rotate(degrees = deathFrac * 52f, pivot = Offset.Zero)
+            } else if (kotlin.math.abs(dragon.swayTiltDeg) > 0.1f) {
+                rotate(degrees = dragon.swayTiltDeg, pivot = Offset.Zero)
             }
         }) {
             // 1. Rear Wing (behind torso, darker membrane for strong depth separation)

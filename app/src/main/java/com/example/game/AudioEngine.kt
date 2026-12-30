@@ -88,11 +88,12 @@ class AudioEngine(
             }
             soundPool = pool
 
-            val sfxDir = File(rootCacheDir, "ironbound_sfx_v3").apply { mkdirs() }
-            // Remove older cached banks so updated groan variants always take effect cleanly
+            val sfxDir = File(rootCacheDir, "ironbound_sfx_v4").apply { mkdirs() }
+            // Remove older cached banks so updated clean groan variants always take effect immediately
             runCatching {
                 File(rootCacheDir, "ironbound_sfx_v1").takeIf { it.exists() }?.deleteRecursively()
                 File(rootCacheDir, "ironbound_sfx_v2").takeIf { it.exists() }?.deleteRecursively()
+                File(rootCacheDir, "ironbound_sfx_v3").takeIf { it.exists() }?.deleteRecursively()
             }
 
             fun loadVariants(sound: CombatSound, builders: List<() -> ByteArray>) {
@@ -178,10 +179,10 @@ class AudioEngine(
                     {
                         transformGroanSample(
                             base = baseGroanSamples,
-                            speedStart = 1.08, speedEnd = 0.98,
+                            speedStart = 1.06, speedEnd = 0.98,
                             trimStartFrac = 0.00, trimEndFrac = 0.68,
-                            f1 = 560.0, f2 = 1080.0, f3 = 2250.0, formantMix = 0.34,
-                            subGrowl = 0.08, rasp = 0.22, breath = 0.14, gurgle = 0.0,
+                            f1 = 580.0, f2 = 1160.0, f3 = 2350.0, formantMix = 0.24,
+                            subGrowl = 0.0, rasp = 0.08, breath = 0.08, gurgle = 0.0,
                             tremoloHz = 0.0, tremoloDepth = 0.0, helmFreq = 0.0,
                             reverbTail = 0.04, seed = 211,
                         )
@@ -189,10 +190,10 @@ class AudioEngine(
                     {
                         transformGroanSample(
                             base = baseGroanSamples,
-                            speedStart = 1.24, speedEnd = 1.08,
+                            speedStart = 1.20, speedEnd = 1.08,
                             trimStartFrac = 0.02, trimEndFrac = 0.62,
-                            f1 = 700.0, f2 = 1320.0, f3 = 2650.0, formantMix = 0.42,
-                            subGrowl = 0.0, rasp = 0.28, breath = 0.22, gurgle = 0.0,
+                            f1 = 720.0, f2 = 1380.0, f3 = 2650.0, formantMix = 0.28,
+                            subGrowl = 0.0, rasp = 0.10, breath = 0.12, gurgle = 0.0,
                             tremoloHz = 0.0, tremoloDepth = 0.0, helmFreq = 0.0,
                             reverbTail = 0.03, seed = 212,
                         )
@@ -200,32 +201,32 @@ class AudioEngine(
                     {
                         transformGroanSample(
                             base = baseGroanSamples,
-                            speedStart = 0.90, speedEnd = 0.80,
+                            speedStart = 0.96, speedEnd = 0.88,
                             trimStartFrac = 0.04, trimEndFrac = 0.78,
-                            f1 = 440.0, f2 = 880.0, f3 = 1920.0, formantMix = 0.46,
-                            subGrowl = 0.26, rasp = 0.34, breath = 0.12, gurgle = 0.0,
-                            tremoloHz = 7.5, tremoloDepth = 0.10, helmFreq = 0.0,
+                            f1 = 500.0, f2 = 980.0, f3 = 2050.0, formantMix = 0.26,
+                            subGrowl = 0.08, rasp = 0.12, breath = 0.08, gurgle = 0.0,
+                            tremoloHz = 7.2, tremoloDepth = 0.08, helmFreq = 0.0,
                             reverbTail = 0.05, seed = 213,
                         )
                     },
                     {
                         transformGroanSample(
                             base = baseGroanSamples,
-                            speedStart = 1.15, speedEnd = 0.94,
+                            speedStart = 1.14, speedEnd = 0.98,
                             trimStartFrac = 0.08, trimEndFrac = 0.72,
-                            f1 = 620.0, f2 = 1480.0, f3 = 2580.0, formantMix = 0.48,
-                            subGrowl = 0.05, rasp = 0.38, breath = 0.26, gurgle = 0.0,
-                            tremoloHz = 9.0, tremoloDepth = 0.12, helmFreq = 0.0,
+                            f1 = 640.0, f2 = 1480.0, f3 = 2580.0, formantMix = 0.30,
+                            subGrowl = 0.0, rasp = 0.12, breath = 0.14, gurgle = 0.0,
+                            tremoloHz = 8.6, tremoloDepth = 0.08, helmFreq = 0.0,
                             reverbTail = 0.04, seed = 214,
                         )
                     },
                     {
                         transformGroanSample(
                             base = baseGroanSamples,
-                            speedStart = 0.98, speedEnd = 0.90,
+                            speedStart = 1.00, speedEnd = 0.94,
                             trimStartFrac = 0.00, trimEndFrac = 0.64,
-                            f1 = 510.0, f2 = 980.0, f3 = 2140.0, formantMix = 0.18,
-                            subGrowl = 0.14, rasp = 0.16, breath = 0.10, gurgle = 0.0,
+                            f1 = 540.0, f2 = 1040.0, f3 = 2180.0, formantMix = 0.14,
+                            subGrowl = 0.04, rasp = 0.06, breath = 0.06, gurgle = 0.0,
                             tremoloHz = 0.0, tremoloDepth = 0.0, helmFreq = 0.0,
                             reverbTail = 0.02, seed = 215,
                         )
@@ -233,10 +234,10 @@ class AudioEngine(
                     {
                         transformGroanSample(
                             base = baseGroanSamples,
-                            speedStart = 1.32, speedEnd = 1.12,
+                            speedStart = 1.28, speedEnd = 1.12,
                             trimStartFrac = 0.05, trimEndFrac = 0.66,
-                            f1 = 760.0, f2 = 1220.0, f3 = 2740.0, formantMix = 0.40,
-                            subGrowl = 0.0, rasp = 0.30, breath = 0.24, gurgle = 0.06,
+                            f1 = 760.0, f2 = 1280.0, f3 = 2740.0, formantMix = 0.26,
+                            subGrowl = 0.0, rasp = 0.10, breath = 0.12, gurgle = 0.04,
                             tremoloHz = 0.0, tremoloDepth = 0.0, helmFreq = 0.0,
                             reverbTail = 0.03, seed = 216,
                         )
@@ -244,10 +245,10 @@ class AudioEngine(
                     {
                         transformGroanSample(
                             base = altGroanSamples,
-                            speedStart = 1.02, speedEnd = 0.90,
+                            speedStart = 1.04, speedEnd = 0.94,
                             trimStartFrac = 0.00, trimEndFrac = 0.88,
-                            f1 = 590.0, f2 = 1160.0, f3 = 2360.0, formantMix = 0.28,
-                            subGrowl = 0.12, rasp = 0.26, breath = 0.18, gurgle = 0.04,
+                            f1 = 600.0, f2 = 1180.0, f3 = 2380.0, formantMix = 0.20,
+                            subGrowl = 0.04, rasp = 0.08, breath = 0.10, gurgle = 0.0,
                             tremoloHz = 0.0, tremoloDepth = 0.0, helmFreq = 0.0,
                             reverbTail = 0.04, seed = 221,
                         )
@@ -255,22 +256,22 @@ class AudioEngine(
                     {
                         transformGroanSample(
                             base = altGroanSamples,
-                            speedStart = 1.22, speedEnd = 1.02,
+                            speedStart = 1.20, speedEnd = 1.04,
                             trimStartFrac = 0.02, trimEndFrac = 0.78,
-                            f1 = 720.0, f2 = 1380.0, f3 = 2640.0, formantMix = 0.38,
-                            subGrowl = 0.0, rasp = 0.32, breath = 0.22, gurgle = 0.0,
-                            tremoloHz = 8.4, tremoloDepth = 0.10, helmFreq = 0.0,
+                            f1 = 720.0, f2 = 1380.0, f3 = 2640.0, formantMix = 0.26,
+                            subGrowl = 0.0, rasp = 0.10, breath = 0.12, gurgle = 0.0,
+                            tremoloHz = 8.0, tremoloDepth = 0.08, helmFreq = 0.0,
                             reverbTail = 0.03, seed = 222,
                         )
                     },
                     {
                         transformGroanSample(
                             base = altGroanSamples,
-                            speedStart = 0.88, speedEnd = 0.76,
+                            speedStart = 0.94, speedEnd = 0.86,
                             trimStartFrac = 0.00, trimEndFrac = 0.96,
-                            f1 = 460.0, f2 = 900.0, f3 = 1980.0, formantMix = 0.42,
-                            subGrowl = 0.24, rasp = 0.30, breath = 0.14, gurgle = 0.06,
-                            tremoloHz = 6.8, tremoloDepth = 0.12, helmFreq = 0.0,
+                            f1 = 500.0, f2 = 960.0, f3 = 2040.0, formantMix = 0.26,
+                            subGrowl = 0.08, rasp = 0.12, breath = 0.08, gurgle = 0.0,
+                            tremoloHz = 6.8, tremoloDepth = 0.08, helmFreq = 0.0,
                             reverbTail = 0.05, seed = 223,
                         )
                     },
@@ -279,100 +280,100 @@ class AudioEngine(
                     {
                         transformGroanSample(
                             base = baseGroanSamples,
-                            speedStart = 0.94, speedEnd = 0.78,
+                            speedStart = 0.98, speedEnd = 0.86,
                             trimStartFrac = 0.00, trimEndFrac = 1.00,
-                            f1 = 580.0, f2 = 1120.0, f3 = 2320.0, formantMix = 0.36,
-                            subGrowl = 0.24, rasp = 0.44, breath = 0.24, gurgle = 0.10,
-                            tremoloHz = 8.0, tremoloDepth = 0.18, helmFreq = 0.0,
-                            reverbTail = 0.14, seed = 311,
+                            f1 = 590.0, f2 = 1140.0, f3 = 2340.0, formantMix = 0.26,
+                            subGrowl = 0.08, rasp = 0.14, breath = 0.12, gurgle = 0.06,
+                            tremoloHz = 7.8, tremoloDepth = 0.12, helmFreq = 0.0,
+                            reverbTail = 0.10, seed = 311,
                         )
                     },
                     {
                         transformGroanSample(
                             base = baseGroanSamples,
-                            speedStart = 0.78, speedEnd = 0.64,
+                            speedStart = 0.88, speedEnd = 0.78,
                             trimStartFrac = 0.00, trimEndFrac = 1.00,
-                            f1 = 420.0, f2 = 820.0, f3 = 1880.0, formantMix = 0.50,
-                            subGrowl = 0.40, rasp = 0.52, breath = 0.20, gurgle = 0.14,
-                            tremoloHz = 6.2, tremoloDepth = 0.20, helmFreq = 0.0,
-                            reverbTail = 0.18, seed = 312,
+                            f1 = 480.0, f2 = 920.0, f3 = 1980.0, formantMix = 0.30,
+                            subGrowl = 0.14, rasp = 0.18, breath = 0.12, gurgle = 0.08,
+                            tremoloHz = 6.4, tremoloDepth = 0.12, helmFreq = 0.0,
+                            reverbTail = 0.12, seed = 312,
                         )
                     },
                     {
                         transformGroanSample(
                             base = baseGroanSamples,
-                            speedStart = 1.12, speedEnd = 0.86,
+                            speedStart = 1.12, speedEnd = 0.92,
                             trimStartFrac = 0.00, trimEndFrac = 0.98,
-                            f1 = 760.0, f2 = 1440.0, f3 = 2680.0, formantMix = 0.46,
-                            subGrowl = 0.10, rasp = 0.50, breath = 0.32, gurgle = 0.08,
-                            tremoloHz = 10.5, tremoloDepth = 0.16, helmFreq = 0.0,
-                            reverbTail = 0.15, seed = 313,
+                            f1 = 760.0, f2 = 1440.0, f3 = 2680.0, formantMix = 0.30,
+                            subGrowl = 0.04, rasp = 0.16, breath = 0.16, gurgle = 0.05,
+                            tremoloHz = 9.8, tremoloDepth = 0.10, helmFreq = 0.0,
+                            reverbTail = 0.10, seed = 313,
                         )
                     },
                     {
                         transformGroanSample(
                             base = baseGroanSamples,
-                            speedStart = 0.86, speedEnd = 0.72,
+                            speedStart = 0.92, speedEnd = 0.82,
                             trimStartFrac = 0.02, trimEndFrac = 1.00,
-                            f1 = 500.0, f2 = 960.0, f3 = 2100.0, formantMix = 0.24,
-                            subGrowl = 0.30, rasp = 0.38, breath = 0.28, gurgle = 0.18,
-                            tremoloHz = 7.4, tremoloDepth = 0.22, helmFreq = 0.0,
-                            reverbTail = 0.16, seed = 314,
+                            f1 = 520.0, f2 = 1020.0, f3 = 2160.0, formantMix = 0.18,
+                            subGrowl = 0.10, rasp = 0.14, breath = 0.14, gurgle = 0.10,
+                            tremoloHz = 7.2, tremoloDepth = 0.14, helmFreq = 0.0,
+                            reverbTail = 0.11, seed = 314,
                         )
                     },
                     {
                         transformGroanSample(
                             base = baseGroanSamples,
-                            speedStart = 1.04, speedEnd = 0.80,
+                            speedStart = 1.06, speedEnd = 0.88,
                             trimStartFrac = 0.00, trimEndFrac = 1.00,
-                            f1 = 680.0, f2 = 1280.0, f3 = 2500.0, formantMix = 0.44,
-                            subGrowl = 0.18, rasp = 0.58, breath = 0.30, gurgle = 0.12,
-                            tremoloHz = 9.2, tremoloDepth = 0.15, helmFreq = 0.0,
-                            reverbTail = 0.13, seed = 315,
+                            f1 = 680.0, f2 = 1280.0, f3 = 2500.0, formantMix = 0.28,
+                            subGrowl = 0.06, rasp = 0.18, breath = 0.16, gurgle = 0.08,
+                            tremoloHz = 8.8, tremoloDepth = 0.10, helmFreq = 0.0,
+                            reverbTail = 0.09, seed = 315,
                         )
                     },
                     {
                         transformGroanSample(
                             base = baseGroanSamples,
-                            speedStart = 0.82, speedEnd = 0.70,
+                            speedStart = 0.90, speedEnd = 0.80,
                             trimStartFrac = 0.00, trimEndFrac = 0.94,
-                            f1 = 460.0, f2 = 1040.0, f3 = 2000.0, formantMix = 0.32,
-                            subGrowl = 0.36, rasp = 0.46, breath = 0.22, gurgle = 0.20,
-                            tremoloHz = 6.8, tremoloDepth = 0.18, helmFreq = 0.0,
-                            reverbTail = 0.17, seed = 316,
+                            f1 = 500.0, f2 = 1080.0, f3 = 2080.0, formantMix = 0.24,
+                            subGrowl = 0.12, rasp = 0.16, breath = 0.12, gurgle = 0.10,
+                            tremoloHz = 6.8, tremoloDepth = 0.12, helmFreq = 0.0,
+                            reverbTail = 0.11, seed = 316,
                         )
                     },
                     {
                         transformGroanSample(
                             base = altGroanSamples,
-                            speedStart = 0.96, speedEnd = 0.78,
+                            speedStart = 1.00, speedEnd = 0.86,
                             trimStartFrac = 0.00, trimEndFrac = 1.00,
-                            f1 = 560.0, f2 = 1100.0, f3 = 2280.0, formantMix = 0.34,
-                            subGrowl = 0.28, rasp = 0.48, breath = 0.26, gurgle = 0.14,
-                            tremoloHz = 8.4, tremoloDepth = 0.18, helmFreq = 0.0,
-                            reverbTail = 0.15, seed = 321,
+                            f1 = 580.0, f2 = 1120.0, f3 = 2300.0, formantMix = 0.24,
+                            subGrowl = 0.10, rasp = 0.16, breath = 0.14, gurgle = 0.08,
+                            tremoloHz = 8.0, tremoloDepth = 0.12, helmFreq = 0.0,
+                            reverbTail = 0.10, seed = 321,
                         )
                     },
                     {
                         transformGroanSample(
                             base = altGroanSamples,
-                            speedStart = 0.76, speedEnd = 0.62,
+                            speedStart = 0.88, speedEnd = 0.76,
                             trimStartFrac = 0.00, trimEndFrac = 1.00,
-                            f1 = 430.0, f2 = 840.0, f3 = 1860.0, formantMix = 0.46,
-                            subGrowl = 0.42, rasp = 0.56, breath = 0.24, gurgle = 0.20,
-                            tremoloHz = 6.4, tremoloDepth = 0.22, helmFreq = 0.0,
-                            reverbTail = 0.19, seed = 322,
+                            f1 = 490.0, f2 = 940.0, f3 = 1980.0, formantMix = 0.30,
+                            subGrowl = 0.14, rasp = 0.18, breath = 0.14, gurgle = 0.10,
+                            tremoloHz = 6.6, tremoloDepth = 0.14, helmFreq = 0.0,
+                            reverbTail = 0.12, seed = 322,
                         )
                     },
                     {
                         transformGroanSample(
                             base = altGroanSamples,
-                            speedStart = 1.10, speedEnd = 0.84,
+                            speedStart = 1.12, speedEnd = 0.90,
                             trimStartFrac = 0.00, trimEndFrac = 1.00,
-                            f1 = 700.0, f2 = 1360.0, f3 = 2600.0, formantMix = 0.40,
-                            subGrowl = 0.14, rasp = 0.52, breath = 0.30, gurgle = 0.10,
-                            tremoloHz = 9.8, tremoloDepth = 0.16, helmFreq = 0.0,
-                            reverbTail = 0.14, seed = 323,
+                            f1 = 710.0, f2 = 1360.0, f3 = 2600.0, formantMix = 0.28,
+                            subGrowl = 0.06, rasp = 0.16, breath = 0.14, gurgle = 0.06,
+                            tremoloHz = 9.4, tremoloDepth = 0.12, helmFreq = 0.0,
+                            reverbTail = 0.10, seed = 323,
                         )
                     },
                 ))
@@ -380,78 +381,78 @@ class AudioEngine(
                     {
                         transformGroanSample(
                             base = baseGroanSamples,
-                            speedStart = 0.96, speedEnd = 0.84,
+                            speedStart = 1.00, speedEnd = 0.90,
                             trimStartFrac = 0.00, trimEndFrac = 0.92,
-                            f1 = 480.0, f2 = 900.0, f3 = 1850.0, formantMix = 0.44,
-                            subGrowl = 0.18, rasp = 0.36, breath = 0.20, gurgle = 0.06,
-                            tremoloHz = 7.5, tremoloDepth = 0.12, helmFreq = 390.0,
-                            reverbTail = 0.14, seed = 411,
+                            f1 = 520.0, f2 = 960.0, f3 = 1920.0, formantMix = 0.30,
+                            subGrowl = 0.06, rasp = 0.12, breath = 0.10, gurgle = 0.04,
+                            tremoloHz = 7.4, tremoloDepth = 0.08, helmFreq = 440.0,
+                            reverbTail = 0.10, seed = 411,
                         )
                     },
                     {
                         transformGroanSample(
                             base = baseGroanSamples,
-                            speedStart = 1.12, speedEnd = 0.92,
+                            speedStart = 1.12, speedEnd = 0.96,
                             trimStartFrac = 0.02, trimEndFrac = 0.86,
-                            f1 = 620.0, f2 = 1140.0, f3 = 2120.0, formantMix = 0.48,
-                            subGrowl = 0.08, rasp = 0.40, breath = 0.24, gurgle = 0.05,
-                            tremoloHz = 8.8, tremoloDepth = 0.14, helmFreq = 465.0,
-                            reverbTail = 0.12, seed = 412,
+                            f1 = 640.0, f2 = 1180.0, f3 = 2160.0, formantMix = 0.32,
+                            subGrowl = 0.0, rasp = 0.14, breath = 0.12, gurgle = 0.04,
+                            tremoloHz = 8.4, tremoloDepth = 0.10, helmFreq = 510.0,
+                            reverbTail = 0.09, seed = 412,
                         )
                     },
                     {
                         transformGroanSample(
                             base = baseGroanSamples,
-                            speedStart = 0.82, speedEnd = 0.70,
+                            speedStart = 0.90, speedEnd = 0.80,
                             trimStartFrac = 0.00, trimEndFrac = 1.00,
-                            f1 = 390.0, f2 = 760.0, f3 = 1720.0, formantMix = 0.52,
-                            subGrowl = 0.32, rasp = 0.46, breath = 0.18, gurgle = 0.12,
-                            tremoloHz = 6.5, tremoloDepth = 0.16, helmFreq = 340.0,
-                            reverbTail = 0.16, seed = 413,
+                            f1 = 460.0, f2 = 860.0, f3 = 1820.0, formantMix = 0.34,
+                            subGrowl = 0.10, rasp = 0.16, breath = 0.10, gurgle = 0.06,
+                            tremoloHz = 6.6, tremoloDepth = 0.10, helmFreq = 395.0,
+                            reverbTail = 0.11, seed = 413,
                         )
                     },
                     {
                         transformGroanSample(
                             base = baseGroanSamples,
-                            speedStart = 1.04, speedEnd = 0.88,
+                            speedStart = 1.06, speedEnd = 0.92,
                             trimStartFrac = 0.04, trimEndFrac = 0.88,
-                            f1 = 540.0, f2 = 1020.0, f3 = 1980.0, formantMix = 0.38,
-                            subGrowl = 0.14, rasp = 0.42, breath = 0.22, gurgle = 0.08,
-                            tremoloHz = 8.2, tremoloDepth = 0.10, helmFreq = 510.0,
-                            reverbTail = 0.15, seed = 414,
+                            f1 = 560.0, f2 = 1060.0, f3 = 2040.0, formantMix = 0.28,
+                            subGrowl = 0.04, rasp = 0.14, breath = 0.12, gurgle = 0.04,
+                            tremoloHz = 8.0, tremoloDepth = 0.08, helmFreq = 540.0,
+                            reverbTail = 0.10, seed = 414,
                         )
                     },
                     {
                         transformGroanSample(
                             base = baseGroanSamples,
-                            speedStart = 0.90, speedEnd = 0.76,
+                            speedStart = 0.94, speedEnd = 0.84,
                             trimStartFrac = 0.00, trimEndFrac = 0.96,
-                            f1 = 440.0, f2 = 860.0, f3 = 1800.0, formantMix = 0.34,
-                            subGrowl = 0.24, rasp = 0.38, breath = 0.20, gurgle = 0.10,
-                            tremoloHz = 7.0, tremoloDepth = 0.14, helmFreq = 420.0,
-                            reverbTail = 0.15, seed = 415,
+                            f1 = 490.0, f2 = 920.0, f3 = 1880.0, formantMix = 0.24,
+                            subGrowl = 0.08, rasp = 0.12, breath = 0.10, gurgle = 0.06,
+                            tremoloHz = 7.0, tremoloDepth = 0.10, helmFreq = 465.0,
+                            reverbTail = 0.10, seed = 415,
                         )
                     },
                     {
                         transformGroanSample(
                             base = altGroanSamples,
-                            speedStart = 0.94, speedEnd = 0.78,
+                            speedStart = 0.98, speedEnd = 0.86,
                             trimStartFrac = 0.00, trimEndFrac = 1.00,
-                            f1 = 470.0, f2 = 880.0, f3 = 1860.0, formantMix = 0.46,
-                            subGrowl = 0.22, rasp = 0.42, breath = 0.20, gurgle = 0.10,
-                            tremoloHz = 7.6, tremoloDepth = 0.14, helmFreq = 375.0,
-                            reverbTail = 0.16, seed = 421,
+                            f1 = 510.0, f2 = 940.0, f3 = 1940.0, formantMix = 0.30,
+                            subGrowl = 0.08, rasp = 0.14, breath = 0.10, gurgle = 0.06,
+                            tremoloHz = 7.4, tremoloDepth = 0.10, helmFreq = 425.0,
+                            reverbTail = 0.11, seed = 421,
                         )
                     },
                     {
                         transformGroanSample(
                             base = altGroanSamples,
-                            speedStart = 1.08, speedEnd = 0.88,
+                            speedStart = 1.10, speedEnd = 0.92,
                             trimStartFrac = 0.02, trimEndFrac = 0.96,
-                            f1 = 580.0, f2 = 1080.0, f3 = 2080.0, formantMix = 0.44,
-                            subGrowl = 0.12, rasp = 0.40, breath = 0.24, gurgle = 0.06,
-                            tremoloHz = 8.8, tremoloDepth = 0.12, helmFreq = 485.0,
-                            reverbTail = 0.14, seed = 422,
+                            f1 = 600.0, f2 = 1120.0, f3 = 2120.0, formantMix = 0.30,
+                            subGrowl = 0.04, rasp = 0.14, breath = 0.12, gurgle = 0.04,
+                            tremoloHz = 8.4, tremoloDepth = 0.08, helmFreq = 515.0,
+                            reverbTail = 0.10, seed = 422,
                         )
                     },
                 ))
@@ -459,78 +460,78 @@ class AudioEngine(
                     {
                         transformGroanSample(
                             base = baseGroanSamples,
-                            speedStart = 0.92, speedEnd = 0.56,
+                            speedStart = 0.96, speedEnd = 0.72,
                             trimStartFrac = 0.00, trimEndFrac = 1.00,
-                            f1 = 620.0, f2 = 1120.0, f3 = 2280.0, formantMix = 0.42,
-                            subGrowl = 0.32, rasp = 0.62, breath = 0.36, gurgle = 0.48,
-                            tremoloHz = 7.8, tremoloDepth = 0.28, helmFreq = 0.0,
-                            reverbTail = 0.26, seed = 511,
+                            f1 = 620.0, f2 = 1140.0, f3 = 2300.0, formantMix = 0.28,
+                            subGrowl = 0.10, rasp = 0.20, breath = 0.18, gurgle = 0.26,
+                            tremoloHz = 7.6, tremoloDepth = 0.18, helmFreq = 0.0,
+                            reverbTail = 0.18, seed = 511,
                         )
                     },
                     {
                         transformGroanSample(
                             base = baseGroanSamples,
-                            speedStart = 0.76, speedEnd = 0.48,
+                            speedStart = 0.86, speedEnd = 0.68,
                             trimStartFrac = 0.00, trimEndFrac = 1.00,
-                            f1 = 440.0, f2 = 820.0, f3 = 1880.0, formantMix = 0.50,
-                            subGrowl = 0.44, rasp = 0.68, breath = 0.40, gurgle = 0.58,
-                            tremoloHz = 6.2, tremoloDepth = 0.30, helmFreq = 0.0,
-                            reverbTail = 0.28, seed = 512,
+                            f1 = 500.0, f2 = 940.0, f3 = 2000.0, formantMix = 0.32,
+                            subGrowl = 0.16, rasp = 0.22, breath = 0.20, gurgle = 0.32,
+                            tremoloHz = 6.4, tremoloDepth = 0.20, helmFreq = 0.0,
+                            reverbTail = 0.20, seed = 512,
                         )
                     },
                     {
                         transformGroanSample(
                             base = baseGroanSamples,
-                            speedStart = 1.08, speedEnd = 0.60,
+                            speedStart = 1.08, speedEnd = 0.76,
                             trimStartFrac = 0.00, trimEndFrac = 1.00,
-                            f1 = 760.0, f2 = 1380.0, f3 = 2580.0, formantMix = 0.46,
-                            subGrowl = 0.20, rasp = 0.64, breath = 0.44, gurgle = 0.42,
-                            tremoloHz = 9.4, tremoloDepth = 0.24, helmFreq = 0.0,
-                            reverbTail = 0.24, seed = 513,
+                            f1 = 740.0, f2 = 1360.0, f3 = 2560.0, formantMix = 0.30,
+                            subGrowl = 0.06, rasp = 0.20, breath = 0.22, gurgle = 0.24,
+                            tremoloHz = 9.0, tremoloDepth = 0.16, helmFreq = 0.0,
+                            reverbTail = 0.18, seed = 513,
                         )
                     },
                     {
                         transformGroanSample(
                             base = baseGroanSamples,
-                            speedStart = 0.86, speedEnd = 0.52,
+                            speedStart = 0.90, speedEnd = 0.70,
                             trimStartFrac = 0.00, trimEndFrac = 1.00,
-                            f1 = 480.0, f2 = 880.0, f3 = 1920.0, formantMix = 0.48,
-                            subGrowl = 0.34, rasp = 0.60, breath = 0.38, gurgle = 0.52,
-                            tremoloHz = 7.0, tremoloDepth = 0.26, helmFreq = 405.0,
-                            reverbTail = 0.28, seed = 514,
+                            f1 = 520.0, f2 = 960.0, f3 = 2020.0, formantMix = 0.32,
+                            subGrowl = 0.12, rasp = 0.20, breath = 0.18, gurgle = 0.28,
+                            tremoloHz = 7.0, tremoloDepth = 0.18, helmFreq = 450.0,
+                            reverbTail = 0.20, seed = 514,
                         )
                     },
                     {
                         transformGroanSample(
                             base = baseGroanSamples,
-                            speedStart = 0.98, speedEnd = 0.62,
+                            speedStart = 1.00, speedEnd = 0.76,
                             trimStartFrac = 0.02, trimEndFrac = 1.00,
-                            f1 = 560.0, f2 = 1040.0, f3 = 2160.0, formantMix = 0.28,
-                            subGrowl = 0.28, rasp = 0.56, breath = 0.34, gurgle = 0.50,
-                            tremoloHz = 8.2, tremoloDepth = 0.24, helmFreq = 0.0,
-                            reverbTail = 0.26, seed = 515,
+                            f1 = 580.0, f2 = 1080.0, f3 = 2200.0, formantMix = 0.20,
+                            subGrowl = 0.10, rasp = 0.18, breath = 0.16, gurgle = 0.26,
+                            tremoloHz = 8.0, tremoloDepth = 0.16, helmFreq = 0.0,
+                            reverbTail = 0.18, seed = 515,
                         )
                     },
                     {
                         transformGroanSample(
                             base = altGroanSamples,
-                            speedStart = 0.88, speedEnd = 0.50,
+                            speedStart = 0.92, speedEnd = 0.70,
                             trimStartFrac = 0.00, trimEndFrac = 1.00,
-                            f1 = 520.0, f2 = 980.0, f3 = 2040.0, formantMix = 0.44,
-                            subGrowl = 0.38, rasp = 0.64, breath = 0.42, gurgle = 0.56,
-                            tremoloHz = 6.8, tremoloDepth = 0.28, helmFreq = 0.0,
-                            reverbTail = 0.28, seed = 521,
+                            f1 = 540.0, f2 = 1020.0, f3 = 2100.0, formantMix = 0.28,
+                            subGrowl = 0.12, rasp = 0.22, breath = 0.20, gurgle = 0.30,
+                            tremoloHz = 6.8, tremoloDepth = 0.18, helmFreq = 0.0,
+                            reverbTail = 0.20, seed = 521,
                         )
                     },
                     {
                         transformGroanSample(
                             base = altGroanSamples,
-                            speedStart = 1.04, speedEnd = 0.58,
+                            speedStart = 1.04, speedEnd = 0.74,
                             trimStartFrac = 0.00, trimEndFrac = 1.00,
-                            f1 = 680.0, f2 = 1280.0, f3 = 2420.0, formantMix = 0.40,
-                            subGrowl = 0.24, rasp = 0.60, breath = 0.40, gurgle = 0.48,
-                            tremoloHz = 8.6, tremoloDepth = 0.26, helmFreq = 390.0,
-                            reverbTail = 0.26, seed = 522,
+                            f1 = 680.0, f2 = 1280.0, f3 = 2420.0, formantMix = 0.26,
+                            subGrowl = 0.08, rasp = 0.20, breath = 0.18, gurgle = 0.26,
+                            tremoloHz = 8.4, tremoloDepth = 0.16, helmFreq = 440.0,
+                            reverbTail = 0.18, seed = 522,
                         )
                     },
                 ))
@@ -538,10 +539,10 @@ class AudioEngine(
                     {
                         transformGroanSample(
                             base = baseGroanSamples,
-                            speedStart = 1.24, speedEnd = 1.08,
+                            speedStart = 1.22, speedEnd = 1.08,
                             trimStartFrac = 0.00, trimEndFrac = 0.40,
-                            f1 = 520.0, f2 = 980.0, f3 = 2160.0, formantMix = 0.38,
-                            subGrowl = 0.14, rasp = 0.32, breath = 0.28, gurgle = 0.0,
+                            f1 = 560.0, f2 = 1060.0, f3 = 2240.0, formantMix = 0.24,
+                            subGrowl = 0.0, rasp = 0.10, breath = 0.12, gurgle = 0.0,
                             tremoloHz = 0.0, tremoloDepth = 0.0, helmFreq = 0.0,
                             reverbTail = 0.02, seed = 611,
                         )
@@ -549,10 +550,10 @@ class AudioEngine(
                     {
                         transformGroanSample(
                             base = baseGroanSamples,
-                            speedStart = 1.04, speedEnd = 0.92,
+                            speedStart = 1.04, speedEnd = 0.94,
                             trimStartFrac = 0.04, trimEndFrac = 0.44,
-                            f1 = 440.0, f2 = 860.0, f3 = 1980.0, formantMix = 0.42,
-                            subGrowl = 0.24, rasp = 0.38, breath = 0.24, gurgle = 0.0,
+                            f1 = 500.0, f2 = 960.0, f3 = 2080.0, formantMix = 0.26,
+                            subGrowl = 0.06, rasp = 0.12, breath = 0.10, gurgle = 0.0,
                             tremoloHz = 0.0, tremoloDepth = 0.0, helmFreq = 0.0,
                             reverbTail = 0.02, seed = 612,
                         )
@@ -560,10 +561,10 @@ class AudioEngine(
                     {
                         transformGroanSample(
                             base = baseGroanSamples,
-                            speedStart = 1.38, speedEnd = 1.18,
+                            speedStart = 1.32, speedEnd = 1.16,
                             trimStartFrac = 0.02, trimEndFrac = 0.38,
-                            f1 = 680.0, f2 = 1320.0, f3 = 2580.0, formantMix = 0.44,
-                            subGrowl = 0.0, rasp = 0.34, breath = 0.32, gurgle = 0.0,
+                            f1 = 680.0, f2 = 1320.0, f3 = 2580.0, formantMix = 0.26,
+                            subGrowl = 0.0, rasp = 0.10, breath = 0.14, gurgle = 0.0,
                             tremoloHz = 0.0, tremoloDepth = 0.0, helmFreq = 0.0,
                             reverbTail = 0.02, seed = 613,
                         )
@@ -571,10 +572,10 @@ class AudioEngine(
                     {
                         transformGroanSample(
                             base = baseGroanSamples,
-                            speedStart = 1.12, speedEnd = 0.98,
+                            speedStart = 1.12, speedEnd = 1.00,
                             trimStartFrac = 0.06, trimEndFrac = 0.46,
-                            f1 = 560.0, f2 = 1120.0, f3 = 2280.0, formantMix = 0.22,
-                            subGrowl = 0.16, rasp = 0.26, breath = 0.26, gurgle = 0.0,
+                            f1 = 580.0, f2 = 1140.0, f3 = 2300.0, formantMix = 0.16,
+                            subGrowl = 0.04, rasp = 0.08, breath = 0.10, gurgle = 0.0,
                             tremoloHz = 0.0, tremoloDepth = 0.0, helmFreq = 0.0,
                             reverbTail = 0.02, seed = 614,
                         )
@@ -582,10 +583,10 @@ class AudioEngine(
                     {
                         transformGroanSample(
                             base = altGroanSamples,
-                            speedStart = 1.18, speedEnd = 1.02,
+                            speedStart = 1.18, speedEnd = 1.04,
                             trimStartFrac = 0.00, trimEndFrac = 0.55,
-                            f1 = 540.0, f2 = 1060.0, f3 = 2240.0, formantMix = 0.34,
-                            subGrowl = 0.16, rasp = 0.34, breath = 0.26, gurgle = 0.0,
+                            f1 = 560.0, f2 = 1080.0, f3 = 2260.0, formantMix = 0.22,
+                            subGrowl = 0.04, rasp = 0.10, breath = 0.12, gurgle = 0.0,
                             tremoloHz = 0.0, tremoloDepth = 0.0, helmFreq = 0.0,
                             reverbTail = 0.02, seed = 621,
                         )
@@ -593,10 +594,10 @@ class AudioEngine(
                     {
                         transformGroanSample(
                             base = altGroanSamples,
-                            speedStart = 1.32, speedEnd = 1.14,
+                            speedStart = 1.28, speedEnd = 1.14,
                             trimStartFrac = 0.02, trimEndFrac = 0.52,
-                            f1 = 680.0, f2 = 1320.0, f3 = 2560.0, formantMix = 0.42,
-                            subGrowl = 0.06, rasp = 0.36, breath = 0.28, gurgle = 0.0,
+                            f1 = 680.0, f2 = 1320.0, f3 = 2560.0, formantMix = 0.26,
+                            subGrowl = 0.0, rasp = 0.10, breath = 0.12, gurgle = 0.0,
                             tremoloHz = 0.0, tremoloDepth = 0.0, helmFreq = 0.0,
                             reverbTail = 0.02, seed = 622,
                         )
@@ -852,11 +853,11 @@ class AudioEngine(
         if (!isReady) return
 
         val pitchJitter = when (sound) {
-            CombatSound.PainGroanLight -> 0.82f + playRng.nextFloat() * 0.42f
-            CombatSound.PainGroanHeavy -> 0.78f + playRng.nextFloat() * 0.40f
-            CombatSound.PainGroanHelm -> 0.80f + playRng.nextFloat() * 0.36f
-            CombatSound.DeathRattle -> 0.72f + playRng.nextFloat() * 0.32f
-            CombatSound.EffortGrunt -> 0.84f + playRng.nextFloat() * 0.42f
+            CombatSound.PainGroanLight -> 0.92f + playRng.nextFloat() * 0.24f
+            CombatSound.PainGroanHeavy -> 0.90f + playRng.nextFloat() * 0.22f
+            CombatSound.PainGroanHelm -> 0.91f + playRng.nextFloat() * 0.20f
+            CombatSound.DeathRattle -> 0.86f + playRng.nextFloat() * 0.20f
+            CombatSound.EffortGrunt -> 0.94f + playRng.nextFloat() * 0.24f
             CombatSound.SteelClashHigh,
             CombatSound.SteelClashLow,
             CombatSound.PlateRicochet,
@@ -869,22 +870,22 @@ class AudioEngine(
             CombatSound.PainGroanHeavy,
             CombatSound.PainGroanHelm,
             CombatSound.DeathRattle,
-            CombatSound.EffortGrunt -> 0.86f + playRng.nextFloat() * 0.22f
+            CombatSound.EffortGrunt -> 0.88f + playRng.nextFloat() * 0.14f
             else -> 1.0f
         }
 
         val vol = when (sound) {
-            CombatSound.Whoosh -> 0.30f
-            CombatSound.EffortGrunt -> 0.62f
-            CombatSound.PainGroanLight -> 0.86f
+            CombatSound.Whoosh -> 0.28f
+            CombatSound.EffortGrunt -> 0.46f
+            CombatSound.PainGroanLight -> 0.62f
             CombatSound.PainGroanHeavy,
             CombatSound.PainGroanHelm,
-            CombatSound.DeathRattle -> 0.95f
-            CombatSound.DragonRoar -> 1.0f
-            CombatSound.DragonFire -> 0.90f
+            CombatSound.DeathRattle -> 0.70f
+            CombatSound.DragonRoar -> 0.88f
+            CombatSound.DragonFire -> 0.80f
             CombatSound.BoneBreak,
-            CombatSound.FleshGurgle -> 0.88f
-            else -> 0.78f
+            CombatSound.FleshGurgle -> 0.76f
+            else -> 0.72f
         }
         val finalVol = (vol * volScale * volJitter).coerceIn(0f, 1f)
         runCatching {
@@ -972,7 +973,7 @@ class AudioEngine(
         val frameCount = dataSize / frameBytes
         if (frameCount < 4) return null
         val mono = DoubleArray(frameCount)
-        var peak = 1e-6
+        var meanSum = 0.0
         for (i in 0 until frameCount) {
             var sum = 0.0
             val fOff = dataOffset + i * frameBytes
@@ -981,10 +982,18 @@ class AudioEngine(
             }
             val v = sum / channels
             mono[i] = v
-            val a = abs(v)
+            meanSum += v
+        }
+        val dcOffset = meanSum / frameCount
+        var peak = 1e-6
+        for (i in mono.indices) {
+            val centered = mono[i] - dcOffset
+            mono[i] = centered
+            val a = abs(centered)
             if (a > peak) peak = a
         }
-        val norm = (0.94 / peak).coerceAtMost(2.5)
+        // Leave generous headroom so downstream resampling & filters never clip
+        val norm = (0.78 / peak).coerceAtMost(1.8)
         for (i in mono.indices) mono[i] *= norm
 
         if (srcRate == sampleRate) return mono
@@ -1006,7 +1015,7 @@ class AudioEngine(
                     (2.0 * p0 - 5.0 * p1 + 4.0 * p2 - p3) * t * t +
                     (-p0 + 3.0 * p1 - 3.0 * p2 + p3) * t * t * t
                 )
-            out[i] = v.coerceIn(-0.98, 0.98)
+            out[i] = v.coerceIn(-0.90, 0.90)
         }
         return out
     }
@@ -1059,120 +1068,142 @@ class AudioEngine(
         val span = (endIdx - startIdx).coerceAtLeast(256)
         val avgSpeed = ((speedStart + speedEnd) * 0.5).coerceIn(0.35, 2.2)
         val bodyCount = (span / avgSpeed).toInt().coerceAtLeast(512)
-        val tailCount = (sampleRate * reverbTail.coerceIn(0.0, 0.45)).toInt()
+        val tailCount = (sampleRate * reverbTail.coerceIn(0.0, 0.35)).toInt()
         val outCount = bodyCount + tailCount
+        val dryBuf = DoubleArray(outCount)
         val out = DoubleArray(outCount)
         val rng = Random(seed)
 
-        val bp1 = BiquadBandpass().apply { configure(sampleRate.toDouble(), f1, q = 3.2) }
-        val bp2 = BiquadBandpass().apply { configure(sampleRate.toDouble(), f2, q = 4.0) }
-        val bp3 = BiquadBandpass().apply { configure(sampleRate.toDouble(), f3, q = 4.6) }
+        // Moderate-Q formant filters shift vocal character without booming bass peaks
+        val bp1 = BiquadBandpass().apply { configure(sampleRate.toDouble(), f1.coerceAtLeast(320.0), q = 2.0) }
+        val bp2 = BiquadBandpass().apply { configure(sampleRate.toDouble(), f2.coerceAtLeast(720.0), q = 2.6) }
+        val bp3 = BiquadBandpass().apply { configure(sampleRate.toDouble(), f3.coerceAtLeast(1500.0), q = 3.0) }
+        val warmthBp = BiquadBandpass().apply { configure(sampleRate.toDouble(), 260.0, q = 1.6) }
         val helmBp = if (helmFreq > 1.0) {
-            BiquadBandpass().apply { configure(sampleRate.toDouble(), helmFreq, q = 5.4) }
+            BiquadBandpass().apply { configure(sampleRate.toDouble(), helmFreq.coerceAtLeast(320.0), q = 3.2) }
         } else {
             null
         }
-        val breathBp = BiquadBandpass().apply { configure(sampleRate.toDouble(), (f2 * 1.45).coerceIn(900.0, 3400.0), q = 1.6) }
+        val breathBp = BiquadBandpass().apply { configure(sampleRate.toDouble(), (f2 * 1.45).coerceIn(1000.0, 3200.0), q = 1.4) }
 
         var srcPos = startIdx.toDouble()
         var envFollower = 0.0
-        var subState = 1.0
-        var prevSample = 0.0
         var noiseLp = 0.0
         var gurgleLp = 0.0
-        var smooth = 0.0
+
+        // 1-pole high-pass (~115 Hz) strips sub-bass boom and DC drift cleanly
+        val hpR = exp(-2.0 * PI * 115.0 / sampleRate)
+        var inHpX = 0.0
+        var inHpY = 0.0
+        var outHpX = 0.0
+        var outHpY = 0.0
 
         val delay1 = (sampleRate * 0.043).toInt().coerceAtLeast(1)
         val delay2 = (sampleRate * 0.089).toInt().coerceAtLeast(1)
 
+        val safeFormantMix = formantMix.coerceIn(0.0, 0.45)
+        val safeWarmth = subGrowl.coerceIn(0.0, 0.25)
+        val safeRasp = rasp.coerceIn(0.0, 0.30)
+        val safeBreath = breath.coerceIn(0.0, 0.28)
+        val safeGurgle = gurgle.coerceIn(0.0, 0.38)
+
         for (i in 0 until outCount) {
             val t = i.toDouble() / sampleRate
-            val raw = if (i < bodyCount) {
+            val rawVoice = if (i < bodyCount) {
                 val u = i.toDouble() / bodyCount
-                val curSpeed = (speedStart + (speedEnd - speedStart) * u).coerceIn(0.32, 2.4)
+                val curSpeed = (speedStart + (speedEnd - speedStart) * u).coerceIn(0.55, 2.0)
                 val idx = srcPos.toInt().coerceIn(startIdx, endIdx - 1)
                 val frac = (srcPos - idx).coerceIn(0.0, 1.0)
                 val nextIdx = (idx + 1).coerceAtMost(endIdx - 1)
-                val dry = base[idx] * (1.0 - frac) + base[nextIdx] * frac
+                val dryRaw = base[idx] * (1.0 - frac) + base[nextIdx] * frac
                 srcPos = (srcPos + curSpeed).coerceAtMost((endIdx - 1).toDouble())
+
+                // High-pass input to prevent sub-bass buildup when pitched down
+                val dry = dryRaw - inHpX + hpR * inHpY
+                inHpX = dryRaw
+                inHpY = dry
 
                 // Track voice amplitude envelope to drive breath & wet textures naturally
                 val a = abs(dry)
                 envFollower = if (a > envFollower) envFollower * 0.78 + a * 0.22 else envFollower * 0.992 + a * 0.008
 
-                // Zero-crossing flip-flop sub-octave growl for deep brutal vocal variety
-                if (prevSample <= 0.0 && dry > 0.0) subState = -subState
-                prevSample = dry
-                val sub = if (subGrowl > 0.01) subState * envFollower * subGrowl * 0.52 else 0.0
+                // Clean low-mid chest warmth (replaces harsh square-wave sub-octave buzz)
+                val chestWarmth = if (safeWarmth > 0.01) warmthBp.process(dry) * safeWarmth * 0.45 else 0.0
 
-                // Breath turbulence riding the natural groan contour
+                // Light breath turbulence riding the natural groan contour
                 val n = rng.nextDouble() * 2.0 - 1.0
                 noiseLp = noiseLp * 0.58 + n * 0.42
-                val air = if (breath > 0.01) breathBp.process(noiseLp) * (0.28 + envFollower * 1.4) * breath * 0.85 else 0.0
+                val air = if (safeBreath > 0.01) breathBp.process(noiseLp) * (0.18 + envFollower * 0.95) * safeBreath * 0.42 else 0.0
 
-                // Subtle wet bubbling modulation for brutal heavy hits / death rattles
-                val bubbleMod = if (gurgle > 0.01) {
-                    val bFreq = 15.0 + sin(t * 8.5 + seed) * 6.0
+                // Subtle wet bubbling modulation for heavy hits / death rattles
+                val bubbleMod = if (safeGurgle > 0.01) {
+                    val bFreq = 14.0 + sin(t * 7.5 + seed) * 5.0
                     val bWave = sin(2.0 * PI * bFreq * t)
-                    val gate = if (bWave > 0.12) (bWave - 0.12) * 1.14 else 0.0
-                    1.0 - gurgle * (0.25 + u * 0.75) * 0.58 * (1.0 - gate)
+                    val gate = if (bWave > 0.16) (bWave - 0.16) * 1.18 else 0.0
+                    1.0 - safeGurgle * (0.20 + u * 0.65) * 0.40 * (1.0 - gate)
                 } else {
                     1.0
                 }
-                if (gurgle > 0.01) {
-                    gurgleLp = gurgleLp * 0.82 + n * 0.18
+                if (safeGurgle > 0.01) {
+                    gurgleLp = gurgleLp * 0.80 + n * 0.20
                 }
-                val wet = if (gurgle > 0.01) gurgleLp * envFollower * gurgle * u * 0.65 else 0.0
+                val wet = if (safeGurgle > 0.01) gurgleLp * envFollower * safeGurgle * u * 0.28 else 0.0
 
-                // Vocal-tract formant resculpting shifts timbre while preserving the uploaded groan's identity
-                val fShaped = bp1.process(dry) * 1.25 + bp2.process(dry) * 0.85 + bp3.process(dry) * 0.42
-                var voice = (dry * (1.0 - formantMix) + fShaped * formantMix + sub + air + wet) * bubbleMod
+                // Vocal-tract formant resculpting shifts timbre cleanly while keeping natural clarity
+                val fShaped = bp1.process(dry) * 0.68 + bp2.process(dry) * 0.65 + bp3.process(dry) * 0.40
+                var voice = (dry * (1.0 - safeFormantMix * 0.55) + fShaped * safeFormantMix + chestWarmth + air + wet) * bubbleMod
 
                 if (tremoloHz > 0.5 && tremoloDepth > 0.01) {
-                    val quiver = 1.0 - tremoloDepth * 0.5 + tremoloDepth * 0.5 * sin(2.0 * PI * tremoloHz * t + seed)
+                    val td = tremoloDepth.coerceIn(0.0, 0.24)
+                    val quiver = 1.0 - td * 0.5 + td * 0.5 * sin(2.0 * PI * tremoloHz * t + seed)
                     voice *= quiver
                 }
 
-                // Soft overdrive grit for raw strained edge
-                val drive = 1.0 + rasp * 1.9
-                val driven = voice * drive
-                voice = driven / (1.0 + abs(driven) * (0.48 + rasp * 0.42))
+                // Very gentle soft-knee saturation for subtle grit without clipping distortion
+                val drive = 1.0 + safeRasp * 0.35
+                voice = kotlin.math.tanh(voice * drive) / kotlin.math.tanh(drive)
 
-                // Hollow steel bucket muffling & iron ring when wearing a helmet
+                // Hollow steel bucket timbre when wearing a helmet (no harsh ring)
                 if (helmBp != null) {
-                    val cavity = helmBp.process(voice) * 1.65
-                    val ironRing = sin(2.0 * PI * (helmFreq * 1.62) * t) * abs(voice) * 0.16
-                    voice = voice * 0.38 + cavity + ironRing
+                    val cavity = helmBp.process(voice) * 0.95
+                    val ironRing = sin(2.0 * PI * (helmFreq * 1.62) * t) * envFollower * 0.06
+                    voice = voice * 0.52 + cavity * 0.58 + ironRing
                 }
 
                 // Smooth attack/release fades so trimmed clips never click
-                val fadeIn = (i / (sampleRate * 0.012)).coerceIn(0.0, 1.0)
+                val fadeIn = (i / (sampleRate * 0.014)).coerceIn(0.0, 1.0)
                 val rem = bodyCount - 1 - i
-                val fadeOut = (rem / (sampleRate * 0.045)).coerceIn(0.0, 1.0)
+                val fadeOut = (rem / (sampleRate * 0.050)).coerceIn(0.0, 1.0)
                 voice * fadeIn * fadeOut
             } else {
                 0.0
             }
 
-            // Short arena slapback reflection for weight and depth
-            var wetOut = raw
+            dryBuf[i] = rawVoice
+
+            // Feedforward single-tap arena slapback (zero resonant comb feedback!)
+            var wetOut = rawVoice
             if (tailCount > 0) {
-                if (i >= delay1) wetOut += out[i - delay1] * 0.24
-                if (i >= delay2) wetOut += out[i - delay2] * 0.14
+                if (i >= delay1) wetOut += dryBuf[i - delay1] * 0.16
+                if (i >= delay2) wetOut += dryBuf[i - delay2] * 0.08
             }
-            smooth = smooth * 0.12 + wetOut * 0.88
-            out[i] = smooth
+
+            // Final high-pass removes any remaining sub-bass boom & DC offset
+            val hpOut = wetOut - outHpX + hpR * outHpY
+            outHpX = wetOut
+            outHpY = hpOut
+            out[i] = hpOut
         }
 
-        // Peak-normalize every variant for consistent punch in combat
+        // Peak-normalize to clean headroom so overlapping SFX + groans never clip the mixer
         var peak = 1e-6
         for (v in out) {
             val a = abs(v)
             if (a > peak) peak = a
         }
-        val gain = (0.95 / peak).coerceAtMost(2.8)
+        val gain = (0.68 / peak).coerceAtMost(1.8)
         for (i in out.indices) {
-            out[i] = (out[i] * gain).coerceIn(-0.98, 0.98)
+            out[i] = (out[i] * gain).coerceIn(-0.85, 0.85)
         }
         return toPcm16(out)
     }
@@ -1237,60 +1268,68 @@ class AudioEngine(
                 -0.28
             }
 
-            // Sub-harmonic vocal fry / gravelly throat rasp
+            // Smooth sub-harmonic chest tone (no harsh square wave)
             fryPhase = (fryPhase + (f0 * 0.5) / sampleRate) % 1.0
-            val subHarmonic = (if (fryPhase < 0.5) 1.0 else -1.0) * 0.35 * rasp
+            val subHarmonic = sin(2.0 * PI * fryPhase) * 0.10 * rasp
 
             // Breathy turbulent air passing strained cords
             val rawNoise = rng.nextDouble() * 2.0 - 1.0
             noiseLp = noiseLp * 0.62 + rawNoise * 0.38
-            val air = noiseLp * breath * (0.55 + u * 0.95)
+            val air = noiseLp * breath * (0.35 + u * 0.55)
 
             // Wet bubbling throat gurgle for heavy injuries / death rattles
             val bubbleEnv = if (gurgle > 0.01) {
                 val bFreq = 16.0 + sin(t * 9.0) * 6.5
                 val bWave = sin(2.0 * PI * bFreq * t)
                 val gate = if (bWave > 0.15) (bWave - 0.15) * 1.18 else 0.0
-                val tailWeight = (u * 1.45).coerceIn(0.15, 1.0)
-                1.0 - gurgle * tailWeight * 0.62 * (1.0 - gate)
+                val tailWeight = (u * 1.35).coerceIn(0.15, 1.0)
+                1.0 - gurgle * tailWeight * 0.42 * (1.0 - gate)
             } else 1.0
 
             if (gurgle > 0.05) {
                 gurgleLp = gurgleLp * 0.84 + rawNoise * 0.16
             }
-            val wetBubble = gurgleLp * gurgle * u * 0.55
+            val wetBubble = gurgleLp * gurgle * u * 0.28
 
-            val excitation = ((glottal + subHarmonic) * (0.85 + 0.15 * sin(t * 23.0)) + air + wetBubble) * bubbleEnv
+            val excitation = ((glottal + subHarmonic) * (0.88 + 0.12 * sin(t * 20.0)) + air + wetBubble) * bubbleEnv
 
             // Retune vocal-tract formants slowly as mouth closes from "AAH!" into "UHH..."
             if (i % 16 == 0) {
                 val f1 = f1Start + (f1End - f1Start) * u
                 val f2 = f2Start + (f2End - f2Start) * u
-                bp1.configure(sampleRate.toDouble(), f1, q = 4.2)
-                bp2.configure(sampleRate.toDouble(), f2, q = 5.4)
-                bp3.configure(sampleRate.toDouble(), f3, q = 6.2)
+                bp1.configure(sampleRate.toDouble(), f1.coerceAtLeast(320.0), q = 3.2)
+                bp2.configure(sampleRate.toDouble(), f2.coerceAtLeast(700.0), q = 4.0)
+                bp3.configure(sampleRate.toDouble(), f3.coerceAtLeast(1500.0), q = 4.5)
                 if (helmResonance) {
-                    helmBp.configure(sampleRate.toDouble(), 390.0 + sin(u * PI) * 85.0, q = 5.8)
+                    helmBp.configure(sampleRate.toDouble(), 440.0 + sin(u * PI) * 85.0, q = 3.8)
                 }
             }
 
-            val v = bp1.process(excitation) * 1.45 +
-                bp2.process(excitation) * 0.92 +
-                bp3.process(excitation) * 0.34
+            val v = bp1.process(excitation) * 0.85 +
+                bp2.process(excitation) * 0.82 +
+                bp3.process(excitation) * 0.36
 
-            var shaped = v * env * 1.35
+            var shaped = v * env * 1.1
             if (helmResonance) {
-                // Hollow steel bucket muffling & faint iron ring
-                val cavity = helmBp.process(shaped) * 1.55
-                val ironRing = sin(2.0 * PI * 640.0 * t) * abs(shaped) * 0.18
-                shaped = (shaped * 0.36 + cavity + ironRing)
+                // Hollow steel bucket muffling without harsh ring
+                val cavity = helmBp.process(shaped) * 0.95
+                val ironRing = sin(2.0 * PI * 640.0 * t) * abs(shaped) * 0.06
+                shaped = (shaped * 0.50 + cavity * 0.55 + ironRing)
             }
 
-            // Soft grit saturation so voices punch through steel clashes
-            val driven = shaped * 1.45
-            val sat = driven / (1.0 + abs(driven) * 0.65)
+            // Gentle soft limiting for clean clarity
+            val sat = kotlin.math.tanh(shaped * 0.95)
             prevSmooth = prevSmooth * 0.14 + sat * 0.86
-            samples[i] = prevSmooth.coerceIn(-0.98, 0.98)
+            samples[i] = prevSmooth.coerceIn(-0.85, 0.85)
+        }
+        var peak = 1e-6
+        for (v in samples) {
+            val a = abs(v)
+            if (a > peak) peak = a
+        }
+        val gain = (0.68 / peak).coerceAtMost(1.8)
+        for (i in samples.indices) {
+            samples[i] = (samples[i] * gain).coerceIn(-0.85, 0.85)
         }
         return toPcm16(samples)
     }

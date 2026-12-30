@@ -656,6 +656,156 @@ private fun DragonActionOverlays(
         return
     }
 
+    if (hud.dragonMountStage == 2) {
+        val pulseTransition = rememberInfiniteTransition(label = "hold_on_pulse")
+        val dangerPulse by pulseTransition.animateFloat(
+            initialValue = 0.65f,
+            targetValue = 1.0f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(220),
+                repeatMode = RepeatMode.Reverse,
+            ),
+            label = "grip_danger",
+        )
+        val grip = hud.dragonMountGrip.coerceIn(0f, 1f)
+        val stab = hud.dragonMountStabProgress.coerceIn(0f, 1f)
+        val gripColor = when {
+            grip > 0.52f -> VictoryEmerald
+            grip > 0.28f -> BalanceAmber
+            else -> ArterialCrimson
+        }
+        Box(
+            modifier = modifier
+                .fillMaxSize()
+                .windowInsetsPadding(WindowInsets.safeDrawing)
+                .padding(bottom = 26.dp),
+            contentAlignment = Alignment.BottomCenter,
+        ) {
+            Surface(
+                shape = RoundedCornerShape(16.dp),
+                color = IronObsidian.copy(alpha = 0.92f),
+                border = BorderStroke(
+                    2.dp,
+                    if (grip < 0.30f) ArterialCrimson.copy(alpha = dangerPulse) else ForgedGold.copy(alpha = 0.9f),
+                ),
+                modifier = Modifier
+                    .widthIn(max = 360.dp)
+                    .fillMaxWidth(0.86f)
+                    .shadow(18.dp, RoundedCornerShape(16.dp), ambientColor = gripColor)
+                    .testTag("dragon_struggle_panel"),
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    // Grip meter
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = if (grip < 0.30f) "SLIPPING! GRIP" else "WYRM GRIP",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Black,
+                                letterSpacing = 1.1.sp,
+                            ),
+                            color = gripColor,
+                        )
+                        Text(
+                            text = "${(grip * 100f).roundToInt()}%",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                            color = ParchmentBright,
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(10.dp)
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(Color(0xFF1A0F0E)),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(grip)
+                                .height(10.dp)
+                                .background(gripColor, RoundedCornerShape(5.dp)),
+                        )
+                    }
+
+                    // Stab finisher progress meter
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = "PLUNGE STRIKE (-50% HP)",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.0.sp,
+                            ),
+                            color = ForgedGold,
+                        )
+                        Text(
+                            text = "${(stab * 100f).roundToInt()}%",
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                            color = ForgedGold,
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(8.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(Color(0xFF1A140B)),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(stab)
+                                .height(8.dp)
+                                .background(
+                                    Brush.horizontalGradient(listOf(BalanceAmber, ForgedGold, Color(0xFFFFF3C4))),
+                                    RoundedCornerShape(4.dp),
+                                ),
+                        )
+                    }
+
+                    // Giant rapid-tap button
+                    Button(
+                        onClick = { viewModel.onDragonMountHoldTap() },
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (grip < 0.30f) ArterialCrimson else Color(0xFF8B1E0D),
+                            contentColor = Color(0xFFFFF3C4),
+                        ),
+                        border = BorderStroke(2.dp, ForgedGold.copy(alpha = dangerPulse)),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(60.dp)
+                            .testTag("dragon_hold_on_button"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Bolt,
+                            contentDescription = "Spam to hold on",
+                            tint = ForgedGold,
+                            modifier = Modifier.size(24.dp),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text(
+                            text = "SPAM! HOLD ON!",
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontWeight = FontWeight.Black,
+                                letterSpacing = 1.8.sp,
+                            ),
+                            color = Color(0xFFFFF3C4),
+                        )
+                    }
+                }
+            }
+        }
+        return
+    }
+
     if (hud.dragonCanMount && !hud.dragonMounted) {
         val pulseTransition = rememberInfiniteTransition(label = "dragon_mount_pulse")
         val pulseAlpha by pulseTransition.animateFloat(
@@ -704,7 +854,7 @@ private fun DragonActionOverlays(
                         color = Color(0xFFFFF3C4),
                     )
                     Text(
-                        text = "BACKSTAB  •  -50% HP",
+                        text = "BACKSTAB  •  HOLD ON TO WIN",
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontSize = 9.sp,
                             letterSpacing = 0.9.sp,

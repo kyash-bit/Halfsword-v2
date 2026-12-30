@@ -470,11 +470,20 @@ class PhysicsEngine {
         if (!canFighterMountDragon(f)) return false
         val d = dragon
         d.mountedByPlayer = forPlayer
+        d.mountStage = 1 // LEAP
         d.mountTimer = 0f
         d.mountStartX = f.x
         val backOffset = if (f.x >= d.x) 1.75f else -1.75f
         d.mountReturnX = (d.x + backOffset).coerceIn(-ARENA_HALF_WIDTH + 0.7f, ARENA_HALF_WIDTH - 0.7f)
         d.mountHitApplied = false
+        d.mountGrip = 0.62f
+        d.mountStabProgress = 0f
+        d.mountSwayPhase = 0f
+        d.mountBuckTimer = 0.55f
+        d.mountBuckBurst = 0f
+        d.swayOffsetX = 0f
+        d.swayOffsetY = 0f
+        d.swayTiltDeg = 0f
         f.dragonMountActive = true
         f.guardHold = false
         f.stunTimer = 0f
@@ -485,6 +494,23 @@ class PhysicsEngine {
         spawnDustBurst(f.x, 0.06f, 8)
         addCallout("LEAP!", f.x, 1.85f, 0xFFFFE57FL, isCritical = true)
         return true
+    }
+
+    /** Player spams this while riding the thrashing dragon to maintain grip and drive the blade home. */
+    fun onDragonMountHoldTap() {
+        val d = dragon
+        if (d.mountedByPlayer != true || d.mountStage != 2) return
+        d.mountGrip = (d.mountGrip + 0.14f).coerceAtMost(1.0f)
+        d.mountStabProgress = (d.mountStabProgress + 0.088f).coerceAtMost(1.0f)
+        val (bx, by) = d.backMountPos()
+        shakeIntensity = max(shakeIntensity, 0.08f)
+        hapticPulseStrength = max(hapticPulseStrength, 0.45f)
+        spawnSparkBurst(bx, by + 0.12f, 4)
+        if (rng.nextFloat() < 0.45f) {
+            soundQueue.add(CombatSound.SteelClashLow)
+        } else {
+            soundQueue.add(CombatSound.EffortGrunt)
+        }
     }
 
     fun drainDragonBonusGold(): Int {
@@ -1404,22 +1430,48 @@ class PhysicsEngine {
         val frontFootLift = max(0f, cos(f.gaitPhase)) * 0.09f
         val backFootLift = max(0f, -cos(f.gaitPhase)) * 0.09f
 
-        if (f.kickTimer > 0f) {
-            val kickFrac = sin((1f - f.kickTimer / 0.34f) * PI.toFloat())
-            f.frontFootPos.set(f.pelvisPos.x + f.facing * (0.24f + kickFrac * 0.72f), 0.12f + kickFrac * 0.86f)
-            f.frontKneePos.set(f.pelvisPos.x + f.facing * (0.18f + kickFrac * 0.40f), 0.56f + kickFrac * 0.38f)
+        if (f.dragonMountActive && f.airY > 0.08f) {
+            // Tucked heroic jumping / clinging-onto-dragon leg pose (NEVER stretches to floor!)
+            val isStruggling = dragon.mountStage == 2
+            val isFlung = dragon.mountStage == 5
+            if (isFlung) {
+                val spin = dragon.mountTimer * 14f
+                f.frontFootPos.set(f.pelvisPos.x + cos(spin) * 0.56f, max(0.08f, f.pelvisPos.y + sin(spin) * 0.56f))
+                f.frontKneePos.set(f.pelvisPos.x + cos(spin) * 0.28f, max(0.10f, f.pelvisPos.y + sin(spin) * 0.28f))
+                f.backFootPos.set(f.pelvisPos.x - cos(spin + 0.7f) * 0.52f, max(0.08f, f.pelvisPos.y - sin(spin + 0.7f) * 0.52f))
+                f.backKneePos.set(f.pelvisPos.x - cos(spin + 0.7f) * 0.26f, max(0.10f, f.pelvisPos.y - sin(spin + 0.7f) * 0.26f))
+            } else if (isStruggling) {
+                // Braced straddling crouch gripping onto the dragon's swaying scales
+                val swayKick = sin(dragon.mountSwayPhase) * 0.06f
+                f.frontKneePos.set(f.pelvisPos.x + f.facing * 0.28f, f.pelvisPos.y - 0.14f + swayKick)
+                f.frontFootPos.set(f.pelvisPos.x + f.facing * 0.14f, f.pelvisPos.y - 0.44f + swayKick)
+                f.backKneePos.set(f.pelvisPos.x - f.facing * 0.26f, f.pelvisPos.y - 0.16f - swayKick)
+                f.backFootPos.set(f.pelvisPos.x - f.facing * 0.16f, f.pelvisPos.y - 0.46f - swayKick)
+            } else {
+                // Dynamic mid-air tucked leap pose
+                f.frontKneePos.set(f.pelvisPos.x + f.facing * 0.26f, f.pelvisPos.y - 0.12f)
+                f.frontFootPos.set(f.pelvisPos.x + f.facing * 0.12f, f.pelvisPos.y - 0.48f)
+                f.backKneePos.set(f.pelvisPos.x - f.facing * 0.18f, f.pelvisPos.y - 0.24f)
+                f.backFootPos.set(f.pelvisPos.x - f.facing * 0.34f, f.pelvisPos.y - 0.56f)
+            }
         } else {
-            f.frontFootPos.set(f.x + f.facing * (0.20f + stride), frontFootLift)
-            f.frontKneePos.set(
-                (f.pelvisPos.x + f.frontFootPos.x) * 0.5f + f.facing * 0.09f + f.recoilLegX,
-                (f.pelvisPos.y + f.frontFootPos.y) * 0.5f + 0.05f,
+            if (f.kickTimer > 0f) {
+                val kickFrac = sin((1f - f.kickTimer / 0.34f) * PI.toFloat())
+                f.frontFootPos.set(f.pelvisPos.x + f.facing * (0.24f + kickFrac * 0.72f), f.airY + 0.12f + kickFrac * 0.86f)
+                f.frontKneePos.set(f.pelvisPos.x + f.facing * (0.18f + kickFrac * 0.40f), f.airY + 0.56f + kickFrac * 0.38f)
+            } else {
+                f.frontFootPos.set(f.x + f.facing * (0.20f + stride), f.airY + frontFootLift)
+                f.frontKneePos.set(
+                    (f.pelvisPos.x + f.frontFootPos.x) * 0.5f + f.facing * 0.09f + f.recoilLegX,
+                    (f.pelvisPos.y + f.frontFootPos.y) * 0.5f + 0.05f,
+                )
+            }
+            f.backFootPos.set(f.x - f.facing * (0.20f + stride), f.airY + backFootLift)
+            f.backKneePos.set(
+                (f.pelvisPos.x + f.backFootPos.x) * 0.5f + f.facing * 0.06f,
+                (f.pelvisPos.y + f.backFootPos.y) * 0.5f + 0.04f,
             )
         }
-        f.backFootPos.set(f.x - f.facing * (0.20f + stride), backFootLift)
-        f.backKneePos.set(
-            (f.pelvisPos.x + f.backFootPos.x) * 0.5f + f.facing * 0.06f,
-            (f.pelvisPos.y + f.backFootPos.y) * 0.5f + 0.04f,
-        )
 
         // Compute blade geometry in world space from grip hand & blade angle
         val cosA = cos(f.bladeAngle)
@@ -4091,6 +4143,9 @@ class PhysicsEngine {
             dragonCanMount = canFighterMountDragon(player),
             dragonTurnedAway = dragon.isTruceActive && (!dragon.targetIsPlayer || ((player.x - dragon.x) * dragon.facing < 0.25f)),
             dragonMounted = dragon.mountedByPlayer != null,
+            dragonMountStage = dragon.mountStage,
+            dragonMountGrip = dragon.mountGrip,
+            dragonMountStabProgress = dragon.mountStabProgress,
             localRespawnTimer = player.respawnTimer,
             playerWeaponArmSevered = player.weaponArmSevered,
             playerOffArmSevered = player.offHandArmSevered,
@@ -4382,27 +4437,97 @@ class PhysicsEngine {
         val isPlayerMount = d.mountedByPlayer ?: return
         val f = if (isPlayerMount) player else enemy
         d.mountTimer += dt
-        d.wingPhase += dt * 10.5f
-        val (bx, by) = d.backMountPos()
+        d.wingPhase += dt * (if (d.mountStage == 2) 14.5f else 10.5f)
         val t = d.mountTimer
 
-        when {
-            t < 0.38f -> {
-                // High parabolic leap straight onto the dragon's exposed shoulders
-                val u = (t / 0.38f).coerceIn(0f, 1f)
+        when (d.mountStage) {
+            1 -> {
+                // Stage 1: High parabolic leap straight onto the dragon's exposed shoulders
+                val (bx, by) = d.backMountPos()
+                val u = (t / 0.36f).coerceIn(0f, 1f)
                 f.x = d.mountStartX + (bx - d.mountStartX) * u
                 f.airY = (by - 0.72f) * u + sin(u * PI.toFloat()) * 0.78f
                 f.facing = d.facing
+                f.leanAngle = 0.28f
                 f.bladeAngle = if (f.facing > 0f) 2.25f else (PI.toFloat() - 2.25f)
                 f.handX = f.x + f.facing * 0.14f
                 f.handY = 1.62f + f.airY
-                if (rng.nextFloat() < dt * 24f) {
+                if (rng.nextFloat() < dt * 26f) {
                     spawnParticle(f.x, f.airY + 0.6f, (rng.nextFloat() - 0.5f) * 1.2f, -0.8f, 0.25f, 0.045f, ParticleKind.EMBER, 0xFFFFE57F)
                 }
+                if (t >= 0.36f) {
+                    d.mountStage = 2 // Enter brutal bucking struggle!
+                    d.mountTimer = 0f
+                    d.mountGrip = 0.62f
+                    d.mountStabProgress = 0f
+                    d.mountBuckTimer = 0.48f
+                    d.mountBuckBurst = 0.35f
+                    shakeIntensity = max(shakeIntensity, 0.22f)
+                    soundQueue.add(CombatSound.DragonRoar)
+                    addCallout("SPAM TO HOLD ON!", bx, by + 0.9f, 0xFFFFE57FL, isCritical = true)
+                }
             }
-            t < 0.58f -> {
-                // Brutal overhead plunge straight into the dragon's spine (-50% MAX HP!)
-                val u = ((t - 0.38f) / 0.20f).coerceIn(0f, 1f)
+            2 -> {
+                // Stage 2: Furious swaying, bucking & spam-to-hold-on struggle!
+                d.mountBuckBurst = max(0f, d.mountBuckBurst - dt * 1.45f)
+                d.mountBuckTimer -= dt
+                if (d.mountBuckTimer <= 0f) {
+                    d.mountBuckTimer = 0.62f + rng.nextFloat() * 0.42f
+                    d.mountBuckBurst = 1.0f
+                    shakeIntensity = max(shakeIntensity, 0.26f)
+                    soundQueue.add(CombatSound.DragonRoar)
+                    addCallout("BUCK!", d.x, d.y + 1.55f, 0xFFFF6D00L, isCritical = true)
+                }
+                d.mountSwayPhase += dt * (9.2f + d.mountBuckBurst * 8.2f)
+                d.swayOffsetX = sin(d.mountSwayPhase) * (0.28f + d.mountBuckBurst * 0.46f)
+                d.swayOffsetY = cos(d.mountSwayPhase * 1.45f) * (0.14f + d.mountBuckBurst * 0.30f)
+                d.swayTiltDeg = sin(d.mountSwayPhase * 0.92f) * (10.5f + d.mountBuckBurst * 17.5f)
+                d.jawOpen = 0.65f + d.mountBuckBurst * 0.35f
+
+                // Aggressive grip drain (gets fiercer during buck spikes & as blade approaches kill threshold!)
+                val drain = 0.31f + d.mountBuckBurst * 0.38f + d.mountStabProgress * 0.14f
+                d.mountGrip = (d.mountGrip - drain * dt).coerceAtLeast(0f)
+                d.mountStabProgress = (d.mountStabProgress + 0.045f * dt).coerceAtMost(1f)
+
+                val (bx, by) = d.backMountPos()
+                f.x = bx
+                f.airY = (by - 0.72f)
+                f.facing = d.facing
+                f.leanAngle = sin(d.mountSwayPhase) * 0.32f
+                val gripAng = 1.95f + sin(d.mountSwayPhase * 1.3f) * 0.38f - d.mountStabProgress * 0.55f
+                f.bladeAngle = if (f.facing > 0f) gripAng else (PI.toFloat() - gripAng)
+                f.handX = f.x + f.facing * 0.24f
+                f.handY = 1.36f + f.airY
+
+                if (rng.nextFloat() < dt * (18f + d.mountBuckBurst * 22f)) {
+                    spawnParticle(bx, by + 0.2f, (rng.nextFloat() - 0.5f) * 2.8f, 0.5f + rng.nextFloat() * 1.6f, 0.28f, 0.045f, ParticleKind.EMBER, 0xFFFF8F00)
+                }
+
+                if (d.mountStabProgress >= 1.0f) {
+                    // SUCCESS: Drive blade straight through spine for -50% HP!
+                    d.mountStage = 3
+                    d.mountTimer = 0f
+                    d.mountHitApplied = false
+                } else if (d.mountGrip <= 0f) {
+                    // FAILURE: Dragon violently flings rider across the entire arena!
+                    d.mountStage = 5
+                    d.mountTimer = 0f
+                    d.flingStartX = bx
+                    val flingDir = if (d.facing > 0f) -1f else 1f
+                    d.flingTargetX = (flingDir * (ARENA_HALF_WIDTH - 0.50f)).coerceIn(-ARENA_HALF_WIDTH + 0.45f, ARENA_HALF_WIDTH - 0.45f)
+                    shakeIntensity = max(shakeIntensity, 0.42f)
+                    soundQueue.add(CombatSound.DragonRoar)
+                    soundQueue.add(CombatSound.Whoosh)
+                    addCallout("FLUNG OFF!", bx, by + 0.9f, 0xFFFF3D00L, isCritical = true)
+                }
+            }
+            3 -> {
+                // Stage 3: Brutal overhead plunge straight into the dragon's spine (-50% MAX HP!)
+                d.swayOffsetX *= max(0f, 1f - dt * 10f)
+                d.swayOffsetY *= max(0f, 1f - dt * 10f)
+                d.swayTiltDeg *= max(0f, 1f - dt * 10f)
+                val (bx, by) = d.backMountPos()
+                val u = (t / 0.24f).coerceIn(0f, 1f)
                 f.x = bx
                 f.airY = (by - 0.72f)
                 f.facing = d.facing
@@ -4411,7 +4536,7 @@ class PhysicsEngine {
                 f.handX = f.x + f.facing * 0.22f
                 f.handY = (1.58f - u * 0.68f) + f.airY
 
-                if (!d.mountHitApplied && t >= 0.41f) {
+                if (!d.mountHitApplied && t >= 0.08f) {
                     d.mountHitApplied = true
                     val dmg = d.maxHp * 0.50f
                     d.hp = max(0f, d.hp - dmg)
@@ -4458,30 +4583,89 @@ class PhysicsEngine {
                         d.phaseTimer = 0f
                     }
                 }
+                if (t >= 0.26f) {
+                    d.mountStage = 4 // Vault off
+                    d.mountTimer = 0f
+                }
             }
-            t < 0.92f -> {
-                // Heroic vault cleanly back down to the arena floor
-                val u = ((t - 0.58f) / 0.34f).coerceIn(0f, 1f)
+            4 -> {
+                // Stage 4: Heroic vault cleanly back down to the arena floor
+                d.swayOffsetX *= max(0f, 1f - dt * 10f)
+                d.swayOffsetY *= max(0f, 1f - dt * 10f)
+                d.swayTiltDeg *= max(0f, 1f - dt * 10f)
+                val (bx, by) = d.backMountPos()
+                val u = (t / 0.36f).coerceIn(0f, 1f)
                 f.x = bx + (d.mountReturnX - bx) * u
                 f.airY = (by - 0.72f) * (1f - u) + sin(u * PI.toFloat()) * 0.42f
                 f.facing = if (d.x >= f.x) 1f else -1f
+                f.leanAngle = 0.08f
                 f.bladeAngle = if (f.facing > 0f) 0.85f else (PI.toFloat() - 0.85f)
                 f.handX = f.x + f.facing * 0.28f
                 f.handY = 1.18f + f.airY
+                if (t >= 0.36f) {
+                    f.x = d.mountReturnX.coerceIn(-ARENA_HALF_WIDTH + 0.6f, ARENA_HALF_WIDTH - 0.6f)
+                    f.airY = 0f
+                    f.vx = 0f
+                    f.leanAngle = 0f
+                    f.dragonMountActive = false
+                    f.spawnInvulnTimer = 0.95f
+                    spawnDustBurst(f.x, 0.05f, 9)
+                    d.mountedByPlayer = null
+                    d.mountStage = 0
+                    d.mountCooldown = 4.2f
+                    d.swayOffsetX = 0f
+                    d.swayOffsetY = 0f
+                    d.swayTiltDeg = 0f
+                    if (d.hp > 0f) d.targetIsPlayer = isPlayerMount
+                }
+            }
+            5 -> {
+                // Stage 5: Flung violently across the arena into the wall -> triggers respawn!
+                d.swayOffsetX *= max(0f, 1f - dt * 8f)
+                d.swayOffsetY *= max(0f, 1f - dt * 8f)
+                d.swayTiltDeg *= max(0f, 1f - dt * 8f)
+                val u = (t / 0.58f).coerceIn(0f, 1f)
+                f.x = d.flingStartX + (d.flingTargetX - d.flingStartX) * u
+                f.airY = (d.y - 0.5f) * (1f - u) + sin(u * PI.toFloat()) * 2.1f
+                f.leanAngle = sin(t * 15f) * 0.48f
+                f.bladeAngle = normalizeAngle(t * 12f)
+                f.handX = f.x + cos(t * 12f) * 0.35f
+                f.handY = 1.15f + f.airY + sin(t * 12f) * 0.35f
+                if (rng.nextFloat() < dt * 28f) {
+                    spawnDustBurst(f.x, f.airY + 0.6f, 2)
+                }
+                if (t >= 0.58f) {
+                    val flingDir = if (d.flingTargetX >= d.flingStartX) 1f else -1f
+                    f.x = d.flingTargetX
+                    f.airY = 0f
+                    f.leanAngle = 0f
+                    f.dragonMountActive = false
+                    f.hp = 0f
+                    d.mountedByPlayer = null
+                    d.mountStage = 0
+                    d.mountCooldown = 3.2f
+                    d.swayOffsetX = 0f
+                    d.swayOffsetY = 0f
+                    d.swayTiltDeg = 0f
+                    spawnWoodBurst(f.x, 0.9f, 14)
+                    spawnDustBurst(f.x, 0.1f, 12)
+                    spawnShockRing(f.x, 0.4f, 0xFFFF3D00)
+                    soundQueue.add(CombatSound.BodyFall)
+                    soundQueue.add(CombatSound.ArmorClankHeavy)
+                    shakeIntensity = max(shakeIntensity, 0.45f)
+                    hapticPulseStrength = 1.0f
+                    triggerKnockdown(f, flingDir * 5.2f, isLethal = true)
+                    f.respawnTimer = 2.4f
+                    addCallout("CRASH! RESPAWNING", f.x, 1.8f, 0xFF3AD17AL, isCritical = true)
+                    if (d.hp > 0f) d.targetIsPlayer = isPlayerMount
+                    return
+                }
             }
             else -> {
-                // Land safely inside the arena and turn the dragon furiously toward the attacker
-                f.x = d.mountReturnX.coerceIn(-ARENA_HALF_WIDTH + 0.6f, ARENA_HALF_WIDTH - 0.6f)
-                f.airY = 0f
-                f.vx = 0f
-                f.dragonMountActive = false
-                f.spawnInvulnTimer = 0.95f
-                spawnDustBurst(f.x, 0.05f, 9)
                 d.mountedByPlayer = null
-                d.mountCooldown = 4.2f
-                if (d.hp > 0f) {
-                    d.targetIsPlayer = isPlayerMount
-                }
+                d.mountStage = 0
+                f.airY = 0f
+                f.dragonMountActive = false
             }
         }
         updateDerivedPose(f, dt)

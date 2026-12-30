@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -57,6 +58,8 @@ import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.SportsMartialArts
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.WaterDrop
@@ -113,6 +116,105 @@ import com.example.ui.theme.ParchmentDim
 import com.example.ui.theme.ParchmentMuted
 import com.example.ui.theme.VictoryEmerald
 
+private val FEATURED_CHEAT_IDS = listOf(
+    "summon_dragon",
+    "dragon_event_50",
+    "god_mode",
+    "one_hit_kill",
+    "infinite_stamina",
+    "iron_balance",
+    "no_knockdown",
+    "no_bleed",
+    "vampire",
+    "super_gore",
+    "instant_behead",
+    "always_dismember",
+    "helm_pop",
+    "ai_passive",
+    "ai_fragile",
+    "free_shop",
+)
+
+private val FEATURED_SET = FEATURED_CHEAT_IDS.toSet()
+
+private enum class VaultTab {
+    FEATURED,
+    CATEGORY,
+    ALL,
+}
+
+private sealed interface VaultGridItem {
+    data class SectionHeader(
+        val key: String,
+        val title: String,
+        val count: Int,
+        val icon: ImageVector,
+        val accent: Color,
+    ) : VaultGridItem
+
+    data class EntryCard(val entry: CheatEntry) : VaultGridItem
+}
+
+private fun isScalingTierEntry(e: CheatEntry): Boolean {
+    if (e.kind == CheatKind.ACTION) return false
+    if (FEATURED_SET.contains(e.id)) return false
+    return e.id.any { it.isDigit() } || e.name.contains("%") || e.name.contains("x ") || e.name.endsWith("x")
+}
+
+private fun buildOrganizedItems(entries: List<CheatEntry>): List<VaultGridItem> {
+    if (entries.isEmpty()) return emptyList()
+    val actions = mutableListOf<CheatEntry>()
+    val coreToggles = mutableListOf<CheatEntry>()
+    val scalingTiers = mutableListOf<CheatEntry>()
+
+    for (e in entries) {
+        when {
+            e.kind == CheatKind.ACTION -> actions.add(e)
+            isScalingTierEntry(e) -> scalingTiers.add(e)
+            else -> coreToggles.add(e)
+        }
+    }
+
+    val items = ArrayList<VaultGridItem>(entries.size + 3)
+    if (actions.isNotEmpty()) {
+        items.add(
+            VaultGridItem.SectionHeader(
+                key = "sec_actions",
+                title = "INSTANT ACTIONS",
+                count = actions.size,
+                icon = Icons.Default.Bolt,
+                accent = BalanceAmber,
+            ),
+        )
+        actions.forEach { items.add(VaultGridItem.EntryCard(it)) }
+    }
+    if (coreToggles.isNotEmpty()) {
+        items.add(
+            VaultGridItem.SectionHeader(
+                key = "sec_toggles",
+                title = "CORE DECREES",
+                count = coreToggles.size,
+                icon = Icons.Default.Star,
+                accent = ForgedGold,
+            ),
+        )
+        coreToggles.forEach { items.add(VaultGridItem.EntryCard(it)) }
+    }
+    if (scalingTiers.isNotEmpty()) {
+        items.add(
+            VaultGridItem.SectionHeader(
+                key = "sec_tiers",
+                title = "STAT & SCALING TIERS",
+                count = scalingTiers.size,
+                icon = Icons.Default.Tune,
+                accent = ParchmentMuted,
+            ),
+        )
+        scalingTiers.forEach { items.add(VaultGridItem.EntryCard(it)) }
+    }
+    return items
+}
+
 private fun categoryIcon(cat: CheatCategory): ImageVector = when (cat) {
     CheatCategory.VITALITY -> Icons.Default.Favorite
     CheatCategory.OFFENSE -> Icons.Default.SportsMartialArts
@@ -155,28 +257,43 @@ fun CheatsDialog(
     var passwordVisible by remember { mutableStateOf(false) }
     var showError by remember { mutableStateOf(false) }
 
-    var selectedCategory by remember { mutableStateOf<CheatCategory?>(CheatCategory.VITALITY) }
+    var activeTab by remember { mutableStateOf(VaultTab.FEATURED) }
+    var selectedCategory by remember { mutableStateOf(CheatCategory.VITALITY) }
     var searchQuery by remember { mutableStateOf("") }
     var activeOnly by remember { mutableStateOf(false) }
     var statusNotice by remember { mutableStateOf<String?>(null) }
 
-    val baseByCategoryAndQuery = remember(selectedCategory, searchQuery) {
+    val featuredEntries = remember {
+        FEATURED_CHEAT_IDS.mapNotNull { CheatCatalog.byId[it] }
+    }
+
+    val baseEntries = remember(activeTab, selectedCategory, searchQuery, featuredEntries) {
         val q = searchQuery.trim().lowercase()
-        val base = if (q.isNotEmpty() && selectedCategory != null) {
-            CheatCatalog.all
-        } else {
-            selectedCategory?.let { CheatCatalog.byCategory[it].orEmpty() } ?: CheatCatalog.all
+        val source = when {
+            q.isNotEmpty() -> CheatCatalog.all
+            activeTab == VaultTab.FEATURED -> featuredEntries
+            activeTab == VaultTab.ALL -> CheatCatalog.all
+            else -> CheatCatalog.byCategory[selectedCategory].orEmpty()
         }
-        if (q.isEmpty()) base else base.filter { it.searchKey.contains(q) }
+        if (q.isEmpty()) source else source.filter { it.searchKey.contains(q) }
     }
 
     val activeFilterIds = if (activeOnly) cheats.activeIds else emptySet()
-    val filteredEntries = remember(baseByCategoryAndQuery, activeOnly, activeFilterIds) {
-        if (!activeOnly) {
-            baseByCategoryAndQuery
-        } else {
-            baseByCategoryAndQuery.filter { activeFilterIds.contains(it.id) }
+    val filteredEntries = remember(baseEntries, activeOnly, activeFilterIds) {
+        if (!activeOnly) baseEntries else baseEntries.filter { activeFilterIds.contains(it.id) }
+    }
+
+    val organizedItems = remember(filteredEntries) {
+        buildOrganizedItems(filteredEntries)
+    }
+
+    val activeCountByCategory = remember(cheats.activeIds) {
+        val map = mutableMapOf<CheatCategory, Int>()
+        for (id in cheats.activeIds) {
+            val cat = CheatCatalog.byId[id]?.category ?: continue
+            map[cat] = (map[cat] ?: 0) + 1
         }
+        map
     }
 
     fun attemptUnlock() {
@@ -258,19 +375,33 @@ fun CheatsDialog(
                 UnlockedVaultView(
                     activeIds = cheats.activeIds,
                     activeCount = cheats.activeCount,
+                    activeCountByCategory = activeCountByCategory,
                     inArena = inArena,
+                    activeTab = activeTab,
                     selectedCategory = selectedCategory,
                     searchQuery = searchQuery,
                     activeOnly = activeOnly,
                     statusNotice = statusNotice,
-                    entries = filteredEntries,
-                    onSelectCategory = { selectedCategory = it },
+                    organizedItems = organizedItems,
+                    shownCount = filteredEntries.size,
+                    onSelectFeatured = {
+                        activeTab = VaultTab.FEATURED
+                        searchQuery = ""
+                    },
+                    onSelectCategory = { cat ->
+                        activeTab = VaultTab.CATEGORY
+                        selectedCategory = cat
+                        searchQuery = ""
+                    },
+                    onSelectAll = {
+                        activeTab = VaultTab.ALL
+                    },
                     onSearchChange = { searchQuery = it },
                     onToggleActiveOnly = { activeOnly = !activeOnly },
                     onResetFilters = {
                         searchQuery = ""
                         activeOnly = false
-                        selectedCategory = CheatCategory.VITALITY
+                        activeTab = VaultTab.FEATURED
                     },
                     onCheatClick = { entry ->
                         statusNotice = onActivateCheat(entry)
@@ -307,7 +438,6 @@ private fun LockedVaultView(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(14.dp),
     ) {
-        // Ornate wax-seal crest medallion
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
@@ -340,7 +470,7 @@ private fun LockedVaultView(
                 textAlign = TextAlign.Center,
             )
             Text(
-                text = "1,000 Arena Modifiers  •  Present the Royal Seal",
+                text = "1,000 Organized Modifiers  •  Present the Royal Seal",
                 style = MaterialTheme.typography.bodySmall,
                 color = ParchmentMuted,
                 textAlign = TextAlign.Center,
@@ -463,13 +593,18 @@ private fun LockedVaultView(
 private fun UnlockedVaultView(
     activeIds: Set<String>,
     activeCount: Int,
+    activeCountByCategory: Map<CheatCategory, Int>,
     inArena: Boolean,
-    selectedCategory: CheatCategory?,
+    activeTab: VaultTab,
+    selectedCategory: CheatCategory,
     searchQuery: String,
     activeOnly: Boolean,
     statusNotice: String?,
-    entries: List<CheatEntry>,
-    onSelectCategory: (CheatCategory?) -> Unit,
+    organizedItems: List<VaultGridItem>,
+    shownCount: Int,
+    onSelectFeatured: () -> Unit,
+    onSelectCategory: (CheatCategory) -> Unit,
+    onSelectAll: () -> Unit,
     onSearchChange: (String) -> Unit,
     onToggleActiveOnly: () -> Unit,
     onResetFilters: () -> Unit,
@@ -479,7 +614,7 @@ private fun UnlockedVaultView(
     onDismiss: () -> Unit,
 ) {
     val gridState = rememberLazyGridState()
-    LaunchedEffect(selectedCategory, searchQuery, activeOnly) {
+    LaunchedEffect(activeTab, selectedCategory, searchQuery, activeOnly) {
         gridState.scrollToItem(0)
     }
 
@@ -540,7 +675,7 @@ private fun UnlockedVaultView(
                     }
                 }
                 Text(
-                    text = statusNotice ?: if (inArena) "Arena live  •  Tap decrees to toggle or cast" else "Vault open  •  Configure decrees before entering the pit",
+                    text = statusNotice ?: if (inArena) "Arena live  •  Grouped by actions, core decrees & tiers" else "Vault open  •  Featured decrees pinned first for quick use",
                     style = MaterialTheme.typography.labelSmall,
                     color = if (statusNotice != null) VictoryEmerald else ParchmentDim,
                     maxLines = 1,
@@ -548,7 +683,6 @@ private fun UnlockedVaultView(
                 )
             }
 
-            // Header action pills (all >= 48.dp touch target height)
             Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 verticalAlignment = Alignment.CenterVertically,
@@ -601,7 +735,7 @@ private fun UnlockedVaultView(
                 Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
                     if (searchQuery.isEmpty()) {
                         Text(
-                            text = "Search decrees by name, effect, or code (IB-...)",
+                            text = "Search all 1,000 decrees by name, effect, or code...",
                             style = MaterialTheme.typography.bodySmall,
                             color = ParchmentDim,
                             maxLines = 1,
@@ -664,7 +798,7 @@ private fun UnlockedVaultView(
             }
         }
 
-        // 3. Icon-Enhanced Category Strip
+        // 3. Organized Tab Strip (Featured first + 10 Categories with active counts + ALL)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -672,15 +806,26 @@ private fun UnlockedVaultView(
             horizontalArrangement = Arrangement.spacedBy(6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
+            CategoryTabChip(
+                label = "FEATURED",
+                count = FEATURED_CHEAT_IDS.size,
+                activeInCat = 0,
+                icon = Icons.Default.Star,
+                accent = ForgedGold,
+                selected = activeTab == VaultTab.FEATURED && searchQuery.isBlank(),
+                tag = "cheat_cat_featured",
+                onClick = onSelectFeatured,
+            )
             for (cat in CheatCategory.entries) {
                 val count = CheatCatalog.byCategory[cat]?.size ?: 0
-                val selected = selectedCategory == cat && searchQuery.isBlank()
-                val accent = categoryAccent(cat)
+                val selected = activeTab == VaultTab.CATEGORY && selectedCategory == cat && searchQuery.isBlank()
+                val activeInCat = activeCountByCategory[cat] ?: 0
                 CategoryTabChip(
                     label = cat.label,
                     count = count,
+                    activeInCat = activeInCat,
                     icon = categoryIcon(cat),
-                    accent = accent,
+                    accent = categoryAccent(cat),
                     selected = selected,
                     tag = "cheat_cat_${cat.name.lowercase()}",
                     onClick = { onSelectCategory(cat) },
@@ -689,18 +834,19 @@ private fun UnlockedVaultView(
             CategoryTabChip(
                 label = "ALL",
                 count = CheatCatalog.all.size,
+                activeInCat = activeCount,
                 icon = Icons.Default.AutoAwesome,
                 accent = ForgedGold,
-                selected = selectedCategory == null,
+                selected = activeTab == VaultTab.ALL && searchQuery.isBlank(),
                 tag = "cheat_cat_all",
-                onClick = { onSelectCategory(null) },
+                onClick = onSelectAll,
             )
         }
 
         HorizontalDivider(color = ForgedGold.copy(alpha = 0.16f))
 
-        // 4. Responsive Sculpted Card Grid
-        if (entries.isEmpty()) {
+        // 4. Grouped Responsive Card Grid
+        if (organizedItems.isEmpty()) {
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -727,7 +873,7 @@ private fun UnlockedVaultView(
                         shape = RoundedCornerShape(8.dp),
                         border = BorderStroke(1.dp, ForgedGold.copy(alpha = 0.6f)),
                     ) {
-                        Text("SHOW VITALITY", color = ForgedGold, style = MaterialTheme.typography.labelMedium)
+                        Text("SHOW FEATURED", color = ForgedGold, style = MaterialTheme.typography.labelMedium)
                     }
                 }
             }
@@ -747,20 +893,42 @@ private fun UnlockedVaultView(
                     columns = GridCells.Fixed(columns),
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp),
-                    contentPadding = PaddingValues(bottom = 8.dp),
+                    contentPadding = PaddingValues(bottom = 10.dp),
                     modifier = Modifier.fillMaxSize(),
                 ) {
                     items(
-                        items = entries,
-                        key = { it.id },
-                        contentType = { "cheat_card" },
-                    ) { entry ->
-                        val active = entry.kind == CheatKind.TOGGLE && activeIds.contains(entry.id)
-                        CheatDecreeCard(
-                            entry = entry,
-                            active = active,
-                            onClick = { onCheatClick(entry) },
-                        )
+                        items = organizedItems,
+                        key = { item ->
+                            when (item) {
+                                is VaultGridItem.SectionHeader -> item.key
+                                is VaultGridItem.EntryCard -> item.entry.id
+                            }
+                        },
+                        span = { item ->
+                            when (item) {
+                                is VaultGridItem.SectionHeader -> GridItemSpan(maxLineSpan)
+                                is VaultGridItem.EntryCard -> GridItemSpan(1)
+                            }
+                        },
+                        contentType = { item ->
+                            when (item) {
+                                is VaultGridItem.SectionHeader -> "section_header"
+                                is VaultGridItem.EntryCard -> "cheat_card"
+                            }
+                        },
+                    ) { item ->
+                        when (item) {
+                            is VaultGridItem.SectionHeader -> VaultSectionHeaderRow(item)
+                            is VaultGridItem.EntryCard -> {
+                                val entry = item.entry
+                                val active = entry.kind == CheatKind.TOGGLE && activeIds.contains(entry.id)
+                                CheatDecreeCard(
+                                    entry = entry,
+                                    active = active,
+                                    onClick = { onCheatClick(entry) },
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -773,7 +941,7 @@ private fun UnlockedVaultView(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "${entries.size} DECREES SHOWN",
+                text = "$shownCount DECREES SHOWN",
                 style = MaterialTheme.typography.labelSmall.copy(
                     fontSize = 9.5.sp,
                     letterSpacing = 0.8.sp,
@@ -789,6 +957,38 @@ private fun UnlockedVaultView(
                 color = ParchmentDim.copy(alpha = 0.65f),
             )
         }
+    }
+}
+
+@Composable
+private fun VaultSectionHeaderRow(header: VaultGridItem.SectionHeader) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 6.dp, bottom = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(
+            imageVector = header.icon,
+            contentDescription = null,
+            tint = header.accent,
+            modifier = Modifier.size(15.dp),
+        )
+        Text(
+            text = "${header.title}  •  ${header.count}",
+            style = MaterialTheme.typography.labelSmall.copy(
+                fontWeight = FontWeight.Black,
+                letterSpacing = 1.2.sp,
+                fontSize = 10.sp,
+            ),
+            color = header.accent,
+            maxLines = 1,
+        )
+        HorizontalDivider(
+            color = header.accent.copy(alpha = 0.25f),
+            modifier = Modifier.weight(1f),
+        )
     }
 }
 
@@ -831,7 +1031,6 @@ private fun CheatDecreeCard(
             modifier = Modifier.fillMaxSize(),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            // Left vertical accent stripe
             Box(
                 modifier = Modifier
                     .width(4.dp)
@@ -839,7 +1038,6 @@ private fun CheatDecreeCard(
                     .background(if (active) ForgedGold else accent.copy(alpha = if (isAction) 0.9f else 0.45f)),
             )
 
-            // Icon medallion
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
@@ -858,7 +1056,6 @@ private fun CheatDecreeCard(
                 )
             }
 
-            // Title & description
             Column(
                 modifier = Modifier
                     .weight(1f)
@@ -884,7 +1081,6 @@ private fun CheatDecreeCard(
                 )
             }
 
-            // Right state badge
             Surface(
                 shape = RoundedCornerShape(6.dp),
                 color = when {
@@ -923,6 +1119,7 @@ private fun CheatDecreeCard(
 private fun CategoryTabChip(
     label: String,
     count: Int,
+    activeInCat: Int,
     icon: ImageVector,
     accent: Color,
     selected: Boolean,
@@ -934,7 +1131,11 @@ private fun CategoryTabChip(
         color = if (selected) Oxblood else IronObsidian.copy(alpha = 0.85f),
         border = BorderStroke(
             width = if (selected) 1.4.dp else 1.dp,
-            color = if (selected) ForgedGold else IronBorder.copy(alpha = 0.8f),
+            color = when {
+                selected -> ForgedGold
+                activeInCat > 0 -> ForgedGold.copy(alpha = 0.55f)
+                else -> IronBorder.copy(alpha = 0.8f)
+            },
         ),
         modifier = Modifier
             .height(48.dp)
@@ -950,7 +1151,7 @@ private fun CategoryTabChip(
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                tint = if (selected) ForgedGold else accent.copy(alpha = 0.8f),
+                tint = if (selected) ForgedGold else accent.copy(alpha = 0.85f),
                 modifier = Modifier.size(15.dp),
             )
             Text(
@@ -962,12 +1163,29 @@ private fun CategoryTabChip(
                 color = if (selected) ParchmentBright else ParchmentMuted,
                 maxLines = 1,
             )
-            Text(
-                text = "$count",
-                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                color = if (selected) ForgedGold else ParchmentDim,
-                maxLines = 1,
-            )
+            if (activeInCat > 0) {
+                Surface(
+                    shape = CircleShape,
+                    color = ForgedGold,
+                ) {
+                    Text(
+                        text = "$activeInCat",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 8.5.sp,
+                            fontWeight = FontWeight.Black,
+                        ),
+                        color = IronObsidian,
+                        modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+                    )
+                }
+            } else {
+                Text(
+                    text = "$count",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                    color = if (selected) ForgedGold else ParchmentDim,
+                    maxLines = 1,
+                )
+            }
         }
     }
 }

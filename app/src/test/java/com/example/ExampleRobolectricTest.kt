@@ -151,6 +151,35 @@ class ExampleRobolectricTest {
     assertTrue("Expected distinct lengths/durations between light and death groans", deepDeath.size > lightSharp.size)
     assertTrue("Expected non-silent output", helmMuffled.any { it.toInt() != 0 })
     assertTrue("Expected distinct PCM output across variants", !lightSharp.contentEquals(helmMuffled))
+
+    fun verifyCleanPcm(label: String, pcm16: ByteArray) {
+      val count = pcm16.size / 2
+      var peak = 0.0
+      var sum = 0.0
+      var lowEnergy = 0.0
+      var totalEnergy = 0.0
+      var lp = 0.0
+      val alpha = 1.0 - kotlin.math.exp(-2.0 * kotlin.math.PI * 220.0 / 22050.0)
+      for (i in 0 until count) {
+        val lo = pcm16[i * 2].toInt() and 0xFF
+        val hi = pcm16[i * 2 + 1].toInt() shl 8
+        val s = (lo or hi).toShort().toDouble() / 32768.0
+        val a = kotlin.math.abs(s)
+        if (a > peak) peak = a
+        sum += s
+        lp += alpha * (s - lp)
+        lowEnergy += lp * lp
+        totalEnergy += s * s
+      }
+      val dc = kotlin.math.abs(sum / count)
+      val lowRatio = lowEnergy / totalEnergy.coerceAtLeast(1e-9)
+      assertTrue("$label peak should stay unclipped (<= 0.72), got $peak", peak <= 0.72)
+      assertTrue("$label DC offset should be near zero (< 0.01), got $dc", dc < 0.01)
+      assertTrue("$label should not be bass-boosted (low220 ratio < 0.35), got $lowRatio", lowRatio < 0.35)
+    }
+    verifyCleanPcm("lightSharp", lightSharp)
+    verifyCleanPcm("deepDeath", deepDeath)
+    verifyCleanPcm("helmMuffled", helmMuffled)
     audio.release()
   }
 

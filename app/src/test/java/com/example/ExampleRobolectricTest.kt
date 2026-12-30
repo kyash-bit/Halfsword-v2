@@ -110,4 +110,47 @@ class ExampleRobolectricTest {
     audio.masterVolume = 0.5f
     audio.release()
   }
+
+  @Test
+  fun `uploaded groan wav decodes and generates distinct vocal variations`() {
+    val context = ApplicationProvider.getApplicationContext<Context>()
+    val audio = com.example.game.AudioEngine(cacheDir = null, appContext = context)
+    val rawBytes = context.resources.openRawResource(R.raw.groan_base).use { it.readBytes() }
+    val decoded = audio.decodeWavToMono22k(rawBytes)
+    assertTrue("Expected R.raw.groan_base to decode cleanly", decoded != null && decoded.size > 1000)
+    val base = decoded!!
+
+    val lightSharp = audio.transformGroanSample(
+      base = base,
+      speedStart = 1.24, speedEnd = 1.08,
+      trimStartFrac = 0.02, trimEndFrac = 0.62,
+      f1 = 700.0, f2 = 1320.0, f3 = 2650.0, formantMix = 0.42,
+      subGrowl = 0.0, rasp = 0.28, breath = 0.22, gurgle = 0.0,
+      tremoloHz = 0.0, tremoloDepth = 0.0, helmFreq = 0.0,
+      reverbTail = 0.03, seed = 212,
+    )
+    val deepDeath = audio.transformGroanSample(
+      base = base,
+      speedStart = 0.76, speedEnd = 0.48,
+      trimStartFrac = 0.00, trimEndFrac = 1.00,
+      f1 = 440.0, f2 = 820.0, f3 = 1880.0, formantMix = 0.50,
+      subGrowl = 0.44, rasp = 0.68, breath = 0.40, gurgle = 0.58,
+      tremoloHz = 6.2, tremoloDepth = 0.30, helmFreq = 0.0,
+      reverbTail = 0.28, seed = 512,
+    )
+    val helmMuffled = audio.transformGroanSample(
+      base = base,
+      speedStart = 0.96, speedEnd = 0.84,
+      trimStartFrac = 0.00, trimEndFrac = 0.92,
+      f1 = 480.0, f2 = 900.0, f3 = 1850.0, formantMix = 0.44,
+      subGrowl = 0.18, rasp = 0.36, breath = 0.20, gurgle = 0.06,
+      tremoloHz = 7.5, tremoloDepth = 0.12, helmFreq = 390.0,
+      reverbTail = 0.14, seed = 411,
+    )
+
+    assertTrue("Expected distinct lengths/durations between light and death groans", deepDeath.size > lightSharp.size)
+    assertTrue("Expected non-silent output", helmMuffled.any { it.toInt() != 0 })
+    assertTrue("Expected distinct PCM output across variants", !lightSharp.contentEquals(helmMuffled))
+    audio.release()
+  }
 }

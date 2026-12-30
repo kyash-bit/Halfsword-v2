@@ -1945,7 +1945,7 @@ class PhysicsEngine {
             else -> CombatSound.PainGroanLight
         }
         soundQueue.add(sound)
-        f.groanCooldown = if (lethal) 1.4f else if (heavy) 0.72f else 0.48f
+        f.groanCooldown = if (lethal) 1.4f else if (heavy) 0.50f else 0.28f
     }
 
     private fun recordWound(f: Fighter, zone: HitZone, kind: WoundKind, bladeAngle: Float, dmg: Float) {
